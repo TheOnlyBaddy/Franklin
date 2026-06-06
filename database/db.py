@@ -42,6 +42,7 @@ async def setup() -> None:
         pool_pre_ping=True,  # Verify connections before use
         connect_args={
             "prepared_statement_cache_size": 0,
+            "statement_cache_size": 0,
         },
     )
 
