@@ -405,6 +405,28 @@ async def main() -> None:
 
     log.info("  🚀  Connecting to Discord...")
 
+    # Start optional web server for cloud hosting environments (e.g. Render, Koyeb)
+    import os
+    port_env = os.getenv("PORT")
+    if port_env:
+        try:
+            from aiohttp import web
+            
+            async def health_check(request):
+                return web.json_response({"status": "online"})
+            
+            app = web.Application()
+            app.router.add_get("/", health_check)
+            app.router.add_get("/health", health_check)
+            
+            runner = web.AppRunner(app)
+            await runner.setup()
+            site = web.TCPSite(runner, "0.0.0.0", int(port_env))
+            await site.start()
+            log.info(f"  🌐  Web server running on port {port_env} (for hosting compatibility)")
+        except Exception as web_err:
+            log.error(f"  ⚠️  Failed to start web server compatibility layer: {web_err}")
+
     try:
         await bot.start(config.TOKEN)
     except discord.LoginFailure:
