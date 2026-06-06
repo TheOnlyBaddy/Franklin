@@ -198,8 +198,8 @@ class Roles:
     PING_TOURNAMENTS   = _int("ROLE_PING_TOURNAMENTS")
 
     # Age
-    ADULT = _int("ROLE_18+")
-    MINOR = _int("ROLE_18-")
+    ADULT = _int("ROLE_18_PLUS")
+    MINOR = _int("ROLE_18_MINUS")
 
     # Gender
     GENDER_MALE   = _int("ROLE_GENDER_MALE")
