@@ -1,0 +1,17 @@
+# The Architect Bot — Python Dependencies
+
+# Discord
+py-cord==2.4.1
+
+# Database
+asyncpg==0.29.0
+SQLAlchemy[asyncio]==2.0.25
+alembic==1.13.1
+
+# Utilities
+python-dotenv==1.0.0
+aiohttp==3.8.6
+feedparser==6.0.11
+
+# Logging
+colorlog==6.8.0

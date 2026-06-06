@@ -1,0 +1,338 @@
+# ============================================================
+#  THE ARCHITECT BOT — config.py
+#  Single source of truth for all IDs and settings.
+#  All values loaded from .env — never hardcode here.
+# ============================================================
+
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+def _int(key: str, default: int = 0) -> int:
+    return int(os.getenv(key, str(default)))
+
+
+def resolve_tenor_url(url: str) -> str:
+    """
+    If the URL is a standard Tenor web page (e.g. tenor.com/view/...),
+    fetches the HTML page to find and extract the direct GIF image URL.
+    Returns the original URL if it's already a direct link or if resolution fails.
+    """
+    if not url:
+        return ""
+    url = url.strip()
+    if "tenor.com/view/" in url:
+        try:
+            import urllib.request
+            import re
+            
+            # Send a request with a standard user-agent so Tenor doesn't block it
+            headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+            req = urllib.request.Request(url, headers=headers)
+            
+            # Open and read the first 100KB of the page (where meta tags are located)
+            with urllib.request.urlopen(req, timeout=3) as response:
+                html = response.read(102400).decode('utf-8', errors='ignore')
+                
+            # Search for og:image or direct gif meta tag specifically
+            # to avoid grabbing related/recommended gifs from the sidebar.
+            match = re.search(r'<meta\s+property=["\']og:image["\']\s+content=["\'](https://media\.tenor\.com/[^"\']+\.gif)["\']', html)
+            if match:
+                return match.group(1)
+                
+            match = re.search(r'<meta\s+name=["\']twitter:image["\']\s+content=["\'](https://media\.tenor\.com/[^"\']+\.gif)["\']', html)
+            if match:
+                return match.group(1)
+                
+            # Ultimate fallback to any direct gif matching the domain
+            match = re.search(r'https://media\.tenor\.com/[^"\']+\.gif', html)
+            if match:
+                return match.group(0)
+        except Exception:
+            pass
+    return url
+
+
+# ── Discord Core ──────────────────────────────────────────────
+TOKEN:    str = os.getenv("DISCORD_TOKEN", "")
+GUILD_ID: int = _int("GUILD_ID")
+PREFIX:   str = os.getenv("BOT_PREFIX", "!")
+SERVER_INVITE: str = os.getenv("SERVER_INVITE_URL", "")
+
+
+# ── Channels ──────────────────────────────────────────────────
+class Channels:
+    GRAND_ENTRANCE   = _int("CHANNEL_WELCOME")
+    CONSTITUTION     = _int("CHANNEL_RULES")
+    LOUNGE           = _int("CHANNEL_GENERAL")
+    CLAIM_STATUS     = _int("CHANNEL_ROLES")
+    RANK_BOARD       = _int("CHANNEL_RANK_BOARD")
+    BUTLER_COMMANDS  = _int("CHANNEL_BUTLER_COMMANDS")
+    INCIDENT_LOGS    = _int("CHANNEL_INCIDENT_LOGS")
+    REPORTS_INBOX    = _int("CHANNEL_REPORTS_INBOX")
+    CONCIERGE_LOGS   = _int("CHANNEL_CONCIERGE_LOGS")
+    ESTATE_ANALYTICS = _int("CHANNEL_ESTATE_ANALYTICS")
+    ROLE_LOGS        = _int("CHANNEL_ROLE_LOGS")
+    VOICE_LOGS       = _int("CHANNEL_VOICE_LOGS")
+    INVITE_LOGS      = _int("CHANNEL_INVITE_LOGS")
+    BOT_LOGS         = _int("CHANNEL_BOT_LOGS")
+    STARBOARD        = _int("CHANNEL_STARBOARD")
+    SUGGESTIONS      = _int("CHANNEL_SUGGESTIONS")
+    SUPPORT          = _int("CHANNEL_SUPPORT")
+    VERIFY           = _int("CHANNEL_VERIFY")
+    VERIFY_LOGS      = _int("CHANNEL_VERIFY_LOGS")
+    BIRTHDAY         = _int("CHANNEL_BIRTHDAY")
+    SPOTLIGHT        = _int("CHANNEL_SPOTLIGHT")
+    MUSIC_COMMANDS   = _int("CHANNEL_MUSIC_COMMANDS")
+    GTA_WEEKLY       = _int("GTA_WEEKLY_CHANNEL_ID")
+    GTA_NORMAL       = _int("GTA_NORMAL_CHANNEL_ID")
+    VALO_RAW         = _int("VALO_RAW_CHANNEL_ID")
+    FREE_LOOT_RAW    = _int("FREE_LOOT_RAW_CHANNEL_ID")
+    DEAL_ALERTS_RAW  = _int("DEAL_ALERTS_RAW_CHANNEL_ID")
+    NEW_RELEASES_RAW = _int("NEW_RELEASES_RAW_CHANNEL_ID")
+    GAMING_HEADLINES_RAW = _int("GAMING_HEADLINES_RAW_CHANNEL_ID")
+    FREE_LOOT_PUBLIC = _int("CHANNEL_FREE_LOOT_PUBLIC")
+    DEAL_ALERTS_PUBLIC = _int("CHANNEL_DEAL_ALERTS_PUBLIC")
+    NEW_RELEASES_PUBLIC = _int("CHANNEL_NEW_RELEASES_PUBLIC")
+    GAMING_HEADLINES_PUBLIC = _int("CHANNEL_GAMING_HEADLINES_PUBLIC")
+    GAMING_SETUPS       = _int("CHANNEL_GAMING_SETUPS")
+    OFFICE_SETUPS       = _int("CHANNEL_OFFICE_SETUPS")
+    CREATIVE_SETUPS     = _int("CHANNEL_CREATIVE_SETUPS")
+    POTATO_SETUPS       = _int("CHANNEL_POTATO_SETUPS")
+    BATTLESTATION_SETUPS = _int("CHANNEL_BATTLESTATION_SETUPS")
+    SETUP_CHAT          = _int("CHANNEL_SETUP_CHAT")
+    SETUP_ADVICE        = _int("CHANNEL_SETUP_ADVICE")
+    SETUP_SHOPPING      = _int("CHANNEL_SETUP_SHOPPING")
+    RICH_MEMES           = _int("CHANNEL_RICH_MEMES")
+    GALLERY              = _int("CHANNEL_GALLERY")
+    OFF_THE_RECORD       = _int("CHANNEL_OFF_THE_RECORD")
+    ON_AIR_CHAT          = _int("CHANNEL_ON_AIR_CHAT")
+    PRODUCTION_CHAT      = _int("CHANNEL_PRODUCTION_CHAT")
+    GIVEAWAY_INFO        = _int("CHANNEL_GIVEAWAY_INFO")
+    ACTIVE_GIVEAWAYS     = _int("CHANNEL_ACTIVE_GIVEAWAYS")
+    PAST_WINNERS         = _int("CHANNEL_PAST_WINNERS")
+    CASINO               = _int("CHANNEL_CASINO")
+    OWO                  = _int("CHANNEL_OWO")
+    SHIP                 = _int("CHANNEL_SHIP")
+    DANK_MEMER           = _int("CHANNEL_DANK_MEMER")
+    POKEMON              = _int("CHANNEL_POKEMON")
+    TRUTH_OR_DARE        = _int("CHANNEL_TRUTH_OR_DARE")
+    EVENT_CALENDAR       = _int("CHANNEL_EVENT_CALENDAR")
+    TOURNAMENTS          = _int("CHANNEL_TOURNAMENTS")
+    GAME_NIGHTS          = _int("CHANNEL_GAME_NIGHTS")
+    LIVE_EVENTS          = _int("CHANNEL_LIVE_EVENTS")
+    SETUP_WARS           = _int("CHANNEL_SETUP_WARS")
+    COMPETITION_RESULTS  = _int("CHANNEL_COMPETITION_RESULTS")
+    POLLS_AND_VOTES      = _int("CHANNEL_POLLS_AND_VOTES")
+    FAQ                  = _int("CHANNEL_FAQ")
+    REPORT_A_MEMBER      = _int("CHANNEL_REPORT_A_MEMBER")
+    VAULT_CHAT           = _int("CHANNEL_VAULT_CHAT")
+    VAULT_PERKS          = _int("CHANNEL_VAULT_PERKS")
+    SERVER_BOOSTS        = _int("CHANNEL_SERVER_BOOSTS")
+    ESTATE_NEWS          = _int("CHANNEL_ESTATE_NEWS")
+
+# ── Roles ─────────────────────────────────────────────────────
+class Roles:
+    # Default / Gate
+    GENTLEMEN  = _int("ROLE_GENTLEMEN")
+    SETUP_CHAMPION = _int("ROLE_SETUP_CHAMPION")
+    STRANGER   = _int("ROLE_STRANGER")
+    VERIFIED   = _int("ROLE_GENTLEMEN")  # same as Gentlemen post-verify
+    PATRON     = _int("ROLE_PATRON")
+
+    # Rank progression
+    CASTAWAY      = _int("ROLE_CASTAWAY")
+    DECKHAND      = _int("ROLE_DECKHAND")
+    CABIN_BOY     = _int("ROLE_CABIN_BOY")
+    ROOKIE        = _int("ROLE_ROOKIE")
+    SUPERNOVA     = _int("ROLE_SUPERNOVA")
+    VICE_ADMIRAL  = _int("ROLE_VICE_ADMIRAL")
+    FLEET_ADMIRAL = _int("ROLE_FLEET_ADMIRAL")
+    WARLORD       = _int("ROLE_WARLORD")
+    YONKO         = _int("ROLE_YONKO")
+    KING          = _int("ROLE_KING")
+
+    # Staff hierarchy
+    GODFATHER   = _int("ROLE_GODFATHER")
+    UNDERBOSS   = _int("ROLE_UNDERBOSS")
+    CONSIGLIERE = _int("ROLE_CONSIGLIERE")
+    LAWYER      = _int("ROLE_LAWYER")
+    ENFORCER    = _int("ROLE_ENFORCER")
+    SOLDIER     = _int("ROLE_SOLDIER")
+    ASSOCIATE   = _int("ROLE_ASSOCIATE")
+    PROSPECT    = _int("ROLE_PROSPECT")
+
+    # Interest
+    GAMER        = _int("ROLE_GAMER")
+    GTA          = _int("ROLE_GTA")
+    VALORANT     = _int("ROLE_VALORANT")
+    MINECRAFT    = _int("ROLE_MINECRAFT")
+    BROADCASTER  = _int("ROLE_BROADCASTER")
+    SETUP_BARON  = _int("ROLE_SETUP_BARON")
+
+    # Platform
+    PC           = _int("ROLE_PC")
+    PLAYSTATION  = _int("ROLE_PLAYSTATION")
+    XBOX         = _int("ROLE_XBOX")
+    NINTENDO     = _int("ROLE_NINTENDO")
+    MAC          = _int("ROLE_MAC")
+    LINUX        = _int("ROLE_LINUX")
+    MOBILE       = _int("ROLE_MOBILE")
+    HANDHELD     = _int("ROLE_HANDHELD")
+
+    # Region
+    EASTERN        = _int("ROLE_EASTERN")
+    EUROPEAN       = _int("ROLE_EUROPEAN")
+    WESTERN        = _int("ROLE_WESTERN")
+    SOUTHERN       = _int("ROLE_SOUTHERN")
+    AFRICAN        = _int("ROLE_AFRICAN")
+    MIDDLE_EASTERN = _int("ROLE_MIDDLE_EASTERN")
+    PACIFIC        = _int("ROLE_PACIFIC")
+
+    # Ping
+    PING_ANNOUNCEMENTS = _int("ROLE_PING_ANNOUNCEMENTS")
+    PING_PRIZES        = _int("ROLE_PING_PRIZES")
+    PING_CREATORS      = _int("ROLE_PING_CREATORS")
+    PING_EVENTS        = _int("ROLE_PING_EVENTS")
+    PING_TOURNAMENTS   = _int("ROLE_PING_TOURNAMENTS")
+
+    # Age
+    ADULT = _int("ROLE_18+")
+    MINOR = _int("ROLE_18-")
+
+    # Gender
+    GENDER_MALE   = _int("ROLE_GENDER_MALE")
+    GENDER_FEMALE = _int("ROLE_GENDER_FEMALE")
+    GENDER_OTHER  = _int("ROLE_GENDER_OTHER")
+
+    # Game Rank Roles - GTA
+    GTA_NOOB         = _int("ROLE_GTA_NOOB")
+    GTA_ROOKIE       = _int("ROLE_GTA_ROOKIE")
+    GTA_STREET_RACER = _int("ROLE_GTA_STREET_RACER")
+    GTA_HUSTLER      = _int("ROLE_GTA_HUSTLER")
+    GTA_GANGSTER     = _int("ROLE_GTA_GANGSTER")
+    GTA_KINGPIN      = _int("ROLE_GTA_KINGPIN")
+    GTA_CRIME_LORD   = _int("ROLE_GTA_CRIME_LORD")
+    GTA_VETERAN      = _int("ROLE_GTA_VETERAN")
+
+    # Game Rank Roles - Valorant
+    VAL_IRON      = _int("ROLE_VAL_IRON")
+    VAL_PLASTIC   = _int("ROLE_VAL_PLASTIC")
+    VAL_BRONZE    = _int("ROLE_VAL_BRONZE")
+    VAL_SILVER    = _int("ROLE_VAL_SILVER")
+    VAL_GOLD      = _int("ROLE_VAL_GOLD")
+    VAL_PLATINUM  = _int("ROLE_VAL_PLATINUM")
+    VAL_DIAMOND   = _int("ROLE_VAL_DIAMOND")
+    VAL_ASCENDANT = _int("ROLE_VAL_ASCENDANT")
+    VAL_IMMORTAL  = _int("ROLE_VAL_IMMORTAL")
+    VAL_RADIANT   = _int("ROLE_VAL_RADIANT")
+
+    # Game Rank Roles - Minecraft
+    MC_WOODCUTTER   = _int("ROLE_MC_WOODCUTTER")
+    MC_MINER        = _int("ROLE_MC_MINER")
+    MC_SMELTER      = _int("ROLE_MC_SMELTER")
+    MC_FIGHTER      = _int("ROLE_MC_FIGHTER")
+    MC_FARMER       = _int("ROLE_MC_FARMER")
+    MC_BUILDER      = _int("ROLE_MC_BUILDER")
+    MC_ENCHANTER    = _int("ROLE_MC_ENCHANTER")
+    MC_DIAMOND_LORD = _int("ROLE_MC_DIAMOND_LORD")
+    MC_OVERLORD     = _int("ROLE_MC_OVERLORD")
+
+# ── Level → Role Mapping ──────────────────────────────────────
+LEVEL_ROLES: dict[int, tuple[int, str]] = {
+    0:  (Roles.CASTAWAY,      "Castaway"),
+    1:  (Roles.DECKHAND,      "Deckhand"),
+    5:  (Roles.CABIN_BOY,     "Cabin Boy"),
+    10: (Roles.ROOKIE,        "Rookie"),
+    15: (Roles.SUPERNOVA,     "Supernova"),
+    20: (Roles.VICE_ADMIRAL,  "Vice Admiral"),
+    25: (Roles.FLEET_ADMIRAL, "Fleet Admiral"),
+    30: (Roles.WARLORD,       "Warlord"),
+    35: (Roles.YONKO,         "Yonko"),
+    40: (Roles.KING,          "The King of The Richmen's"),
+}
+
+ALL_RANK_ROLES: list[int] = [v[0] for v in LEVEL_ROLES.values()]
+
+# ── Staff Role Sets ───────────────────────────────────────────
+ALL_STAFF = {
+    Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+    Roles.LAWYER, Roles.ENFORCER, Roles.SOLDIER,
+    Roles.ASSOCIATE, Roles.PROSPECT,
+}
+MOD_AND_ABOVE = {
+    Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+    Roles.LAWYER, Roles.ENFORCER,
+}
+SENIOR_MOD = {
+    Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+    Roles.LAWYER, Roles.ENFORCER,
+}
+ADMIN = {Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE, Roles.LAWYER}
+SENIOR_ADMIN = {Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE}
+FULL_ADMIN = {Roles.GODFATHER, Roles.UNDERBOSS}
+MOD = {
+    Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+    Roles.LAWYER, Roles.ENFORCER, Roles.SOLDIER,
+}
+JUNIOR_MOD = {
+    Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+    Roles.LAWYER, Roles.ENFORCER, Roles.SOLDIER, Roles.ASSOCIATE,
+}
+
+STAFF_ROLE_NAMES = {
+    "The Godfather", "The Underboss", "The Consigliere",
+    "The Lawyer", "The Enforcer", "The Soldier",
+    "The Associate", "The Prospect",
+}
+
+# ── XP Settings ───────────────────────────────────────────────
+class XP:
+    COOLDOWN_SECONDS = _int("XP_COOLDOWN_SECONDS", 60)
+    MIN_PER_MESSAGE  = _int("XP_PER_MESSAGE_MIN", 15)
+    MAX_PER_MESSAGE  = _int("XP_PER_MESSAGE_MAX", 25)
+
+# ── YouTube ───────────────────────────────────────────────────
+class YouTube:
+    CHANNEL_MANKET       = os.getenv("YT_CHANNEL_MANKET",       "UCLTASR5-UYLlxXIGiEshyuQ")
+    CHANNEL_KNOWNASDK    = os.getenv("YT_CHANNEL_KNOWNASDK",    "UCpjFU3q7B4E8TpuiYrsESig")
+    CHANNEL_THEONLYBADDY = os.getenv("YT_CHANNEL_THEONLYBADDY", "UCgk6IAfSNJnSMbAcCVMMDjg")
+    DISCORD_MANKET       = _int("DISCORD_CH_MANKET",       1488192146619105451)
+    DISCORD_KNOWNASDK    = _int("DISCORD_CH_KNOWNASDK",    1488192168744058921)
+    DISCORD_THEONLYBADDY = _int("DISCORD_CH_THEONLYBADDY", 1488192193138135060)
+
+# ── Brand Colours ─────────────────────────────────────────────
+class Colours:
+    GOLD       = 0xC9A84C
+    DARK_GOLD  = 0x8B6914
+    MINT_TEAL  = 0x4ECDC4
+    SUCCESS    = 0x2ECC71
+    WARNING    = 0xF39C12
+    DANGER     = 0xE74C3C
+    INFO       = 0x3498DB
+    DARK       = 0x1A1A2E
+
+EMBED_FOOTER      = "The Richmen's · Est. 2024"
+EMBED_FOOTER_ICON = ""  # Optional: URL to a small icon image
+DATABASE_URL      = __import__('os').getenv("DATABASE_URL", "")
+
+# ── Banners & GIFs ────────────────────────────────────────────
+RULES_TOP_GIF: str = resolve_tenor_url(__import__('os').getenv("RULES_TOP_GIF"))
+RULES_BOTTOM_GIF: str = resolve_tenor_url(__import__('os').getenv("RULES_BOTTOM_GIF"))
+WELCOME_DM_GIF: str = resolve_tenor_url(__import__('os').getenv("WELCOME_DM_GIF"))
+WELCOME_GIF: str = resolve_tenor_url(__import__('os').getenv("WELCOME_GIF"))
+VERIFY_TOP_GIF: str = resolve_tenor_url(__import__('os').getenv("VERIFY_TOP_GIF"))
+ROLES_TOP_GIF: str = resolve_tenor_url(__import__('os').getenv("ROLES_TOP_GIF")) 
+ROLES_BOTTOM_GIF: str = resolve_tenor_url(__import__('os').getenv("ROLES_BOTTOM_GIF")) 
+RULES_MIDDLE_GIF: str = resolve_tenor_url(__import__('os').getenv("RULES_MIDDLE_GIF")) 
+SPOTLIGHT_TOP_GIF: str = resolve_tenor_url(__import__('os').getenv("SPOTLIGHT_TOP_GIF")) 
+BOOST_PERKS_GIF: str = resolve_tenor_url(__import__('os').getenv("BOOST_PERKS_GIF"))
+BOT_ONLINE_GIF: str = resolve_tenor_url(__import__('os').getenv("BOT_ONLINE_GIF"))
+
+# ── News Webhooks ─────────────────────────────────────────────
+class NewsWebhooks:
+    GTA        = os.getenv("WEBHOOK_GTA_NEWS", "")
+    VALORANT   = os.getenv("WEBHOOK_VALORANT_NEWS", "")
+    MINECRAFT  = os.getenv("WEBHOOK_MINECRAFT_NEWS", "")
+    GTA_WEEKLY = os.getenv("WEBHOOK_GTA_WEEKLY", "")

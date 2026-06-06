@@ -1,0 +1,276 @@
+# ============================================================
+#  THE ARCHITECT BOT — database/models.py
+#  SQLAlchemy async models for all bot data
+# ============================================================
+
+from datetime import datetime
+from sqlalchemy import (
+    BigInteger, Boolean, DateTime, Integer,
+    String, Text, UniqueConstraint, func
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+# ── Member XP & Levels ───────────────────────────────────────
+class MemberXP(Base):
+    __tablename__ = "member_xp"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    total_xp: Mapped[int]        = mapped_column(Integer, default=0, nullable=False)
+    current_level: Mapped[int]   = mapped_column(Integer, default=0, nullable=False)
+    messages_sent: Mapped[int]   = mapped_column(Integer, default=0, nullable=False)
+    last_xp_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+    joined_at: Mapped[datetime]  = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "user_id", name="uq_member_guild"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<MemberXP user={self.user_id} level={self.current_level} xp={self.total_xp}>"
+
+
+# ── Moderation Actions ────────────────────────────────────────
+class ModerationAction(Base):
+    __tablename__ = "moderation_actions"
+
+    id: Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]      = mapped_column(BigInteger, nullable=False, index=True)
+    moderator_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    action: Mapped[str]       = mapped_column(String(32), nullable=False)  # warn | mute | kick | ban
+    reason: Mapped[str]       = mapped_column(Text, nullable=True)
+    duration: Mapped[str]     = mapped_column(String(32), nullable=True)   # e.g. "1h", "7d"
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+    active: Mapped[bool]      = mapped_column(Boolean, default=True, nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<ModerationAction {self.action} user={self.user_id}>"
+
+
+# ── Warnings ─────────────────────────────────────────────────
+class Warning(Base):
+    __tablename__ = "warnings"
+
+    id: Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]      = mapped_column(BigInteger, nullable=False, index=True)
+    moderator_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    reason: Mapped[str]       = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<Warning id={self.id} user={self.user_id}>"
+
+
+# ── YouTube Feed Tracking ─────────────────────────────────────
+class YouTubeFeed(Base):
+    __tablename__ = "youtube_feeds"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[str]      = mapped_column(String(64), nullable=False)   # YouTube channel ID
+    channel_name: Mapped[str]    = mapped_column(String(128), nullable=False)
+    discord_channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    last_video_id: Mapped[str]   = mapped_column(String(64), nullable=True)
+    added_at: Mapped[datetime]   = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "channel_id", name="uq_yt_guild_channel"),
+    )
+
+
+# ── Role Menu Tracking ────────────────────────────────────────
+class RoleMenu(Base):
+    __tablename__ = "role_menus"
+
+    id: Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]   = mapped_column(BigInteger, nullable=False)
+    message_id: Mapped[int]   = mapped_column(BigInteger, nullable=False, unique=True)
+    menu_type: Mapped[str]    = mapped_column(String(64), nullable=False)  # interest | game | region | ping
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+
+# ── Birthdays ─────────────────────────────────────────────────
+class Birthday(Base):
+    __tablename__ = "birthdays"
+
+    id: Mapped[int]          = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]    = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    birth_month: Mapped[int] = mapped_column(Integer, nullable=False)
+    birth_day: Mapped[int]   = mapped_column(Integer, nullable=False)
+    birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "guild_id", name="uq_birthday_user_guild"),
+    )
+
+
+# ── Word Filter ───────────────────────────────────────────────
+class FilteredWord(Base):
+    __tablename__ = "filtered_words"
+
+    id: Mapped[int]       = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    word: Mapped[str]     = mapped_column(String(100), nullable=False)
+    added_by: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "word", name="uq_filtered_word"),
+    )
+
+
+# ── Exempt Channels (Word Filter) ────────────────────────────
+class FilterExemptChannel(Base):
+    __tablename__ = "filter_exempt_channels"
+
+    id: Mapped[int]        = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]  = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "channel_id", name="uq_exempt_channel"),
+    )
+
+
+# ── Staff Notes ───────────────────────────────────────────────
+class StaffNote(Base):
+    __tablename__ = "staff_notes"
+
+    id: Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]      = mapped_column(BigInteger, nullable=False, index=True)
+    moderator_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    note: Mapped[str]         = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+
+# ── XP Ignored Channels ───────────────────────────────────────
+class XPIgnoredChannel(Base):
+    __tablename__ = "xp_ignored_channels"
+
+    id: Mapped[int]         = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]   = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "channel_id", name="uq_xp_ignored_channel"),
+    )
+
+
+# ── Published News Tracking ────────────────────────────────────
+class PublishedNews(Base):
+    __tablename__ = "published_news"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    game: Mapped[str]            = mapped_column(String(32), nullable=False, index=True)  # GTA | Valorant | Minecraft
+    article_id: Mapped[str]      = mapped_column(String(512), nullable=False, index=True)  # Unique article link or guid
+    published_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("game", "article_id", name="uq_published_news_article"),
+    )
+
+
+# ── User Setup Profiles ───────────────────────────────────────
+class UserSetupProfile(Base):
+    __tablename__ = "user_setup_profiles"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    monitors: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pc_specs: Mapped[str | None] = mapped_column(Text, nullable=True)
+    peripherals: Mapped[str | None] = mapped_column(Text, nullable=True)
+    furniture: Mapped[str | None]   = mapped_column(Text, nullable=True)
+    last_updated: Mapped[datetime] = mapped_column(DateTime, default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "user_id", name="uq_user_setup_profile"),
+    )
+
+
+# ── Setup Showcase Posts ──────────────────────────────────────
+class SetupPost(Base):
+    __tablename__ = "setup_posts"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    message_id: Mapped[int]      = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    author_id: Mapped[int]       = mapped_column(BigInteger, nullable=False)
+    channel_id: Mapped[int]      = mapped_column(BigInteger, nullable=False)
+    aesthetics_sum: Mapped[int]  = mapped_column(Integer, default=0, nullable=False)
+    aesthetics_count: Mapped[int]= mapped_column(Integer, default=0, nullable=False)
+    cable_sum: Mapped[int]        = mapped_column(Integer, default=0, nullable=False)
+    cable_count: Mapped[int]      = mapped_column(Integer, default=0, nullable=False)
+    potato_sum: Mapped[int]      = mapped_column(Integer, default=0, nullable=False)
+    potato_count: Mapped[int]    = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+
+# ── Setup Individual Votes ────────────────────────────────────
+class SetupVote(Base):
+    __tablename__ = "setup_votes"
+
+    id: Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    message_id: Mapped[int]   = mapped_column(BigInteger, nullable=False, index=True)
+    voter_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    vote_type: Mapped[str]    = mapped_column(String(32), nullable=False)  # "aesthetics" | "cable" | "potato"
+    score: Mapped[int]        = mapped_column(Integer, nullable=False)     # 1-5
+    voted_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("message_id", "voter_id", "vote_type", name="uq_setup_voter"),
+    )
+
+
+# ── Setup Advice Help Records ─────────────────────────────────
+class SetupHelpRecord(Base):
+    __tablename__ = "setup_help_records"
+
+    id: Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    thread_id: Mapped[int]    = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    author_id: Mapped[int]    = mapped_column(BigInteger, nullable=False)   # author of query
+    helper_id: Mapped[int]    = mapped_column(BigInteger, nullable=False, index=True)   # resolved helper
+    resolved_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+
+# ── Setup Wishlist Items ──────────────────────────────────────
+class SetupWishlistItem(Base):
+    __tablename__ = "setup_wishlist_items"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    product_name: Mapped[str]    = mapped_column(String(256), nullable=False)
+    product_url: Mapped[str]     = mapped_column(Text, nullable=False, unique=True)
+    product_image: Mapped[str | None] = mapped_column(Text, nullable=True)
+    price: Mapped[str | None]    = mapped_column(String(64), nullable=True)
+    added_by: Mapped[int]        = mapped_column(BigInteger, nullable=False)
+    votes: Mapped[int]           = mapped_column(Integer, default=1, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+
+# ── Setup Wishlist Votes ──────────────────────────────────────
+class SetupWishlistVote(Base):
+    __tablename__ = "setup_wishlist_votes"
+
+    id: Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    item_id: Mapped[int]      = mapped_column(Integer, nullable=False, index=True)
+    voter_id: Mapped[int]     = mapped_column(BigInteger, nullable=False, index=True)
+    voted_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("item_id", "voter_id", name="uq_wishlist_voter_item"),
+    )

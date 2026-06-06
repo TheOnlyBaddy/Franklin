@@ -1,0 +1,220 @@
+# ============================================================
+#  THE ARCHITECT BOT — utils/embeds.py
+#  Reusable embed builder with The Richmen's luxury aesthetic
+#  Every embed posted by the bot flows through here.
+# ============================================================
+
+from __future__ import annotations
+
+import discord
+from datetime import datetime
+from config import Colours, EMBED_FOOTER, EMBED_FOOTER_ICON
+
+
+def _base(colour: int) -> discord.Embed:
+    """Create a base embed with the standard footer and timestamp."""
+    embed = discord.Embed(colour=colour, timestamp=datetime.utcnow())
+    embed.set_footer(text=EMBED_FOOTER, icon_url=EMBED_FOOTER_ICON or discord.Embed.Empty)
+    return embed
+
+
+# ── General Purpose ───────────────────────────────────────────
+
+def info(title: str, description: str = "", colour: int = Colours.GOLD) -> discord.Embed:
+    """Standard informational embed. Default colour is brand gold."""
+    e = _base(colour)
+    e.title = title
+    if description:
+        e.description = description
+    return e
+
+
+def success(title: str, description: str = "") -> discord.Embed:
+    """Green success embed — used for confirmations."""
+    e = _base(Colours.SUCCESS)
+    e.title = f"✅  {title}"
+    if description:
+        e.description = description
+    return e
+
+
+def warning(title: str, description: str = "") -> discord.Embed:
+    """Amber warning embed — used for cautions and notices."""
+    e = _base(Colours.WARNING)
+    e.title = f"⚠️  {title}"
+    if description:
+        e.description = description
+    return e
+
+
+def error(title: str, description: str = "") -> discord.Embed:
+    """Red error embed — used for failures and rejections."""
+    e = _base(Colours.DANGER)
+    e.title = f"🚫  {title}"
+    if description:
+        e.description = description
+    return e
+
+
+# ── Welcome ───────────────────────────────────────────────────
+
+def welcome(member: discord.Member) -> discord.Embed:
+    """
+    Welcome embed sent to #welcome when a new member joins.
+    Luxury-themed, on-brand, guides member to next steps.
+    """
+    import random
+    import config
+    quotes = [
+        "Every empire begins with a single step.",
+        "Wealth is not about having a lot of money; it's about having a lot of options.",
+        "A gentleman is simply a patient wolf.",
+        "Class is not demanding respect, it's simply commanding it.",
+        "The world is a stage, and we are here to rule it.",
+        "In the middle of difficulty lies opportunity.",
+        "Success isn't owned. It's leased, and rent is due every day.",
+        "The crown is heavy, but we wear it with grace.",
+        "Power is not given, it is taken.",
+        "Legends are not born, they are made through legacy.",
+    ]
+    quote = random.choice(quotes)
+
+    claim_status_ch = member.guild.get_channel(config.Channels.CLAIM_STATUS)
+    lounge_ch = member.guild.get_channel(config.Channels.LOUNGE)
+
+    claim_mention = claim_status_ch.mention if claim_status_ch else "<#1488192064763072674>"
+    lounge_mention = lounge_ch.mention if lounge_ch else "<#1488192243121782834>"
+
+    e = _base(Colours.GOLD)
+    e.title = "⚜️  ESTATE ENTRANCE SECURED  ⚜️"
+    e.description = (
+        f"**{member.mention}**, your credentials have been authenticated. Welcome to your sanctuary.\n\n"
+        f"👑  **RESIDENT ID:** ` #{member.guild.member_count} `\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📜  **ESTATE INITIATION**\n"
+        f"• **Pledge Allegiance:** Review the laws & claim your credentials in {claim_mention}\n"
+        f"• **Enter the Lounge:** Greet fellow residents inside {lounge_mention}\n"
+        f"• **Climb the Hierarchy:** Converse actively to scale your rank and power\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"> ⚜️  *\"{quote}\"*"
+    )
+    if member.display_avatar:
+        e.set_thumbnail(url=member.display_avatar.url)
+    e.set_image(url=config.WELCOME_GIF)
+    return e
+
+
+# ── Leveling ──────────────────────────────────────────────────
+
+def level_up(member: discord.Member, new_level: int, role_name: str | None = None) -> discord.Embed:
+    """Level-up notification embed sent to the channel where the trigger message was."""
+    e = _base(Colours.GOLD)
+    e.title = "⚔️  Rank Ascension"
+    body = (
+        f"{member.mention} has risen to **Level {new_level}**.\n\n"
+    )
+    if role_name:
+        body += f"Your new title: **{role_name}**\n"
+    body += "\n*The empire acknowledges your dedication.*"
+    e.description = body
+    if member.display_avatar:
+        e.set_thumbnail(url=member.display_avatar.url)
+    return e
+
+
+def rank_card(
+    member: discord.Member,
+    level: int,
+    xp_current: int,
+    xp_needed: int,
+    total_xp: int,
+    rank: int,
+    role_name: str,
+) -> discord.Embed:
+    """Rank status card — returned by /rank command."""
+    e = _base(Colours.DARK_GOLD if level >= 35 else Colours.GOLD)
+    e.title = f"📊  {member.display_name}'s Status"
+
+    # Progress bar — 20 blocks
+    filled = int((xp_current / xp_needed * 20)) if xp_needed else 20
+    bar = "█" * filled + "░" * (20 - filled)
+
+    e.description = (
+        f"**Title:** {role_name}\n"
+        f"**Level:** {level} / 40\n"
+        f"**Server Rank:** #{rank}\n\n"
+        f"`{bar}`\n"
+        f"{xp_current:,} / {xp_needed:,} XP\n\n"
+        f"**Total XP:** {total_xp:,}"
+    )
+    if member.display_avatar:
+        e.set_thumbnail(url=member.display_avatar.url)
+    return e
+
+
+# ── Moderation ────────────────────────────────────────────────
+
+def mod_action(
+    action: str,
+    target: discord.Member | discord.User,
+    moderator: discord.Member,
+    reason: str,
+    duration: str | None = None,
+) -> discord.Embed:
+    """Moderation action embed — posted to mod-log channel."""
+    colour_map = {
+        "warn":  Colours.WARNING,
+        "mute":  Colours.WARNING,
+        "kick":  Colours.DANGER,
+        "ban":   Colours.DANGER,
+        "unban": Colours.SUCCESS,
+        "unmute": Colours.SUCCESS,
+    }
+    icon_map = {
+        "warn":  "⚠️",
+        "mute":  "🔇",
+        "kick":  "👢",
+        "ban":   "🔨",
+        "unban": "✅",
+        "unmute": "🔊",
+    }
+    e = _base(colour_map.get(action, Colours.INFO))
+    e.title = f"{icon_map.get(action, '⚙️')}  {action.upper()}"
+    e.add_field(name="Member", value=f"{target.mention} (`{target.id}`)", inline=False)
+    e.add_field(name="Moderator", value=moderator.mention, inline=True)
+    if duration:
+        e.add_field(name="Duration", value=duration, inline=True)
+    e.add_field(name="Reason", value=reason or "No reason provided.", inline=False)
+    if hasattr(target, "display_avatar") and target.display_avatar:
+        e.set_thumbnail(url=target.display_avatar.url)
+    return e
+
+
+# ── YouTube / Spotlight ───────────────────────────────────────
+
+def youtube_post(
+    channel_name: str,
+    video_title: str,
+    video_url: str,
+    thumbnail_url: str,
+    channel_icon: str = "",
+) -> discord.Embed:
+    """New YouTube upload embed — posted to #spotlight."""
+    e = _base(Colours.DANGER)  # YouTube red
+    e.title = f"🎬  New Upload — {channel_name}"
+    e.description = f"**[{video_title}]({video_url})**"
+    if thumbnail_url:
+        e.set_image(url=thumbnail_url)
+    if channel_icon:
+        e.set_author(name=channel_name, icon_url=channel_icon)
+    return e
+
+
+# ── Server Log ────────────────────────────────────────────────
+
+def server_log(event: str, description: str, colour: int = Colours.INFO) -> discord.Embed:
+    """Generic server event log embed — posted to audit log channel."""
+    e = _base(colour)
+    e.title = f"📋  {event}"
+    e.description = description
+    return e

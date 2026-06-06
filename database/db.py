@@ -1,0 +1,84 @@
+# ============================================================
+#  THE ARCHITECT BOT — database/db.py
+#  Async PostgreSQL connection via SQLAlchemy
+# ============================================================
+
+import logging
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from database.models import Base
+import os
+from dotenv import load_dotenv
+load_dotenv()
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+
+log = logging.getLogger("architect.db")
+
+# Global engine and session factory — initialised in setup()
+engine: AsyncEngine | None = None
+SessionLocal: async_sessionmaker[AsyncSession] | None = None
+
+
+async def setup() -> None:
+    """
+    Create the async engine, run table creation, and initialise
+    the session factory. Called once at bot startup.
+    """
+    global engine, SessionLocal
+
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not set in .env")
+
+    engine = create_async_engine(
+        DATABASE_URL,
+        echo=False,          # Set True to log all SQL (useful for debugging)
+        pool_size=10,
+        max_overflow=20,
+        pool_pre_ping=True,  # Verify connections before use
+    )
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        # Self-healing migrations
+        await conn.execute(text("ALTER TABLE birthdays ADD COLUMN IF NOT EXISTS birth_year INTEGER NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS aesthetics_sum INTEGER DEFAULT 0 NOT NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS aesthetics_count INTEGER DEFAULT 0 NOT NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS cable_sum INTEGER DEFAULT 0 NOT NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS cable_count INTEGER DEFAULT 0 NOT NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS potato_sum INTEGER DEFAULT 0 NOT NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS potato_count INTEGER DEFAULT 0 NOT NULL;"))
+        await conn.execute(text("ALTER TABLE setup_votes ADD COLUMN IF NOT EXISTS vote_type VARCHAR(32);"))
+        await conn.execute(text("ALTER TABLE setup_votes ADD COLUMN IF NOT EXISTS score INTEGER;"))
+
+    SessionLocal = async_sessionmaker(
+        engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+    log.info("Database connected and tables verified.")
+
+
+async def get_session() -> AsyncSession:
+    """
+    Dependency-style session getter.
+    Usage:
+        async with await get_session() as session:
+            result = await session.execute(...)
+    """
+    if SessionLocal is None:
+        raise RuntimeError("Database not initialised. Call db.setup() first.")
+    return SessionLocal()
+
+
+async def close() -> None:
+    """Cleanly dispose the engine on bot shutdown."""
+    global engine
+    if engine:
+        await engine.dispose()
+        log.info("Database connection closed.")
