@@ -40,6 +40,9 @@ async def setup() -> None:
         pool_size=10,
         max_overflow=20,
         pool_pre_ping=True,  # Verify connections before use
+        connect_args={
+            "prepared_statement_cache_size": 0,
+        },
     )
 
     async with engine.begin() as conn:
