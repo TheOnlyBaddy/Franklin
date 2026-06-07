@@ -668,18 +668,40 @@ class SetupsCog(commands.Cog):
             return
 
         # Ensure showcase post contains an image
-        if not message.attachments or not any(att.content_type and att.content_type.startswith("image/") for att in message.attachments):
+        has_image = False
+        if message.attachments:
+            for att in message.attachments:
+                is_img_content = att.content_type and att.content_type.startswith("image/")
+                is_img_ext = any(att.filename.lower().endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".bmp"])
+                if is_img_content or is_img_ext:
+                    has_image = True
+                    break
+
+        if not has_image:
             try:
                 await message.delete()
-                # Send warning DM
-                await message.author.send(
-                    f"❌ Hello {message.author.display_name},\n\n"
-                    f"To keep the #{message.channel.name} channel clean and premium, "
-                    "you may only post messages that contain direct image attachments showing your setup. "
-                    "General chatting should be done in `#setup-chat`."
+                
+                # Send warning DM, fallback to temporary channel message if DMs are disabled
+                warning_desc = (
+                    f"To keep the {message.channel.mention} channel clean and premium, "
+                    "you may only post messages that contain direct image attachments showing your setup.\n\n"
+                    "General chatting and advice requests should be done in `#setup-chat` or `#setup-advice`."
                 )
-            except Exception:
-                pass
+                try:
+                    embed = discord.Embed(
+                        title="❌  Invalid Showcase Post",
+                        description=warning_desc,
+                        colour=config.Colours.DANGER
+                    )
+                    await message.author.send(embed=embed)
+                except discord.Forbidden:
+                    # Send temporary message in the channel that self-deletes after 5 seconds
+                    await message.channel.send(
+                        f"⚠️ {message.author.mention}, you may only post setup image uploads here. Chatting belongs in `#setup-chat`.",
+                        delete_after=5
+                    )
+            except Exception as e:
+                log.error(f"Failed to clean up plain text setups message: {e}")
             return
 
         # Process setup post
