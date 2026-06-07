@@ -681,25 +681,11 @@ class SetupsCog(commands.Cog):
             try:
                 await message.delete()
                 
-                # Send warning DM, fallback to temporary channel message if DMs are disabled
-                warning_desc = (
-                    f"To keep the {message.channel.mention} channel clean and premium, "
-                    "you may only post messages that contain direct image attachments showing your setup.\n\n"
-                    "General chatting and advice requests should be done in `#setup-chat` or `#setup-advice`."
+                # Send temporary warning message in the channel that self-deletes after 7 seconds
+                await message.channel.send(
+                    f"⚠️ {message.author.mention}, you may only post setup image uploads here. Chatting belongs in `#setup-chat`.",
+                    delete_after=7
                 )
-                try:
-                    embed = discord.Embed(
-                        title="❌  Invalid Showcase Post",
-                        description=warning_desc,
-                        colour=config.Colours.DANGER
-                    )
-                    await message.author.send(embed=embed)
-                except discord.Forbidden:
-                    # Send temporary message in the channel that self-deletes after 5 seconds
-                    await message.channel.send(
-                        f"⚠️ {message.author.mention}, you may only post setup image uploads here. Chatting belongs in `#setup-chat`.",
-                        delete_after=5
-                    )
             except Exception as e:
                 log.error(f"Failed to clean up plain text setups message: {e}")
             return
