@@ -667,23 +667,26 @@ class SetupsCog(commands.Cog):
                 return
             return
 
-        # Ensure showcase post contains an image
-        has_image = False
+        # Ensure showcase post contains an image or video
+        has_media = False
         if message.attachments:
             for att in message.attachments:
-                is_img_content = att.content_type and att.content_type.startswith("image/")
-                is_img_ext = any(att.filename.lower().endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".bmp"])
+                is_img_content = att.content_type and (att.content_type.startswith("image/") or att.content_type.startswith("video/"))
+                is_img_ext = any(att.filename.lower().endswith(ext) for ext in [
+                    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".bmp",
+                    ".mp4", ".mov", ".mkv", ".webm", ".avi", ".flv"
+                ])
                 if is_img_content or is_img_ext:
-                    has_image = True
+                    has_media = True
                     break
 
-        if not has_image:
+        if not has_media:
             try:
                 await message.delete()
                 
                 # Send temporary warning message in the channel that self-deletes after 7 seconds
                 await message.channel.send(
-                    f"⚠️ {message.author.mention}, you may only post setup image uploads here. Chatting belongs in `#setup-chat`.",
+                    f"⚠️ {message.author.mention}, you may only post setup image or video uploads here. Chatting belongs in `#setup-chat`.",
                     delete_after=7
                 )
             except Exception as e:

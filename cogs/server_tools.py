@@ -278,35 +278,46 @@ class ServerToolsCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    # ── Gallery Interceptor ──────────────────────────────────────────
+    # ── Gallery & Meme Interceptors ──────────────────────────────────
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot:
             return
 
-        if message.channel.id == Channels.GALLERY:
-            has_image = False
+        if message.channel.id in [Channels.GALLERY, Channels.RICH_MEMES]:
+            is_gallery = message.channel.id == Channels.GALLERY
+            has_valid_media = False
+            
             if message.attachments:
                 for att in message.attachments:
                     is_img_content = att.content_type and att.content_type.startswith("image/")
                     is_img_ext = any(att.filename.lower().endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".bmp"])
-                    if is_img_content or is_img_ext:
-                        has_image = True
-                        break
+                    
+                    if is_gallery:
+                        if is_img_content or is_img_ext:
+                            has_valid_media = True
+                            break
+                    else:  # Rich Memes (Images + Videos)
+                        is_vid_content = att.content_type and att.content_type.startswith("video/")
+                        is_vid_ext = any(att.filename.lower().endswith(ext) for ext in [".mp4", ".mov", ".mkv", ".webm", ".avi", ".flv"])
+                        if is_img_content or is_img_ext or is_vid_content or is_vid_ext:
+                            has_valid_media = True
+                            break
 
-            if not has_image:
+            if not has_valid_media:
                 try:
                     await message.delete()
                     # Send temporary warning message in the channel that self-deletes after 7 seconds
                     lounge_ch = message.guild.get_channel(Channels.LOUNGE)
                     mention = lounge_ch.mention if lounge_ch else "#the-lounge"
+                    media_type = "image" if is_gallery else "media (photo, video, or GIF)"
                     await message.channel.send(
-                        f"⚠️ {message.author.mention}, you may only post image uploads in {message.channel.mention}. Chatting belongs in {mention}.",
+                        f"⚠️ {message.author.mention}, you may only post {media_type} uploads in {message.channel.mention}. Chatting belongs in {mention}.",
                         delete_after=7
                     )
                 except Exception as e:
-                    log.error(f"Failed to clean up plain text gallery message: {e}")
+                    log.error(f"Failed to clean up plain text media message in #{message.channel.name}: {e}")
 
     # ── Raid Detection ────────────────────────────────────────
 
