@@ -327,7 +327,7 @@ async def fetch_link_metadata(url: str) -> dict:
                                 title = candidate
 
                     if not title or "flipkart" in title.lower() or "amazon" in title.lower():
-                        slug_title = extract_title_from_slug(sanitized_url)
+                        slug_title = extract_title_from_slug(url)
                         if slug_title:
                             title = slug_title
                                 
@@ -364,6 +364,22 @@ async def fetch_link_metadata(url: str) -> dict:
                     if price:
                         price = re.sub(r'\s+', ' ', price).strip()
                         
+                    if not title or title.lower() in ("amazon.in", "amazon.com", "amazon.co.uk", "amazon", "flipkart", "flipkart.com"):
+                        slug_title = extract_title_from_slug(url)
+                        if slug_title:
+                            title = slug_title
+                            
+                    if title.lower() in ("amazon.in", "amazon.com", "amazon.co.uk", "amazon"):
+                        asin_match = re.search(r"/(?:dp|gp/product|gp/aw/d|d)/([A-Z0-9]{10})", sanitized_url, re.IGNORECASE)
+                        if asin_match:
+                            title = f"Amazon Product ({asin_match.group(1).upper()})"
+                    elif title.lower() in ("flipkart.com", "flipkart"):
+                        parsed_url = urlparse(url)
+                        params = dict(parse_qsl(parsed_url.query))
+                        pid = params.get("pid")
+                        if pid:
+                            title = f"Flipkart Product ({pid})"
+                        
                     title = title.strip()[:200]
                     if description:
                         description = description.strip()
@@ -381,10 +397,23 @@ async def fetch_link_metadata(url: str) -> dict:
         log.warning(f"Failed to fetch metadata for {url}: {e}")
         
     domain = urlparse(sanitized_url).netloc.lower() or (sanitized_url.split("/")[2] if len(sanitized_url.split("/")) > 2 else sanitized_url)
-    slug_title = extract_title_from_slug(sanitized_url)
+    slug_title = extract_title_from_slug(url)
+    title = slug_title or domain
+    
+    if title.lower() in ("amazon.in", "amazon.com", "amazon.co.uk", "amazon"):
+        asin_match = re.search(r"/(?:dp|gp/product|gp/aw/d|d)/([A-Z0-9]{10})", sanitized_url, re.IGNORECASE)
+        if asin_match:
+            title = f"Amazon Product ({asin_match.group(1).upper()})"
+    elif title.lower() in ("flipkart.com", "flipkart"):
+        parsed_url = urlparse(url)
+        params = dict(parse_qsl(parsed_url.query))
+        pid = params.get("pid")
+        if pid:
+            title = f"Flipkart Product ({pid})"
+            
     return {
         "url": sanitized_url,
-        "title": slug_title or domain,
+        "title": title,
         "image": None,
         "description": None,
         "price": None
