@@ -367,8 +367,8 @@ async def fetch_link_metadata(url: str) -> dict:
                     title = title.strip()[:200]
                     if description:
                         description = description.strip()
-                        if len(description) > 300:
-                            description = description[:297] + "..."
+                        if len(description) > 150:
+                            description = description[:147] + "..."
                             
                     return {
                         "url": sanitized_url,
@@ -1079,7 +1079,7 @@ class SetupsCog(commands.Cog):
             embed.add_field(name="💰 Price", value=metadata["price"], inline=True)
             
         if metadata["image"]:
-            embed.set_thumbnail(url=metadata["image"])
+            embed.set_image(url=metadata["image"])
             
         # Check if the product already exists in database
         async with await get_session() as session:
