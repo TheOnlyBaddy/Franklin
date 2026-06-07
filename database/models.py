@@ -255,6 +255,7 @@ class SetupWishlistItem(Base):
     product_name: Mapped[str]    = mapped_column(String(256), nullable=False)
     product_url: Mapped[str]     = mapped_column(Text, nullable=False, unique=True)
     product_image: Mapped[str | None] = mapped_column(Text, nullable=True)
+    product_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     price: Mapped[str | None]    = mapped_column(String(64), nullable=True)
     added_by: Mapped[int]        = mapped_column(BigInteger, nullable=False)
     votes: Mapped[int]           = mapped_column(Integer, default=1, nullable=False)

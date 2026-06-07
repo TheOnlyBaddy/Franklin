@@ -58,6 +58,7 @@ async def setup() -> None:
         await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS potato_count INTEGER DEFAULT 0 NOT NULL;"))
         await conn.execute(text("ALTER TABLE setup_votes ADD COLUMN IF NOT EXISTS vote_type VARCHAR(32);"))
         await conn.execute(text("ALTER TABLE setup_votes ADD COLUMN IF NOT EXISTS score INTEGER;"))
+        await conn.execute(text("ALTER TABLE setup_wishlist_items ADD COLUMN IF NOT EXISTS product_description TEXT NULL;"))
 
     SessionLocal = async_sessionmaker(
         engine,

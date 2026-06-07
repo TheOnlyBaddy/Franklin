@@ -11,6 +11,8 @@ import json
 import discord
 from discord.ext import commands
 from datetime import datetime
+from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode
+import html as html_lib
 from sqlalchemy import select, func, update, delete
 from database.db import get_session
 from database.models import (
@@ -22,65 +24,369 @@ import config
 
 log = logging.getLogger("architect.setups")
 
+# ── E-commerce Scraping & URL Sanitization Helpers ──────────────────────
+
+def clean_html_tags(text: str) -> str:
+    if not text:
+        return ""
+    # Remove script and style elements completely
+    text = re.sub(r'<(script|style)[^>]*>.*?</\1>', ' ', text, flags=re.DOTALL | re.IGNORECASE)
+    # Strip HTML tags
+    text = re.sub(r'<[^>]+>', ' ', text)
+    # Unescape HTML entities
+    text = html_lib.unescape(text)
+    # Normalize whitespace
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
+
+def sanitize_product_url(url: str) -> str:
+    """Clean up tracking query parameters and canonicalize Amazon links."""
+    try:
+        parsed = urlparse(url)
+        netloc = parsed.netloc.lower()
+        
+        # Amazon canonicalization
+        if "amazon." in netloc:
+            # Match standard Amazon ASIN patterns
+            asin_match = re.search(r"/(?:dp|gp/product|gp/aw/d|d)/([A-Z0-9]{10})", parsed.path, re.IGNORECASE)
+            if asin_match:
+                asin = asin_match.group(1).upper()
+                # Reconstruct canonical Amazon URL
+                clean_path = f"/dp/{asin}"
+                return urlunparse((parsed.scheme, parsed.netloc, clean_path, "", "", ""))
+        
+        # General parameter cleaning
+        # Keep important params like 'pid' for Flipkart or 'id' for general shops
+        if parsed.query:
+            query_params = parse_qsl(parsed.query)
+            clean_params = []
+            for k, v in query_params:
+                k_lower = k.lower()
+                # Drop common tracking params
+                if k_lower.startswith("utm_") or k_lower in (
+                    "ref", "ref_", "qid", "sr", "crid", "sprefix", "keywords", 
+                    "fbclid", "gclid", "affid", "affextparam", "cmpid", "_rc"
+                ):
+                    continue
+                clean_params.append((k, v))
+            
+            new_query = urlencode(clean_params)
+            return urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, new_query, parsed.fragment))
+    except Exception as e:
+        log.warning(f"Error sanitizing URL {url}: {e}")
+    return url
+
+# ── E-commerce Scraper Tag & Slug Extraction Helpers ──────────────────────
+
+def extract_tag_attribute(html: str, tag_name: str, identifier_attr: str, identifier_val: str, target_attr: str) -> str | None:
+    """Find a tag like <img id="landingImage"> and extract its target attribute."""
+    pattern = rf'<{tag_name}\b[^>]*?{identifier_attr}\s*=\s*["\']{re.escape(identifier_val)}["\'][^>]*?>'
+    match = re.search(pattern, html, re.IGNORECASE | re.DOTALL)
+    if match:
+        tag_content = match.group(0)
+        attr_match = re.search(rf'{target_attr}\s*=\s*["\']([^"\']+)["\']', tag_content, re.IGNORECASE)
+        if attr_match:
+            return attr_match.group(1)
+    return None
+
+def clean_amazon_image_url(url: str) -> str:
+    """Strip size/resize suffix from Amazon image URLs to get base high-res image."""
+    match = re.match(r'^(https?://[^/]+/images/[IP]/[a-zA-Z0-9\-_%+]+).*?\.(jpg|jpeg|png|webp|gif)$', url, re.IGNORECASE)
+    if match:
+        return f"{match.group(1)}.{match.group(2)}"
+    return url
+
+def extract_title_from_slug(url: str) -> str | None:
+    """Extract a user-readable title from the URL slug as a fallback."""
+    try:
+        parsed = urlparse(url)
+        path = parsed.path.strip("/")
+        parts = path.split("/")
+        for part in parts:
+            if part and len(part) > 3 and not re.match(r'^[a-zA-Z0-9]{10,25}$', part) and not part.isdigit():
+                slug = part.replace("-", " ").replace("_", " ")
+                return slug.title().strip()
+    except Exception:
+        pass
+    return None
+
 # ── Metadata Link Fetcher ──────────────────────────────────────
 async def fetch_link_metadata(url: str) -> dict:
-    """Extract OpenGraph metadata from product link using standard regex."""
+    """Extract product metadata (title, image, description, price) from various e-commerce sites."""
+    sanitized_url = sanitize_product_url(url)
+    
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
             "AppleWebKit/537.36 (KHTML, like Gecko) "
             "Chrome/120.0.0.0 Safari/537.36"
-        )
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Connection": "keep-alive",
+        "Upgrade-Insecure-Requests": "1"
     }
+    
+    # Placeholders
+    title = ""
+    image = None
+    description = ""
+    price = None
+    
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+            async with session.get(sanitized_url, headers=headers, timeout=aiohttp.ClientTimeout(total=8)) as resp:
                 if resp.status == 200:
-                    html = await resp.text(errors='ignore')
+                    html_content = await resp.text(errors='ignore')
                     
-                    title = ""
-                    title_match = re.search(r'<meta\s+property=["\']og:title["\']\s+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
-                    if not title_match:
-                        title_match = re.search(r'<meta\s+name=["\']twitter:title["\']\s+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
-                    if title_match:
-                        title = title_match.group(1)
-                    else:
-                        tag_match = re.search(r'<title>(.*?)</title>', html, re.IGNORECASE | re.DOTALL)
-                        if tag_match:
-                            title = tag_match.group(1).strip()
+                    # 1. Check for JSON-LD Product schema
+                    ld_json_blocks = re.findall(
+                        r'<script\s+type=["\']application/ld\+json["\']\s*>(.*?)</script>', 
+                        html_content, 
+                        re.DOTALL | re.IGNORECASE
+                    )
+                    for block in ld_json_blocks:
+                        try:
+                            json_str = block.strip()
+                            if json_str.startswith("/*<![CDATA[*/"):
+                                json_str = json_str.replace("/*<![CDATA[*/", "").replace("/*]]>*/", "")
+                            data = json.loads(json_str)
                             
-                    image = None
-                    image_match = re.search(r'<meta\s+property=["\']og:image["\']\s+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
-                    if not image_match:
-                        image_match = re.search(r'<meta\s+name=["\']twitter:image["\']\s+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
-                    if image_match:
-                        image = image_match.group(1)
+                            items = data if isinstance(data, list) else [data]
+                            for item in items:
+                                if not isinstance(item, dict):
+                                    continue
+                                
+                                graph = item.get("@graph", [])
+                                sub_items = [item] + (graph if isinstance(graph, list) else [graph])
+                                
+                                for sub_item in sub_items:
+                                    if not isinstance(sub_item, dict):
+                                        continue
+                                    item_type = sub_item.get("@type", "")
+                                    if isinstance(item_type, list) and any("Product" in str(t) for t in item_type) or (isinstance(item_type, str) and "Product" in item_type):
+                                        if not title and sub_item.get("name"):
+                                            title = clean_html_tags(sub_item["name"])
+                                        
+                                        if not description and sub_item.get("description"):
+                                            description = clean_html_tags(sub_item["description"])
+                                            
+                                        if not image:
+                                            img_val = sub_item.get("image")
+                                            if isinstance(img_val, list) and img_val:
+                                                image = img_val[0]
+                                            elif isinstance(img_val, str):
+                                                image = img_val
+                                            elif isinstance(img_val, dict) and "url" in img_val:
+                                                image = img_val["url"]
+                                                
+                                        if not price:
+                                            offers = sub_item.get("offers")
+                                            if isinstance(offers, dict):
+                                                p = offers.get("price")
+                                                curr = offers.get("priceCurrency")
+                                                if p:
+                                                    price = f"{curr} {p}" if curr else str(p)
+                                            elif isinstance(offers, list) and offers:
+                                                first_offer = offers[0]
+                                                if isinstance(first_offer, dict):
+                                                    p = first_offer.get("price")
+                                                    curr = first_offer.get("priceCurrency")
+                                                    if p:
+                                                        price = f"{curr} {p}" if curr else str(p)
+                        except Exception as json_err:
+                            log.debug(f"JSON-LD parsing issue: {json_err}")
+                    
+                    # 2. Specific website parsers (Amazon / Flipkart)
+                    domain = urlparse(sanitized_url).netloc.lower()
+                    
+                    if "amazon." in domain:
+                        # Amazon custom scraping
+                        # Title
+                        title_m = re.search(r'<span\s+id=["\']productTitle["\'][^>]*>\s*([^<]+?)\s*</span>', html_content, re.IGNORECASE | re.DOTALL)
+                        if title_m:
+                            title = clean_html_tags(title_m.group(1))
+                            
+                        # Image: try landingImage attributes first
+                        dyn_m = re.search(r'data-a-dynamic-image=["\'](?:[^"\']*?)(https?://[^\s"\']+?\.(?:jpg|jpeg|png))', html_content, re.IGNORECASE)
+                        if dyn_m:
+                            image = clean_amazon_image_url(dyn_m.group(1))
                         
-                    price = None
-                    price_match = re.search(r'<meta\s+property=["\'](?:og|product):price:amount["\']\s+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
-                    if price_match:
-                        currency_match = re.search(r'<meta\s+property=["\'](?:og|product):price:currency["\']\s+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
-                        curr = currency_match.group(1) if currency_match else "$"
-                        price = f"{curr}{price_match.group(1)}"
+                        if not image:
+                            landing_src = extract_tag_attribute(html_content, "img", "id", "landingImage", "src")
+                            if landing_src:
+                                image = clean_amazon_image_url(landing_src)
+                                
+                        if not image:
+                            for tag in ["imgBlkFront", "main-image"]:
+                                src_val = extract_tag_attribute(html_content, "img", "id", tag, "src")
+                                if src_val:
+                                    image = clean_amazon_image_url(src_val)
+                                    break
+                                    
+                        if not image:
+                            all_amazon_imgs = re.findall(
+                                r'https?://(?:[^/]+)/images/[IP]/([a-zA-Z0-9\-_%+]+).*?\.(?:jpg|jpeg|png|webp)', 
+                                html_content, 
+                                re.IGNORECASE
+                            )
+                            blacklist = {"logo", "button", "sprite", "pixel", "clear", "stars", "rating", "cart", "flag", "nav", "menu", "footer"}
+                            for img_id in all_amazon_imgs:
+                                if not any(b in img_id.lower() for b in blacklist):
+                                    full_url_match = re.search(rf'(https?://[^/]+/images/[IP]/{re.escape(img_id)}.*?\.(?:jpg|jpeg|png|webp))', html_content, re.IGNORECASE)
+                                    if full_url_match:
+                                        image = clean_amazon_image_url(full_url_match.group(1))
+                                        break
+                            
+                        # Price
+                        price_m = re.search(r'<span\s+class=["\']a-offscreen["\'][^>]*>\s*([^<]+?)\s*</span>', html_content, re.IGNORECASE)
+                        if price_m:
+                            price = clean_html_tags(price_m.group(1))
                         
+                        if not price:
+                            price_whole = re.search(r'<span\s+class=["\']a-price-whole["\'][^>]*>\s*([^<]+?)\s*</span>', html_content, re.IGNORECASE)
+                            price_symbol = re.search(r'<span\s+class=["\']a-price-symbol["\'][^>]*>\s*([^<]+?)\s*</span>', html_content, re.IGNORECASE)
+                            if price_whole:
+                                sym = price_symbol.group(1) if price_symbol else "$"
+                                price = f"{sym}{price_whole.group(1).strip()}"
+                                
+                        if not price:
+                            for pattern in [
+                                r'formattedFullPrice\\?&quot;:\s*\\?&quot;([^&"]+)',
+                                r'displayString\\?&quot;:\s*\\?&quot;([^&"]+)',
+                                r'"formattedFullPrice"\s*:\s*"([^"]+)"',
+                                r'"displayString"\s*:\s*"([^"]+)"'
+                            ]:
+                                match = re.search(pattern, html_content, re.IGNORECASE)
+                                if match:
+                                    raw_price = match.group(1).strip()
+                                    if "$" in raw_price or "₹" in raw_price or "EUR" in raw_price or "£" in raw_price:
+                                        price = raw_price
+                                        break
+                                        
+                        if not price:
+                            for pattern in [
+                                r'formattedFullPriceNoCurrency\\?&quot;:\s*\\?&quot;([^&"]+)',
+                                r'"formattedFullPriceNoCurrency"\s*:\s*"([^"]+)"'
+                            ]:
+                                match = re.search(pattern, html_content, re.IGNORECASE)
+                                if match:
+                                    val = match.group(1).strip()
+                                    curr_match = re.search(r'currencyCode\\?&quot;:\s*\\?&quot;([A-Z]{3})', html_content, re.IGNORECASE)
+                                    if not curr_match:
+                                        curr_match = re.search(r'"currencyCode"\s*:\s*"([A-Z]{3})"', html_content, re.IGNORECASE)
+                                    curr = curr_match.group(1) if curr_match else "USD"
+                                    price = f"{curr} {val}"
+                                    break
+                            
+                        # Description
+                        bullets_m = re.search(r'<div\s+id=["\']feature-bullets["\'][^>]*>(.*?)</div>', html_content, re.IGNORECASE | re.DOTALL)
+                        if bullets_m:
+                            lis = re.findall(r'<li[^>]*>\s*(<span[^>]*>.*?</span>|.*?)\s*</li>', bullets_m.group(1), re.IGNORECASE | re.DOTALL)
+                            if lis:
+                                cleaned_lis = [clean_html_tags(li) for li in lis if clean_html_tags(li)]
+                                description = "\n".join(f"• {li}" for li in cleaned_lis)
+                        if not description:
+                            desc_m = re.search(r'<div\s+id=["\']productDescription["\'][^>]*>(.*?)</div>', html_content, re.IGNORECASE | re.DOTALL)
+                            if desc_m:
+                                description = clean_html_tags(desc_m.group(1))
+                                
+                    elif "flipkart." in domain:
+                        # Flipkart custom scraping
+                        title_m = re.search(r'<span\s+class=["\']B_NuCI["\'][^>]*>\s*([^<]+?)\s*</span>', html_content, re.IGNORECASE | re.DOTALL)
+                        if not title_m:
+                            title_m = re.search(r'<h1\s+class=["\']yhB1nd["\'][^>]*>\s*([^<]+?)\s*</h1>', html_content, re.IGNORECASE | re.DOTALL)
+                        if title_m:
+                            title = clean_html_tags(title_m.group(1))
+                            
+                        price_m = re.search(r'<div\s+class=["\']_30jeq3\s+_16Jk6d["\'][^>]*>\s*([^<]+?)\s*</div>', html_content, re.IGNORECASE)
+                        if not price_m:
+                            price_m = re.search(r'<div\s+class=["\']Nx9512\s+_2936df["\'][^>]*>\s*([^<]+?)\s*</div>', html_content, re.IGNORECASE)
+                        if price_m:
+                            price = clean_html_tags(price_m.group(1))
+                            
+                        desc_m = re.search(r'<div\s+class=["\']_1mX13t["\'][^>]*>(.*?)</div>', html_content, re.IGNORECASE | re.DOTALL)
+                        if desc_m:
+                            description = clean_html_tags(desc_m.group(1))
+                            
+                    # 3. Fallbacks to OpenGraph and general Meta tags
+                    if not title or "flipkart" in title.lower() or "amazon" in title.lower():
+                        title_m = re.search(r'<meta\s+property=["\']og:title["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if not title_m:
+                            title_m = re.search(r'<meta\s+name=["\']twitter:title["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if title_m:
+                            candidate = clean_html_tags(title_m.group(1))
+                            if len(candidate) > 5:
+                                title = candidate
+                        
+                    if not title or "flipkart" in title.lower() or "amazon" in title.lower():
+                        title_m = re.search(r'<title[^>]*>(.*?)</title>', html_content, re.IGNORECASE | re.DOTALL)
+                        if title_m:
+                            candidate = clean_html_tags(title_m.group(1))
+                            if len(candidate) > 5 and not ("buy products online" in candidate.lower() or "page not found" in candidate.lower() or "robot" in candidate.lower()):
+                                title = candidate
+
+                    if not title or "flipkart" in title.lower() or "amazon" in title.lower():
+                        slug_title = extract_title_from_slug(sanitized_url)
+                        if slug_title:
+                            title = slug_title
+                                
+                    if not image:
+                        image_m = re.search(r'<meta\s+property=["\']og:image["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if not image_m:
+                            image_m = re.search(r'<meta\s+name=["\']twitter:image["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if not image_m:
+                            image_m = re.search(r'<link\s+rel=["\']image_src["\']\s+href=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if image_m:
+                            image = image_m.group(1).strip()
+                            
+                    if not description or "flipkart" in description.lower() or "amazon" in description.lower() or "robot check" in description.lower():
+                        desc_m = re.search(r'<meta\s+property=["\']og:description["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if not desc_m:
+                            desc_m = re.search(r'<meta\s+name=["\']twitter:description["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if not desc_m:
+                            desc_m = re.search(r'<meta\s+name=["\']description["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if desc_m:
+                            candidate = clean_html_tags(desc_m.group(1))
+                            if len(candidate) > 10 and not ("online shopping" in candidate.lower() or "robot check" in candidate.lower()):
+                                description = candidate
+                            
+                    if not price:
+                        price_m = re.search(r'<meta\s+property=["\'](?:og|product):price:amount["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                        if price_m:
+                            curr_m = re.search(r'<meta\s+property=["\'](?:og|product):price:currency["\']\s+content=["\']([^"\']+)["\']', html_content, re.IGNORECASE)
+                            curr = curr_m.group(1) if curr_m else "$"
+                            price = f"{curr}{price_m.group(1).strip()}"
+                            
                     if not title:
-                        title = url.split("/")[2] if len(url.split("/")) > 2 else url
+                        title = domain if domain else (sanitized_url.split("/")[2] if len(sanitized_url.split("/")) > 2 else sanitized_url)
                         
-                    import html as html_lib
-                    title = html_lib.unescape(title)
+                    if price:
+                        price = re.sub(r'\s+', ' ', price).strip()
+                        
+                    title = title.strip()[:200]
+                    if description:
+                        description = description.strip()
+                        if len(description) > 300:
+                            description = description[:297] + "..."
+                            
                     return {
-                        "title": title.strip()[:200],
-                        "image": image.strip() if image else None,
-                        "price": price.strip() if price else None
+                        "url": sanitized_url,
+                        "title": title,
+                        "image": image,
+                        "description": description or None,
+                        "price": price or None
                     }
     except Exception as e:
-        log.debug(f"Failed to fetch metadata for {url}: {e}")
-    
-    # Fallback using domain name
-    domain = url.split("/")[2] if len(url.split("/")) > 2 else url
+        log.warning(f"Failed to fetch metadata for {url}: {e}")
+        
+    domain = urlparse(sanitized_url).netloc.lower() or (sanitized_url.split("/")[2] if len(sanitized_url.split("/")) > 2 else sanitized_url)
+    slug_title = extract_title_from_slug(sanitized_url)
     return {
-        "title": domain,
+        "url": sanitized_url,
+        "title": slug_title or domain,
         "image": None,
+        "description": None,
         "price": None
     }
 
@@ -754,11 +1060,18 @@ class SetupsCog(commands.Cog):
 
     async def _process_shopping_link(self, message: discord.Message, url: str):
         metadata = await fetch_link_metadata(url)
+        clean_url = metadata["url"]
+        
+        # Build description
+        desc_text = ""
+        if metadata["description"]:
+            desc_text += f"{metadata['description']}\n\n"
+        desc_text += f"👤 **Recommended by:** {message.author.mention}"
         
         embed = discord.Embed(
             title=metadata["title"],
-            url=url,
-            description=f"Recommended by {message.author.mention}",
+            url=clean_url,
+            description=desc_text,
             colour=config.Colours.GOLD,
             timestamp=datetime.utcnow()
         )
@@ -768,38 +1081,39 @@ class SetupsCog(commands.Cog):
         if metadata["image"]:
             embed.set_thumbnail(url=metadata["image"])
             
-        embed.set_footer(text="Total Community Wishlists: 0 ⭐")
-
-        # Save to database
+        # Check if the product already exists in database
         async with await get_session() as session:
-            # Check if product is already in database
             exist_res = await session.execute(
-                select(SetupWishlistItem).where(SetupWishlistItem.product_url == url)
+                select(SetupWishlistItem).where(SetupWishlistItem.product_url == clean_url)
             )
             exist_item = exist_res.scalar_one_or_none()
             
             if exist_item:
-                # Post the existing item card
+                # Use existing details or votes
+                embed.set_footer(text=f"Total Community Wishlists: {exist_item.votes} ⭐")
                 card_msg = await message.channel.send(embed=embed)
-                await card_msg.edit(view=WishlistCardView(exist_item.id, url))
+                await card_msg.edit(view=WishlistCardView(exist_item.id, clean_url))
                 return
 
+            # If it's a new item
+            embed.set_footer(text="Total Community Wishlists: 0 ⭐")
+            
             new_item = SetupWishlistItem(
                 guild_id=message.guild.id,
                 product_name=metadata["title"],
-                product_url=url,
+                product_url=clean_url,
                 product_image=metadata["image"],
+                product_description=metadata["description"],
                 price=metadata["price"],
                 added_by=message.author.id,
                 votes=0
             )
             session.add(new_item)
             await session.commit()
-            
             item_id = new_item.id
 
         card_msg = await message.channel.send(embed=embed)
-        await card_msg.edit(view=WishlistCardView(item_id, url))
+        await card_msg.edit(view=WishlistCardView(item_id, clean_url))
 
 
     # ── Slash Commands ────────────────────────────────────────────
