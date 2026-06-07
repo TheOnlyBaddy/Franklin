@@ -278,6 +278,36 @@ class ServerToolsCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed, ephemeral=True)
 
+    # ── Gallery Interceptor ──────────────────────────────────────────
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        if message.author.bot:
+            return
+
+        if message.channel.id == Channels.GALLERY:
+            has_image = False
+            if message.attachments:
+                for att in message.attachments:
+                    is_img_content = att.content_type and att.content_type.startswith("image/")
+                    is_img_ext = any(att.filename.lower().endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".bmp"])
+                    if is_img_content or is_img_ext:
+                        has_image = True
+                        break
+
+            if not has_image:
+                try:
+                    await message.delete()
+                    # Send temporary warning message in the channel that self-deletes after 7 seconds
+                    lounge_ch = message.guild.get_channel(Channels.LOUNGE)
+                    mention = lounge_ch.mention if lounge_ch else "#the-lounge"
+                    await message.channel.send(
+                        f"⚠️ {message.author.mention}, you may only post image uploads in {message.channel.mention}. Chatting belongs in {mention}.",
+                        delete_after=7
+                    )
+                except Exception as e:
+                    log.error(f"Failed to clean up plain text gallery message: {e}")
+
     # ── Raid Detection ────────────────────────────────────────
 
     @commands.Cog.listener()
