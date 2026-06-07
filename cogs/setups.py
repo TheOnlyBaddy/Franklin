@@ -969,13 +969,7 @@ class SetupsCog(commands.Cog):
                 urls = re.findall(r'(https?://[^\s]+)', message.content)
                 if urls:
                     url = urls[0]
-                    # Delete raw message
-                    try:
-                        await message.delete()
-                    except discord.Forbidden:
-                        pass
-                    
-                    # Run metadata scraping
+                    # Run metadata scraping (deletion is handled inside _process_shopping_link)
                     asyncio.create_task(self._process_shopping_link(message, url))
                 return
 
@@ -1088,61 +1082,113 @@ class SetupsCog(commands.Cog):
     # ── Shopping link processing ────────────────────────────────────
 
     async def _process_shopping_link(self, message: discord.Message, url: str):
-        metadata = await fetch_link_metadata(url)
-        clean_url = metadata["url"]
-        
-        # Build description
-        desc_text = ""
-        if metadata["description"]:
-            desc_text += f"{metadata['description']}\n\n"
-        desc_text += f"👤 **Recommended by:** {message.author.mention}"
-        
-        embed = discord.Embed(
-            title=metadata["title"],
-            url=clean_url,
-            description=desc_text,
-            colour=config.Colours.GOLD,
-            timestamp=datetime.utcnow()
-        )
-        if metadata["price"]:
-            embed.add_field(name="💰 Price", value=metadata["price"], inline=True)
+        try:
+            metadata = await fetch_link_metadata(url)
+            clean_url = metadata["url"]
             
-        if metadata["image"]:
-            embed.set_image(url=metadata["image"])
+            # Wait up to 3 seconds for Discord to populate embeds (which bypasses cloud IP blocks)
+            discord_title = ""
+            discord_image = None
+            discord_description = ""
             
-        # Check if the product already exists in database
-        async with await get_session() as session:
-            exist_res = await session.execute(
-                select(SetupWishlistItem).where(SetupWishlistItem.product_url == clean_url)
+            for _ in range(6):
+                try:
+                    message = await message.channel.fetch_message(message.id)
+                    if message.embeds:
+                        discord_embed = message.embeds[0]
+                        if discord_embed.title:
+                            discord_title = discord_embed.title.strip()
+                        if discord_embed.description:
+                            discord_description = discord_embed.description.strip()
+                        if discord_embed.image and discord_embed.image.url:
+                            discord_image = discord_embed.image.url
+                        elif discord_embed.thumbnail and discord_embed.thumbnail.url:
+                            discord_image = discord_embed.thumbnail.url
+                        break
+                except Exception:
+                    pass
+                await asyncio.sleep(0.5)
+                
+            # Merge Discord embed metadata with scraped metadata
+            final_title = metadata["title"]
+            if final_title.lower() in ("amazon.in", "amazon.com", "amazon.co.uk", "amazon", "flipkart.com", "flipkart") or final_title.startswith("Amazon Product"):
+                if discord_title and not (discord_title.lower() in ("amazon.in", "amazon.com", "amazon.co.uk", "amazon", "flipkart.com", "flipkart")):
+                    final_title = discord_title
+                    
+            final_image = metadata["image"] or discord_image
+            if final_image and ("amazon." in final_image or "media-amazon.com" in final_image):
+                final_image = clean_amazon_image_url(final_image)
+                
+            final_description = metadata["description"] or discord_description
+            if final_description:
+                fd_lower = final_description.lower()
+                if "robot check" in fd_lower or "captcha" in fd_lower or "online shopping" in fd_lower or "buy products online" in fd_lower:
+                    final_description = ""
+                    
+            if final_description:
+                final_description = clean_html_tags(final_description)
+                if len(final_description) > 150:
+                    final_description = final_description[:147] + "..."
+                    
+            # Build description text
+            desc_text = ""
+            if final_description:
+                desc_text += f"{final_description}\n\n"
+            desc_text += f"👤 **Recommended by:** {message.author.mention}"
+            
+            embed = discord.Embed(
+                title=final_title,
+                url=clean_url,
+                description=desc_text,
+                colour=config.Colours.GOLD,
+                timestamp=datetime.utcnow()
             )
-            exist_item = exist_res.scalar_one_or_none()
-            
-            if exist_item:
-                # Use existing details or votes
-                embed.set_footer(text=f"Total Community Wishlists: {exist_item.votes} ⭐")
-                card_msg = await message.channel.send(embed=embed)
-                await card_msg.edit(view=WishlistCardView(exist_item.id, clean_url))
-                return
+            if metadata["price"]:
+                embed.add_field(name="💰 Price", value=metadata["price"], inline=True)
+                
+            if final_image:
+                embed.set_image(url=final_image)
+                
+            # Check if the product already exists in database
+            async with await get_session() as session:
+                exist_res = await session.execute(
+                    select(SetupWishlistItem).where(SetupWishlistItem.product_url == clean_url)
+                )
+                exist_item = exist_res.scalar_one_or_none()
+                
+                if exist_item:
+                    # Use existing details or votes
+                    embed.set_footer(text=f"Total Community Wishlists: {exist_item.votes} ⭐")
+                    card_msg = await message.channel.send(embed=embed)
+                    await card_msg.edit(view=WishlistCardView(exist_item.id, clean_url))
+                    return
 
-            # If it's a new item
-            embed.set_footer(text="Total Community Wishlists: 0 ⭐")
-            
-            new_item = SetupWishlistItem(
-                guild_id=message.guild.id,
-                product_name=metadata["title"],
-                product_url=clean_url,
-                product_image=metadata["image"],
-                product_description=metadata["description"],
-                price=metadata["price"],
-                added_by=message.author.id,
-                votes=0
-            )
-            session.add(new_item)
-            await session.commit()
-            item_id = new_item.id
+                # If it's a new item
+                embed.set_footer(text="Total Community Wishlists: 0 ⭐")
+                
+                new_item = SetupWishlistItem(
+                    guild_id=message.guild.id,
+                    product_name=final_title,
+                    product_url=clean_url,
+                    product_image=final_image,
+                    product_description=final_description or None,
+                    price=metadata["price"],
+                    added_by=message.author.id,
+                    votes=0
+                )
+                session.add(new_item)
+                await session.commit()
+                item_id = new_item.id
 
-        card_msg = await message.channel.send(embed=embed)
-        await card_msg.edit(view=WishlistCardView(item_id, clean_url))
+            card_msg = await message.channel.send(embed=embed)
+            await card_msg.edit(view=WishlistCardView(item_id, clean_url))
+        except Exception as e:
+            log.error(f"Error processing shopping link: {e}", exc_info=True)
+        finally:
+            try:
+                await message.delete()
+            except Exception:
+                pass
 
 
     # ── Slash Commands ────────────────────────────────────────────
