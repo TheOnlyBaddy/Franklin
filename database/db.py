@@ -4,6 +4,7 @@
 # ============================================================
 
 import logging
+import uuid
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -34,15 +35,20 @@ async def setup() -> None:
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL is not set in .env")
 
+    url = DATABASE_URL
+    if "prepared_statement_cache_size" not in url:
+        separator = "&" if "?" in url else "?"
+        url += f"{separator}prepared_statement_cache_size=0"
+
     engine = create_async_engine(
-        DATABASE_URL,
+        url,
         echo=False,          # Set True to log all SQL (useful for debugging)
         pool_size=10,
         max_overflow=20,
         pool_pre_ping=True,  # Verify connections before use
         connect_args={
-            "prepared_statement_cache_size": 0,
             "statement_cache_size": 0,
+            "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4().hex}__",
         },
     )
 
