@@ -295,6 +295,7 @@ class XP:
 
 # ── YouTube ───────────────────────────────────────────────────
 class YouTube:
+    API_KEY              = os.getenv("YOUTUBE_API_KEY", "")
     CHANNEL_MANKET       = os.getenv("YT_CHANNEL_MANKET",       "UCLTASR5-UYLlxXIGiEshyuQ")
     CHANNEL_KNOWNASDK    = os.getenv("YT_CHANNEL_KNOWNASDK",    "UCpjFU3q7B4E8TpuiYrsESig")
     CHANNEL_THEONLYBADDY = os.getenv("YT_CHANNEL_THEONLYBADDY", "UCgk6IAfSNJnSMbAcCVMMDjg")

@@ -180,8 +180,20 @@ async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_i
                     html = await resp.text()
                     if "isLiveBroadcast" in html:
                         return "live"
-        except Exception:
-            pass
+                    
+                    # Regex match approximate duration in ms or length in seconds to detect Shorts
+                    dur_ms_match = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', html)
+                    if dur_ms_match:
+                        dur_seconds = int(dur_ms_match.group(1)) / 1000.0
+                        if dur_seconds <= 60:
+                            return "short"
+                    else:
+                        dur_sec_match = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', html)
+                        if dur_sec_match:
+                            if int(dur_sec_match.group(1)) <= 60:
+                                return "short"
+        except Exception as e:
+            log.warning(f"Error checking watch page for video type detection ({video_id}): {e}")
 
     live_keywords = ["live", "stream", "streaming", "🔴", "livestream"]
     if any(kw in title for kw in live_keywords):
@@ -270,27 +282,88 @@ class YouTubeCog(commands.Cog):
         self.youtube_poll.cancel()
         self.spotlight_updater.cancel()
 
+    async def _fetch_latest_videos(self, session: aiohttp.ClientSession, yt_channel_id: str) -> list[dict]:
+        """Fetch the latest videos for a YouTube channel using Data API v3 if key exists, otherwise fallback to RSS."""
+        api_key = YouTube.API_KEY
+        if api_key:
+            # Map channel ID (UC...) to Uploads Playlist ID (UU...)
+            playlist_id = yt_channel_id
+            if len(yt_channel_id) > 2 and yt_channel_id.startswith("UC"):
+                playlist_id = "UU" + yt_channel_id[2:]
+            
+            url = "https://www.googleapis.com/youtube/v3/playlistItems"
+            params = {
+                "part": "snippet,contentDetails",
+                "maxResults": 5,
+                "playlistId": playlist_id,
+                "key": api_key
+            }
+            try:
+                async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        items = data.get("items", [])
+                        videos = []
+                        for item in items:
+                            snippet = item.get("snippet", {})
+                            content_details = item.get("contentDetails", {})
+                            video_id = content_details.get("videoId")
+                            title = snippet.get("title", "New Video")
+                            if video_id:
+                                videos.append({
+                                    "yt_videoid": video_id,
+                                    "title": title,
+                                    "link": f"https://www.youtube.com/watch?v={video_id}",
+                                    "media_group": {} # API doesn't return duration, so we use fallback watch page parsing
+                                })
+                        if videos:
+                            return videos
+                    else:
+                        log.warning(f"YouTube Data API returned status {resp.status} for {yt_channel_id}. Falling back to RSS feed.")
+            except Exception as e:
+                log.error(f"YouTube Data API request failed for {yt_channel_id}: {e}. Falling back to RSS feed.")
+        
+        # Fallback to RSS feed
+        url = RSS_BASE.format(yt_channel_id)
+        try:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=12)) as resp:
+                if resp.status == 200:
+                    text = await resp.text()
+                    feed = feedparser.parse(text)
+                    videos = []
+                    for entry in feed.entries:
+                        video_id = entry.get("yt_videoid", "")
+                        title = entry.get("title", "New Video")
+                        if video_id:
+                            videos.append({
+                                "yt_videoid": video_id,
+                                "title": title,
+                                "link": entry.get("link", f"https://www.youtube.com/watch?v={video_id}"),
+                                "media_group": entry.get("media_group", {})
+                            })
+                    return videos
+                else:
+                    log.warning(f"RSS feed returned status {resp.status} for {yt_channel_id}")
+        except Exception as e:
+            log.error(f"RSS feed request failed for {yt_channel_id}: {e}")
+            
+        return []
+
     async def _seed_feeds(self) -> None:
         log.info("Seeding YouTube feeds...")
         async with aiohttp.ClientSession() as session:
             for yt_id, name, _ in CREATORS:
                 try:
-                    url = RSS_BASE.format(yt_id)
-                    async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-                        if resp.status != 200:
-                            log.warning(f"  ⚠️   YouTube feed rate-limited or unavailable (Status {resp.status}) for {name}")
-                            continue
-                        text = await resp.text()
-                        feed = feedparser.parse(text)
-                        if feed.entries:
-                            vid_id = feed.entries[0].get("yt_videoid", "")
-                            if vid_id:
-                                self._last_seen[yt_id] = vid_id
-                                log.info(f"  ✅  Seeded {name}: {vid_id}")
-                            else:
-                                log.warning(f"  ⚠️   Could not extract video ID for {name}")
+                    entries = await self._fetch_latest_videos(session, yt_id)
+                    if entries:
+                        vid_id = entries[0].get("yt_videoid", "")
+                        if vid_id:
+                            self._last_seen[yt_id] = vid_id
+                            log.info(f"  ✅  Seeded {name}: {vid_id}")
                         else:
-                            log.warning(f"  ⚠️   No feed entries found for {name}")
+                            log.warning(f"  ⚠️   Could not extract video ID for {name}")
+                    else:
+                        log.warning(f"  ⚠️   No videos/entries found for {name}")
                 except Exception as e:
                     log.error(f"  ❌  Seed failed for {name}: {e}")
                 await asyncio.sleep(1)
@@ -402,19 +475,12 @@ class YouTubeCog(commands.Cog):
         discord_channel_id: int,
         force: bool = False,
     ) -> bool:
-        url  = RSS_BASE.format(yt_channel_id)
-        async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            if resp.status != 200:
-                log.warning(f"YouTube feed rate-limited or unavailable (Status {resp.status}) for {name}")
-                return False
-            text = await resp.text()
-            feed = feedparser.parse(text)
+        entries = await self._fetch_latest_videos(session, yt_channel_id)
+        if not entries:
+            log.warning(f"No entries or videos found for {name}")
+            return False
 
-            if not feed.entries:
-                log.warning(f"No entries in feed for {name}")
-                return False
-
-        latest   = feed.entries[0]
+        latest   = entries[0]
         video_id = latest.get("yt_videoid", "")
 
         if not video_id:
@@ -429,7 +495,7 @@ class YouTubeCog(commands.Cog):
         self._last_seen[yt_channel_id] = video_id
 
         title         = latest.get("title", "New Video")
-        video_url     = f"https://www.youtube.com/watch?v={video_id}"
+        video_url     = latest.get("link", f"https://www.youtube.com/watch?v={video_id}")
         thumbnail_url = f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg"
         video_type    = await detect_video_type(session, latest, video_id)
 
