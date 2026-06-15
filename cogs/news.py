@@ -508,9 +508,12 @@ class NewsCog(commands.Cog):
                 elif game == "Valorant":
                     target_role_id = config.Roles.VALORANT
                     default_mention = "@Valorant"
-                else: # Minecraft
+                elif game == "Minecraft":
                     target_role_id = config.Roles.MINECRAFT
                     default_mention = "@Minecraft"
+                else:
+                    target_role_id = config.Roles.GAMER
+                    default_mention = "@Gamer"
 
                 role = guild.get_role(target_role_id) if guild else None
                 mention_str = role.mention if role else default_mention
@@ -641,7 +644,6 @@ class NewsCog(commands.Cog):
                 new_embed = discord.Embed.from_dict(src_embed.to_dict())
                 embeds_to_send.append(new_embed)
 
-        # Mirror news via webhooks
         if is_gta_normal:
             webhook_url = config.NewsWebhooks.GTA
             char_key = "GTA"
