@@ -56,34 +56,6 @@ class NewsCog(commands.Cog):
             "emoji": "⛏️",
             "footer": "Steve · Overworld Chronicles",
             "webhook_getter": lambda: config.NewsWebhooks.MINECRAFT
-        },
-        "FreeLoot": {
-            "username": "Claptrap",
-            "avatar_url": "https://i.imgur.com/tHqNlPq.png",
-            "colour": 0xF1C40F,  # Cyber Yellow
-            "emoji": "🎁",
-            "footer": "Claptrap · Hyperion Salvage Office"
-        },
-        "DealAlerts": {
-            "username": "Marcus Kincaid",
-            "avatar_url": "https://i.imgur.com/M6L5P4F.png",
-            "colour": 0x34495E,  # Gunmetal Grey
-            "emoji": "💸",
-            "footer": "Marcus · Marcus Munitions"
-        },
-        "NewReleases": {
-            "username": "Cortana",
-            "avatar_url": "https://i.imgur.com/13iV2Gq.png",
-            "colour": 0x9B59B6,  # UNSC Purple
-            "emoji": "🎮",
-            "footer": "Cortana · UNSC Intelligence"
-        },
-        "GamingHeadlines": {
-            "username": "Travis Miles",
-            "avatar_url": "https://i.imgur.com/DYZJgqU.png",
-            "colour": 0xE67E22,  # Radio Orange
-            "emoji": "📰",
-            "footer": "Travis Miles · Diamond City Radio"
         }
     }
 
@@ -470,13 +442,13 @@ class NewsCog(commands.Cog):
         game: discord.Option(
             str,
             "The game/feed to fetch news for",
-            choices=["GTA", "GTA Weekly", "Valorant", "Minecraft", "Free Loot", "Deal Alerts", "New Releases", "Gaming Headlines"],
+            choices=["GTA", "GTA Weekly", "Valorant", "Minecraft"],
             required=True
         )
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        if game in ["GTA", "GTA Weekly", "Valorant", "Free Loot", "Deal Alerts", "New Releases", "Gaming Headlines"]:
+        if game in ["GTA", "GTA Weekly", "Valorant"]:
             # Route to respective raw channels for mirrored news games
             if game == "GTA":
                 channel_id = config.Channels.GTA_NORMAL
@@ -484,21 +456,9 @@ class NewsCog(commands.Cog):
             elif game == "GTA Weekly":
                 channel_id = config.Channels.GTA_WEEKLY
                 preview_title = "Latest GTA Weekly Mirror Preview"
-            elif game == "Valorant":
+            else: # Valorant
                 channel_id = config.Channels.VALO_RAW
                 preview_title = "Latest Valorant Mirror Preview"
-            elif game == "Free Loot":
-                channel_id = config.Channels.FREE_LOOT_RAW
-                preview_title = "Latest Free Loot Mirror Preview"
-            elif game == "Deal Alerts":
-                channel_id = config.Channels.DEAL_ALERTS_RAW
-                preview_title = "Latest Deal Alert Mirror Preview"
-            elif game == "New Releases":
-                channel_id = config.Channels.NEW_RELEASES_RAW
-                preview_title = "Latest New Release Mirror Preview"
-            else: # Gaming Headlines
-                channel_id = config.Channels.GAMING_HEADLINES_RAW
-                preview_title = "Latest Gaming Headline Mirror Preview"
 
             if not channel_id:
                 await ctx.respond(f"❌ {game} raw channel ID is not configured in `.env`.", ephemeral=True)
@@ -548,12 +508,9 @@ class NewsCog(commands.Cog):
                 elif game == "Valorant":
                     target_role_id = config.Roles.VALORANT
                     default_mention = "@Valorant"
-                elif game == "Minecraft":
+                else: # Minecraft
                     target_role_id = config.Roles.MINECRAFT
                     default_mention = "@Minecraft"
-                else:
-                    target_role_id = config.Roles.GAMER
-                    default_mention = "@Gamer"
 
                 role = guild.get_role(target_role_id) if guild else None
                 mention_str = role.mention if role else default_mention
@@ -645,13 +602,8 @@ class NewsCog(commands.Cog):
         is_gta_weekly = message.channel.id == config.Channels.GTA_WEEKLY
         is_gta_normal = message.channel.id == config.Channels.GTA_NORMAL
         is_valo_raw = message.channel.id == config.Channels.VALO_RAW
-        is_free_loot = message.channel.id == config.Channels.FREE_LOOT_RAW
-        is_deal_alerts = message.channel.id == config.Channels.DEAL_ALERTS_RAW
-        is_new_releases = message.channel.id == config.Channels.NEW_RELEASES_RAW
-        is_gaming_headlines = message.channel.id == config.Channels.GAMING_HEADLINES_RAW
 
-        if not (is_gta_weekly or is_gta_normal or is_valo_raw or
-                is_free_loot or is_deal_alerts or is_new_releases or is_gaming_headlines):
+        if not (is_gta_weekly or is_gta_normal or is_valo_raw):
             return
 
         # Determine mention role based on channel / game category
@@ -659,12 +611,9 @@ class NewsCog(commands.Cog):
         if is_gta_normal or is_gta_weekly:
             target_role_id = config.Roles.GTA
             default_mention = "@GTA"
-        elif is_valo_raw:
+        else: # is_valo_raw
             target_role_id = config.Roles.VALORANT
             default_mention = "@Valorant"
-        else:
-            target_role_id = config.Roles.GAMER
-            default_mention = "@Gamer"
 
         role = guild.get_role(target_role_id) if guild else None
         mention_str = role.mention if role else default_mention
@@ -692,100 +641,51 @@ class NewsCog(commands.Cog):
                 new_embed = discord.Embed.from_dict(src_embed.to_dict())
                 embeds_to_send.append(new_embed)
 
-        # Splitting routing logic: Particular game news via webhooks, generic via Franklin
-        is_webhook_route = is_gta_weekly or is_gta_normal or is_valo_raw
+        # Mirror news via webhooks
+        if is_gta_normal:
+            webhook_url = config.NewsWebhooks.GTA
+            char_key = "GTA"
+        elif is_gta_weekly:
+            webhook_url = config.NewsWebhooks.GTA_WEEKLY
+            char_key = "GTA Weekly"
+        else:  # is_valo_raw
+            webhook_url = config.NewsWebhooks.VALORANT
+            char_key = "Valorant"
 
-        if is_webhook_route:
-            if is_gta_normal:
-                webhook_url = config.NewsWebhooks.GTA
-                char_key = "GTA"
-            elif is_gta_weekly:
-                webhook_url = config.NewsWebhooks.GTA_WEEKLY
-                char_key = "GTA Weekly"
-            else:  # is_valo_raw
-                webhook_url = config.NewsWebhooks.VALORANT
-                char_key = "Valorant"
+        if not webhook_url:
+            log.warning(f"Webhook URL for {char_key} is not configured.")
+            return
 
-            if not webhook_url:
-                log.warning(f"Webhook URL for {char_key} is not configured.")
-                return
+        char = self.CHARACTERS[char_key]
 
-            char = self.CHARACTERS[char_key]
-
-            log.info(f"Detected new {char_key} message in channel {message.channel.id}. Mirroring via webhook as {char['username']}...")
-            try:
-                async with aiohttp.ClientSession() as session:
-                    webhook = discord.Webhook.from_url(webhook_url, session=session)
-                    
-                    # Send all chunks except the last one as plain text
-                    for chunk in chunks[:-1]:
-                        await webhook.send(
-                            content=chunk,
-                            username=char["username"],
-                            avatar_url=char["avatar_url"]
-                        )
-                    
-                    # Send the last chunk with embeds and files
-                    last_kwargs = {
-                        "content": chunks[-1],
-                        "username": char["username"],
-                        "avatar_url": char["avatar_url"]
-                    }
-                    if embeds_to_send:
-                        last_kwargs["embeds"] = embeds_to_send
-                    if files_to_send:
-                        last_kwargs["files"] = files_to_send
-                        
-                    await webhook.send(**last_kwargs)
-                log.info(f"Successfully mirrored {char_key} message via webhook.")
-            except Exception as e:
-                log.error(f"Failed to mirror {char_key} message via webhook: {e}")
-        else:
-            # Generic game news via the bot itself (Franklin)
-            if is_free_loot:
-                public_channel_id = config.Channels.FREE_LOOT_PUBLIC
-                feed_name = "Free Loot"
-            elif is_deal_alerts:
-                public_channel_id = config.Channels.DEAL_ALERTS_PUBLIC
-                feed_name = "Deal Alerts"
-            elif is_new_releases:
-                public_channel_id = config.Channels.NEW_RELEASES_PUBLIC
-                feed_name = "New Releases"
-            else:  # is_gaming_headlines
-                public_channel_id = config.Channels.GAMING_HEADLINES_PUBLIC
-                feed_name = "Gaming Headlines"
-
-            if not public_channel_id:
-                log.warning(f"Public target channel for {feed_name} is not configured.")
-                return
-
-            target_channel = self.bot.get_channel(public_channel_id)
-            if not target_channel:
-                try:
-                    target_channel = await self.bot.fetch_channel(public_channel_id)
-                except Exception as e:
-                    log.error(f"Failed to fetch public channel {public_channel_id}: {e}")
-                    return
-
-            log.info(f"Detected new {feed_name} message in channel {message.channel.id}. Mirroring directly as Franklin to {target_channel.name}...")
-            try:
+        log.info(f"Detected new {char_key} message in channel {message.channel.id}. Mirroring via webhook as {char['username']}...")
+        try:
+            async with aiohttp.ClientSession() as session:
+                webhook = discord.Webhook.from_url(webhook_url, session=session)
+                
                 # Send all chunks except the last one as plain text
                 for chunk in chunks[:-1]:
-                    await target_channel.send(content=chunk)
+                    await webhook.send(
+                        content=chunk,
+                        username=char["username"],
+                        avatar_url=char["avatar_url"]
+                    )
                 
                 # Send the last chunk with embeds and files
                 last_kwargs = {
-                    "content": chunks[-1]
+                    "content": chunks[-1],
+                    "username": char["username"],
+                    "avatar_url": char["avatar_url"]
                 }
                 if embeds_to_send:
                     last_kwargs["embeds"] = embeds_to_send
                 if files_to_send:
                     last_kwargs["files"] = files_to_send
                     
-                await target_channel.send(**last_kwargs)
-                log.info(f"Successfully mirrored {feed_name} message directly as Franklin to {target_channel.name}.")
-            except Exception as e:
-                log.error(f"Failed to mirror {feed_name} directly to {target_channel.name}: {e}")
+                await webhook.send(**last_kwargs)
+            log.info(f"Successfully mirrored {char_key} message via webhook.")
+        except Exception as e:
+            log.error(f"Failed to mirror {char_key} message via webhook: {e}")
 
 
 def setup(bot: discord.Bot):
