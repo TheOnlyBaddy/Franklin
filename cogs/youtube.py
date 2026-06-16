@@ -48,7 +48,7 @@ CREATORS = [
 ]
 
 RSS_BASE      = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
-POLL_INTERVAL = 5  # minutes
+POLL_INTERVAL = 1  # minutes
 
 
 async def fetch_youtube_channel_stats(session: aiohttp.ClientSession, channel_id: str) -> dict:
