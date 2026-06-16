@@ -66,6 +66,16 @@ async def setup() -> None:
         await conn.execute(text("ALTER TABLE setup_votes ADD COLUMN IF NOT EXISTS score INTEGER;"))
         await conn.execute(text("ALTER TABLE setup_wishlist_items ADD COLUMN IF NOT EXISTS product_description TEXT NULL;"))
 
+        # Auto-enable Row-Level Security (RLS) for all tables to prevent public access
+        tables = [
+            "member_xp", "moderation_actions", "warnings", "youtube_feeds", "role_menus",
+            "birthdays", "filtered_words", "filter_exempt_channels", "staff_notes",
+            "xp_ignored_channels", "published_news", "user_setup_profiles", "setup_posts",
+            "setup_votes", "setup_help_records", "setup_wishlist_items", "setup_wishlist_votes"
+        ]
+        for table in tables:
+            await conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;"))
+
     SessionLocal = async_sessionmaker(
         engine,
         class_=AsyncSession,
