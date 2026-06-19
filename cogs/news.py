@@ -442,13 +442,13 @@ class NewsCog(commands.Cog):
         game: discord.Option(
             str,
             "The game/feed to fetch news for",
-            choices=["GTA", "GTA Weekly", "Valorant", "Minecraft"],
+            choices=["GTA", "GTA Weekly", "Valorant", "Minecraft", "Free Loot", "Deal Alerts", "New Releases", "Gaming Headlines"],
             required=True
         )
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        if game in ["GTA", "GTA Weekly", "Valorant"]:
+        if game in ["GTA", "GTA Weekly", "Valorant", "Free Loot", "Deal Alerts", "New Releases", "Gaming Headlines"]:
             # Route to respective raw channels for mirrored news games
             if game == "GTA":
                 channel_id = config.Channels.GTA_NORMAL
@@ -456,9 +456,21 @@ class NewsCog(commands.Cog):
             elif game == "GTA Weekly":
                 channel_id = config.Channels.GTA_WEEKLY
                 preview_title = "Latest GTA Weekly Mirror Preview"
-            else: # Valorant
+            elif game == "Valorant":
                 channel_id = config.Channels.VALO_RAW
                 preview_title = "Latest Valorant Mirror Preview"
+            elif game == "Free Loot":
+                channel_id = config.Channels.FREE_LOOT_RAW
+                preview_title = "Latest Free Loot Mirror Preview"
+            elif game == "Deal Alerts":
+                channel_id = config.Channels.DEAL_ALERTS_RAW
+                preview_title = "Latest Deal Alerts Mirror Preview"
+            elif game == "New Releases":
+                channel_id = config.Channels.NEW_RELEASES_RAW
+                preview_title = "Latest New Releases Mirror Preview"
+            elif game == "Gaming Headlines":
+                channel_id = config.Channels.GAMING_HEADLINES_RAW
+                preview_title = "Latest Gaming Headlines Mirror Preview"
 
             if not channel_id:
                 await ctx.respond(f"❌ {game} raw channel ID is not configured in `.env`.", ephemeral=True)
@@ -502,24 +514,28 @@ class NewsCog(commands.Cog):
 
                 # Fetch the specific game role for mention
                 guild = ctx.guild
+                mention_str = ""
                 if game in ["GTA", "GTA Weekly"]:
                     target_role_id = config.Roles.GTA
                     default_mention = "@GTA"
+                    role = guild.get_role(target_role_id) if guild else None
+                    mention_str = role.mention if role else default_mention
                 elif game == "Valorant":
                     target_role_id = config.Roles.VALORANT
                     default_mention = "@Valorant"
+                    role = guild.get_role(target_role_id) if guild else None
+                    mention_str = role.mention if role else default_mention
                 elif game == "Minecraft":
                     target_role_id = config.Roles.MINECRAFT
                     default_mention = "@Minecraft"
-                else:
-                    target_role_id = config.Roles.GAMER
-                    default_mention = "@Gamer"
-
-                role = guild.get_role(target_role_id) if guild else None
-                mention_str = role.mention if role else default_mention
+                    role = guild.get_role(target_role_id) if guild else None
+                    mention_str = role.mention if role else default_mention
 
                 raw_content = message.content or ""
-                prefix = f"📢 **{preview_title}**:\n\n{mention_str}\n"
+                if mention_str:
+                    prefix = f"📢 **{preview_title}**:\n\n{mention_str}\n"
+                else:
+                    prefix = f"📢 **{preview_title}**:\n\n"
                 chunks = self._split_message(prefix, raw_content)
 
                 if len(chunks) > 1:
@@ -606,7 +622,85 @@ class NewsCog(commands.Cog):
         is_gta_normal = message.channel.id == config.Channels.GTA_NORMAL
         is_valo_raw = message.channel.id == config.Channels.VALO_RAW
 
-        if not (is_gta_weekly or is_gta_normal or is_valo_raw):
+        is_free_loot = message.channel.id == config.Channels.FREE_LOOT_RAW
+        is_deal_alerts = message.channel.id == config.Channels.DEAL_ALERTS_RAW
+        is_new_releases = message.channel.id == config.Channels.NEW_RELEASES_RAW
+        is_gaming_headlines = message.channel.id == config.Channels.GAMING_HEADLINES_RAW
+
+        if not (is_gta_weekly or is_gta_normal or is_valo_raw or
+                is_free_loot or is_deal_alerts or is_new_releases or is_gaming_headlines):
+            return
+
+        # Handle direct bot mirroring for public channels
+        if is_free_loot or is_deal_alerts or is_new_releases or is_gaming_headlines:
+            target_channel_id = None
+            feed_name = ""
+            if is_free_loot:
+                target_channel_id = config.Channels.FREE_LOOT_PUBLIC
+                feed_name = "Free Loot"
+            elif is_deal_alerts:
+                target_channel_id = config.Channels.DEAL_ALERTS_PUBLIC
+                feed_name = "Deal Alerts"
+            elif is_new_releases:
+                target_channel_id = config.Channels.NEW_RELEASES_PUBLIC
+                feed_name = "New Releases"
+            elif is_gaming_headlines:
+                target_channel_id = config.Channels.GAMING_HEADLINES_PUBLIC
+                feed_name = "Gaming Headlines"
+
+            if not target_channel_id:
+                log.warning(f"Target public channel for {feed_name} is not configured.")
+                return
+
+            target_channel = self.bot.get_channel(target_channel_id)
+            if not target_channel:
+                try:
+                    target_channel = await self.bot.fetch_channel(target_channel_id)
+                except Exception as e:
+                    log.error(f"Failed to fetch public channel {target_channel_id} for {feed_name}: {e}")
+                    return
+
+            log.info(f"Detected new message in raw channel {message.channel.id} for {feed_name}. Mirroring directly as bot...")
+            try:
+                # Construct content using _split_message
+                raw_content = message.content or ""
+                chunks = self._split_message("", raw_content)
+
+                # Extract files as discord.File objects to forward them exactly
+                files_to_send = []
+                for att in message.attachments:
+                    try:
+                        file = await att.to_file()
+                        files_to_send.append(file)
+                    except Exception as e:
+                        log.error(f"Failed to convert attachment {att.name}: {e}")
+
+                # Clone embeds if they exist (skipping auto-generated link previews)
+                embeds_to_send = []
+                if message.embeds:
+                    for src_embed in message.embeds:
+                        if src_embed.type in ["article", "link"]:
+                            continue
+                        new_embed = discord.Embed.from_dict(src_embed.to_dict())
+                        embeds_to_send.append(new_embed)
+
+                # Send all chunks except the last one as plain text
+                for chunk in chunks[:-1]:
+                    await target_channel.send(content=chunk)
+                
+                # Send the last chunk with embeds and files
+                last_kwargs = {
+                    "content": chunks[-1] if chunks else ""
+                }
+                if embeds_to_send:
+                    last_kwargs["embeds"] = embeds_to_send
+                if files_to_send:
+                    last_kwargs["files"] = files_to_send
+                    
+                await target_channel.send(**last_kwargs)
+                log.info(f"Successfully mirrored {feed_name} message to public channel.")
+            except Exception as e:
+                log.error(f"Failed to mirror {feed_name} message to public channel: {e}")
             return
 
         # Determine mention role based on channel / game category
