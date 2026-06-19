@@ -498,7 +498,7 @@ class NewsCog(commands.Cog):
                 embeds_to_send = []
                 if message.embeds:
                     for src_embed in message.embeds:
-                        if src_embed.type in ["article", "link"]:
+                        if not message.author.bot and src_embed.type in ["article", "link"]:
                             continue
                         new_embed = discord.Embed.from_dict(src_embed.to_dict())
                         embeds_to_send.append(new_embed)
@@ -663,7 +663,7 @@ class NewsCog(commands.Cog):
                 embeds_to_send = []
                 if message.embeds:
                     for src_embed in message.embeds:
-                        if src_embed.type in ["article", "link"]:
+                        if not message.author.bot and src_embed.type in ["article", "link"]:
                             continue
                         new_embed = discord.Embed.from_dict(src_embed.to_dict())
                         embeds_to_send.append(new_embed)
@@ -717,7 +717,7 @@ class NewsCog(commands.Cog):
         embeds_to_send = []
         if message.embeds:
             for src_embed in message.embeds:
-                if src_embed.type in ["article", "link"]:
+                if not message.author.bot and src_embed.type in ["article", "link"]:
                     continue
                 new_embed = discord.Embed.from_dict(src_embed.to_dict())
                 embeds_to_send.append(new_embed)
