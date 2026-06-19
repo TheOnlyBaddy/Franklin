@@ -621,32 +621,15 @@ class NewsCog(commands.Cog):
         is_gta_weekly = message.channel.id == config.Channels.GTA_WEEKLY
         is_gta_normal = message.channel.id == config.Channels.GTA_NORMAL
         is_valo_raw = message.channel.id == config.Channels.VALO_RAW
-
         is_free_loot = message.channel.id == config.Channels.FREE_LOOT_RAW
-        is_deal_alerts = message.channel.id == config.Channels.DEAL_ALERTS_RAW
-        is_new_releases = message.channel.id == config.Channels.NEW_RELEASES_RAW
-        is_gaming_headlines = message.channel.id == config.Channels.GAMING_HEADLINES_RAW
 
-        if not (is_gta_weekly or is_gta_normal or is_valo_raw or
-                is_free_loot or is_deal_alerts or is_new_releases or is_gaming_headlines):
+        if not (is_gta_weekly or is_gta_normal or is_valo_raw or is_free_loot):
             return
 
         # Handle direct bot mirroring for public channels
-        if is_free_loot or is_deal_alerts or is_new_releases or is_gaming_headlines:
-            target_channel_id = None
-            feed_name = ""
-            if is_free_loot:
-                target_channel_id = config.Channels.FREE_LOOT_PUBLIC
-                feed_name = "Free Loot"
-            elif is_deal_alerts:
-                target_channel_id = config.Channels.DEAL_ALERTS_PUBLIC
-                feed_name = "Deal Alerts"
-            elif is_new_releases:
-                target_channel_id = config.Channels.NEW_RELEASES_PUBLIC
-                feed_name = "New Releases"
-            elif is_gaming_headlines:
-                target_channel_id = config.Channels.GAMING_HEADLINES_PUBLIC
-                feed_name = "Gaming Headlines"
+        if is_free_loot:
+            target_channel_id = config.Channels.FREE_LOOT_PUBLIC
+            feed_name = "Free Loot"
 
             if not target_channel_id:
                 log.warning(f"Target public channel for {feed_name} is not configured.")
