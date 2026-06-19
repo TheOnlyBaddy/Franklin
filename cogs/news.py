@@ -442,13 +442,13 @@ class NewsCog(commands.Cog):
         game: discord.Option(
             str,
             "The game/feed to fetch news for",
-            choices=["GTA", "GTA Weekly", "Valorant", "Minecraft", "Free Loot", "Deal Alerts", "New Releases", "Gaming Headlines"],
+            choices=["GTA", "GTA Weekly", "Valorant", "Minecraft", "Free Loot"],
             required=True
         )
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        if game in ["GTA", "GTA Weekly", "Valorant", "Free Loot", "Deal Alerts", "New Releases", "Gaming Headlines"]:
+        if game in ["GTA", "GTA Weekly", "Valorant", "Free Loot"]:
             # Route to respective raw channels for mirrored news games
             if game == "GTA":
                 channel_id = config.Channels.GTA_NORMAL
@@ -462,15 +462,6 @@ class NewsCog(commands.Cog):
             elif game == "Free Loot":
                 channel_id = config.Channels.FREE_LOOT_RAW
                 preview_title = "Latest Free Loot Mirror Preview"
-            elif game == "Deal Alerts":
-                channel_id = config.Channels.DEAL_ALERTS_RAW
-                preview_title = "Latest Deal Alerts Mirror Preview"
-            elif game == "New Releases":
-                channel_id = config.Channels.NEW_RELEASES_RAW
-                preview_title = "Latest New Releases Mirror Preview"
-            elif game == "Gaming Headlines":
-                channel_id = config.Channels.GAMING_HEADLINES_RAW
-                preview_title = "Latest Gaming Headlines Mirror Preview"
 
             if not channel_id:
                 await ctx.respond(f"❌ {game} raw channel ID is not configured in `.env`.", ephemeral=True)
@@ -528,6 +519,11 @@ class NewsCog(commands.Cog):
                 elif game == "Minecraft":
                     target_role_id = config.Roles.MINECRAFT
                     default_mention = "@Minecraft"
+                    role = guild.get_role(target_role_id) if guild else None
+                    mention_str = role.mention if role else default_mention
+                elif game == "Free Loot":
+                    target_role_id = config.Roles.GAMER
+                    default_mention = "@Gamer"
                     role = guild.get_role(target_role_id) if guild else None
                     mention_str = role.mention if role else default_mention
 
@@ -645,9 +641,14 @@ class NewsCog(commands.Cog):
 
             log.info(f"Detected new message in raw channel {message.channel.id} for {feed_name}. Mirroring directly as bot...")
             try:
-                # Construct content using _split_message
+                # Resolve the Gamer role mention
+                guild = message.guild or self.bot.get_guild(config.GUILD_ID)
+                role = guild.get_role(config.Roles.GAMER) if guild else None
+                mention_str = role.mention if role else "@Gamer"
+
                 raw_content = message.content or ""
-                chunks = self._split_message("", raw_content)
+                prefix = f"{mention_str}\n"
+                chunks = self._split_message(prefix, raw_content)
 
                 # Extract files as discord.File objects to forward them exactly
                 files_to_send = []
