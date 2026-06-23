@@ -61,12 +61,25 @@ class AdminCog(commands.Cog):
         ctx: discord.ApplicationContext,
         title: discord.Option(str, "Announcement title", required=True),
         message: discord.Option(str, "Announcement body", required=True),
-        channel: discord.Option(discord.TextChannel, "Channel to post in (default: current)", required=False),
         ping_everyone: discord.Option(bool, "Ping @everyone?", required=False, default=False),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        target = channel or ctx.channel
+        target_ch_id = config.Channels.ANNOUNCEMENTS
+        if not target_ch_id:
+            await ctx.respond("❌ Announcements channel is not configured in config.", ephemeral=True)
+            return
+
+        target = ctx.guild.get_channel(target_ch_id)
+        if not target:
+            try:
+                target = await ctx.guild.fetch_channel(target_ch_id)
+            except Exception:
+                pass
+
+        if not target:
+            await ctx.respond(f"❌ Announcements channel ({target_ch_id}) not found or inaccessible.", ephemeral=True)
+            return
 
         embed = discord.Embed(
             title=f"📣  {title}",

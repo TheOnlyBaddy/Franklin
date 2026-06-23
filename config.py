@@ -131,6 +131,7 @@ class Channels:
     VAULT_PERKS          = _int("CHANNEL_VAULT_PERKS")
     SERVER_BOOSTS        = _int("CHANNEL_SERVER_BOOSTS")
     ESTATE_NEWS          = _int("CHANNEL_ESTATE_NEWS")
+    ANNOUNCEMENTS        = _int("CHANNEL_ANNOUNCEMENTS")
 
 # ── Roles ─────────────────────────────────────────────────────
 class Roles:

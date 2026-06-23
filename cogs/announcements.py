@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 from utils.checks import is_staff
+import config
 
 log = logging.getLogger("architect.announcements")
 
@@ -29,10 +30,25 @@ class AnnouncementsCog(commands.Cog):
         title: discord.Option(str, "Announcement title", required=True),
         message: discord.Option(str, "Announcement body", required=True),
         delay: discord.Option(str, "When to post: 30m, 1h, 2h, 6h, 12h, 24h", required=True),
-        channel: discord.Option(discord.TextChannel, "Channel to post in (default: current)", required=False),
         ping_everyone: discord.Option(bool, "Ping @everyone?", required=False, default=False),
     ) -> None:
         await ctx.defer(ephemeral=True)
+
+        target_ch_id = config.Channels.ANNOUNCEMENTS
+        if not target_ch_id:
+            await ctx.respond("❌ Announcements channel is not configured in config.", ephemeral=True)
+            return
+
+        target = ctx.guild.get_channel(target_ch_id)
+        if not target:
+            try:
+                target = await ctx.guild.fetch_channel(target_ch_id)
+            except Exception:
+                pass
+
+        if not target:
+            await ctx.respond(f"❌ Announcements channel ({target_ch_id}) not found or inaccessible.", ephemeral=True)
+            return
 
         unit = delay[-1].lower()
         try:
@@ -52,7 +68,6 @@ class AnnouncementsCog(commands.Cog):
             await ctx.respond("❌ Use `m`, `h`, or `d`.", ephemeral=True)
             return
 
-        target   = channel or ctx.channel
         fire_at  = datetime.now(timezone.utc) + delta
         fire_ts  = int(fire_at.timestamp())
 
