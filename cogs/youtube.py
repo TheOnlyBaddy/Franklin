@@ -201,6 +201,18 @@ async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_i
     return "video"
 
 
+def extract_greeting(creator_name: str) -> str:
+    slogan = CREATOR_SLOGANS.get(creator_name, "")
+    if not slogan:
+        return "Hello!"
+    if "🔥" in slogan:
+        return slogan.split("🔥")[0].strip()
+    match = re.split(r'([!.?])', slogan)
+    if len(match) >= 2:
+        return (match[0] + match[1]).strip()
+    return slogan
+
+
 def build_embed(
     creator_name: str,
     video_type: str,
@@ -209,56 +221,33 @@ def build_embed(
     video_id: str,
     thumbnail_url: str,
 ) -> discord.Embed:
-    slogan = CREATOR_SLOGANS.get(creator_name, f"{creator_name} just posted!")
-    yt_channel_url = f"https://www.youtube.com/channel/{next((c[0] for c in CREATORS if c[1] == creator_name), '')}"
-
+    greeting = extract_greeting(creator_name)
+    
     if video_type == "short":
-        embed = discord.Embed(
-            title=f"🩳  {creator_name} Dropped a Short!",
-            description=(
-                f"*Quick, punchy, and raw. Check out {creator_name}'s latest Short on YouTube!*\n\n"
-                f"⚡  **[{title}]({video_url})**"
-            ),
-            colour=0xFF0050,
-            url=video_url,
-            timestamp=datetime.now(timezone.utc),
+        description = (
+            f"{greeting} ⚡ Just posted a new Short go watch it at **{creator_name}**\n\n"
+            f"[{title}]({video_url})"
         )
-        embed.set_footer(text="YouTube Shorts · The Richmen's Spotlight")
-        embed.add_field(name="▶️  Watch Short", value=f"[Click Here to View]({video_url})", inline=True)
-
     elif video_type == "live":
-        embed = discord.Embed(
-            title=f"🔴  {creator_name} is LIVE NOW!",
-            description=(
-                f"*The stage is set, the gates are open, and {creator_name} is broadcasting live!*\n\n"
-                f"**📺  BROADCAST TITLE**\n"
-                f"✨ **[{title}]({video_url})**"
-            ),
-            colour=0xE74C3C, # Premium red
-            url=video_url,
-            timestamp=datetime.now(timezone.utc),
+        description = (
+            f"{greeting} 🔴 is LIVE NOW go watch it at **{creator_name}**\n\n"
+            f"[{title}]({video_url})"
         )
-        embed.set_footer(text="Live Broadcast · The Richmen's Spotlight")
-        embed.add_field(name="▶️  Join Stream", value=f"[Click Here to Watch]({video_url})", inline=True)
-
     else:
-        embed = discord.Embed(
-            title=f"🎬  {creator_name} Uploaded a Video!",
-            description=(
-                f"*{slogan}*\n\n"
-                f"🎥  **[{title}]({video_url})**"
-            ),
-            colour=0xC9A84C, # Premium Gold
-            url=video_url,
-            timestamp=datetime.now(timezone.utc),
+        description = (
+            f"{greeting} 🔥 Just posted a new video go watch it at **{creator_name}**\n\n"
+            f"[{title}]({video_url})"
         )
-        embed.set_footer(text="New Upload · The Richmen's Spotlight")
-        embed.add_field(name="▶️  Watch Video", value=f"[Click Here to Watch]({video_url})", inline=True)
 
+    embed = discord.Embed(
+        description=description,
+        colour=0xFF0000,
+        timestamp=datetime.now(timezone.utc),
+    )
     embed.set_image(url=thumbnail_url)
-    embed.set_author(name=creator_name, url=yt_channel_url)
-    embed.add_field(name="📺  YouTube Channel", value=f"[{creator_name} on YouTube]({yt_channel_url})", inline=True)
+    embed.set_footer(text="Published", icon_url="https://i.imgur.com/ld6V5yK.png")
     return embed
+
 
 
 class YouTubeCog(commands.Cog):
