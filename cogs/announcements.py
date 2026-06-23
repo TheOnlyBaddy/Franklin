@@ -30,7 +30,7 @@ class AnnouncementsCog(commands.Cog):
         title: discord.Option(str, "Announcement title", required=True),
         message: discord.Option(str, "Announcement body", required=True),
         delay: discord.Option(str, "When to post: 30m, 1h, 2h, 6h, 12h, 24h", required=True),
-        ping_everyone: discord.Option(bool, "Ping @everyone?", required=False, default=False),
+        ping_everyone: discord.Option(bool, "Ping Gentlemen and Strangers?", required=False, default=False),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -108,7 +108,12 @@ class AnnouncementsCog(commands.Cog):
         delta,
     ) -> None:
         await asyncio.sleep(delta.total_seconds())
-        content = "@everyone" if ping else None
+        content = None
+        if ping:
+            gentlemen_mention = f"<@&{config.Roles.GENTLEMEN}>" if config.Roles.GENTLEMEN else "@Gentlemen"
+            stranger_mention = f"<@&{config.Roles.STRANGER}>" if config.Roles.STRANGER else "@Stranger"
+            content = f"{gentlemen_mention} {stranger_mention}"
+            
         try:
             await channel.send(content=content, embed=embed)
             log.info(f"Scheduled announcement fired in #{channel.name}")

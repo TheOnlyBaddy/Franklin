@@ -61,7 +61,7 @@ class AdminCog(commands.Cog):
         ctx: discord.ApplicationContext,
         title: discord.Option(str, "Announcement title", required=True),
         message: discord.Option(str, "Announcement body", required=True),
-        ping_everyone: discord.Option(bool, "Ping @everyone?", required=False, default=False),
+        ping_everyone: discord.Option(bool, "Ping Gentlemen and Strangers?", required=False, default=False),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -92,7 +92,11 @@ class AdminCog(commands.Cog):
             icon_url=ctx.author.display_avatar.url if ctx.author.display_avatar else discord.Embed.Empty,
         )
 
-        content = "@everyone" if ping_everyone else None
+        content = None
+        if ping_everyone:
+            gentlemen_mention = f"<@&{config.Roles.GENTLEMEN}>" if config.Roles.GENTLEMEN else "@Gentlemen"
+            stranger_mention = f"<@&{config.Roles.STRANGER}>" if config.Roles.STRANGER else "@Stranger"
+            content = f"{gentlemen_mention} {stranger_mention}"
 
         try:
             await target.send(content=content, embed=embed)
