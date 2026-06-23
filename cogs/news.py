@@ -110,6 +110,21 @@ class NewsCog(commands.Cog):
             
         return chunks
 
+    def _strip_custom_emojis(self, text: str) -> str:
+        if not text:
+            return ""
+        return re.sub(r'<a?:[a-zA-Z0-9_]+:[0-9]+>', '', text)
+
+    def _clean_embed_custom_emojis(self, embed: discord.Embed) -> discord.Embed:
+        try:
+            embed_dict = embed.to_dict()
+            embed_json = json.dumps(embed_dict)
+            cleaned_json = re.sub(r'<a?:[a-zA-Z0-9_]+:[0-9]+>', '', embed_json)
+            return discord.Embed.from_dict(json.loads(cleaned_json))
+        except Exception as e:
+            log.error(f"Error cleaning custom emojis from embed: {e}")
+            return embed
+
     # ── Database Helpers ──────────────────────────────────────────
 
     async def _is_article_published(self, game: str, article_id: str) -> bool:
@@ -500,8 +515,8 @@ class NewsCog(commands.Cog):
                     for src_embed in message.embeds:
                         if not message.author.bot and src_embed.type in ["article", "link"]:
                             continue
-                        new_embed = discord.Embed.from_dict(src_embed.to_dict())
-                        embeds_to_send.append(new_embed)
+                        cleaned_embed = self._clean_embed_custom_emojis(src_embed)
+                        embeds_to_send.append(cleaned_embed)
 
                 # Fetch the specific game role for mention
                 guild = ctx.guild
@@ -527,11 +542,21 @@ class NewsCog(commands.Cog):
                     role = guild.get_role(target_role_id) if guild else None
                     mention_str = role.mention if role else default_mention
 
-                raw_content = message.content or ""
-                if mention_str:
-                    prefix = f"📢 **{preview_title}**:\n\n{mention_str}\n"
+                raw_content = self._strip_custom_emojis(message.content or "")
+                
+                # Replace external role mentions for GTA/Valorant, but not Free Loot
+                if game != "Free Loot" and mention_str:
+                    role_mention_pattern = r'<@&[0-9]+>'
+                    if re.search(role_mention_pattern, raw_content):
+                        raw_content = re.sub(role_mention_pattern, mention_str, raw_content)
+                        prefix = f"📢 **{preview_title}**:\n\n"
+                    else:
+                        prefix = f"📢 **{preview_title}**:\n\n{mention_str}\n"
                 else:
-                    prefix = f"📢 **{preview_title}**:\n\n"
+                    if mention_str:
+                        prefix = f"📢 **{preview_title}**:\n\n{mention_str}\n"
+                    else:
+                        prefix = f"📢 **{preview_title}**:\n\n"
                 chunks = self._split_message(prefix, raw_content)
 
                 if len(chunks) > 1:
@@ -646,7 +671,7 @@ class NewsCog(commands.Cog):
                 role = guild.get_role(config.Roles.GAMER) if guild else None
                 mention_str = role.mention if role else "@Gamer"
 
-                raw_content = message.content or ""
+                raw_content = self._strip_custom_emojis(message.content or "")
                 prefix = f"{mention_str}\n"
                 chunks = self._split_message(prefix, raw_content)
 
@@ -665,8 +690,8 @@ class NewsCog(commands.Cog):
                     for src_embed in message.embeds:
                         if not message.author.bot and src_embed.type in ["article", "link"]:
                             continue
-                        new_embed = discord.Embed.from_dict(src_embed.to_dict())
-                        embeds_to_send.append(new_embed)
+                        cleaned_embed = self._clean_embed_custom_emojis(src_embed)
+                        embeds_to_send.append(cleaned_embed)
 
                 # Send all chunks except the last one as plain text
                 for chunk in chunks[:-1]:
@@ -700,8 +725,16 @@ class NewsCog(commands.Cog):
         mention_str = role.mention if role else default_mention
 
         # Construct content with the mention using _split_message
-        raw_content = message.content or ""
-        prefix = f"{mention_str}\n"
+        raw_content = self._strip_custom_emojis(message.content or "")
+        
+        # Replace external role mentions with our own
+        role_mention_pattern = r'<@&[0-9]+>'
+        if re.search(role_mention_pattern, raw_content):
+            raw_content = re.sub(role_mention_pattern, mention_str, raw_content)
+            prefix = ""
+        else:
+            prefix = f"{mention_str}\n"
+            
         chunks = self._split_message(prefix, raw_content)
 
         # Extract files as discord.File objects to forward them exactly as in the raw chat
@@ -719,8 +752,8 @@ class NewsCog(commands.Cog):
             for src_embed in message.embeds:
                 if not message.author.bot and src_embed.type in ["article", "link"]:
                     continue
-                new_embed = discord.Embed.from_dict(src_embed.to_dict())
-                embeds_to_send.append(new_embed)
+                cleaned_embed = self._clean_embed_custom_emojis(src_embed)
+                embeds_to_send.append(cleaned_embed)
 
         if is_gta_normal:
             webhook_url = config.NewsWebhooks.GTA
