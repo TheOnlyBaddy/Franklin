@@ -125,6 +125,21 @@ class NewsCog(commands.Cog):
             log.error(f"Error cleaning custom emojis from embed: {e}")
             return embed
 
+    def _replace_external_role_mentions(self, text: str, mention_str: str) -> tuple[str, bool]:
+        """
+        Scans for external role mentions (like @Esports News, @Announcements, @PingGTAOnline, etc.)
+        and replaces them with our local mention_str.
+        Returns the updated text and a boolean indicating if a replacement occurred.
+        """
+        if not text or not mention_str:
+            return text, False
+
+        # Pattern for known external role names that are sent as plain text or standard Discord role mentions (<@&ID>)
+        pattern = r'@(?:Esports\s+News|Announcements|PingGTAOnline|Patch\s+Notes|Game\s+Updates|GTAOnline|GTAV|GTA6|Valorant|GTA)\b|<@&[0-9]+>'
+        
+        updated_text, count = re.subn(pattern, mention_str, text, flags=re.IGNORECASE)
+        return updated_text, count > 0
+
     # ── Database Helpers ──────────────────────────────────────────
 
     async def _is_article_published(self, game: str, article_id: str) -> bool:
@@ -546,9 +561,8 @@ class NewsCog(commands.Cog):
                 
                 # Replace external role mentions for GTA/Valorant, but not Free Loot
                 if game != "Free Loot" and mention_str:
-                    role_mention_pattern = r'<@&[0-9]+>'
-                    if re.search(role_mention_pattern, raw_content):
-                        raw_content = re.sub(role_mention_pattern, mention_str, raw_content)
+                    raw_content, replaced = self._replace_external_role_mentions(raw_content, mention_str)
+                    if replaced:
                         prefix = f"📢 **{preview_title}**:\n\n"
                     else:
                         prefix = f"📢 **{preview_title}**:\n\n{mention_str}\n"
@@ -728,9 +742,8 @@ class NewsCog(commands.Cog):
         raw_content = self._strip_custom_emojis(message.content or "")
         
         # Replace external role mentions with our own
-        role_mention_pattern = r'<@&[0-9]+>'
-        if re.search(role_mention_pattern, raw_content):
-            raw_content = re.sub(role_mention_pattern, mention_str, raw_content)
+        raw_content, replaced = self._replace_external_role_mentions(raw_content, mention_str)
+        if replaced:
             prefix = ""
         else:
             prefix = f"{mention_str}\n"
