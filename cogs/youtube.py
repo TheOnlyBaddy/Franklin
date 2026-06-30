@@ -247,7 +247,7 @@ def build_embed(
     embed.set_image(url=thumbnail_url)
     embed.set_footer(
         text="Published",
-        icon_url="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/YouTube_full-color_icon_%282017%29.svg/512px-YouTube_full-color_icon_%282017%29.svg.png"
+        icon_url="https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
     )
     return embed
 
@@ -444,7 +444,7 @@ class YouTubeCog(commands.Cog):
                     new_embed.set_thumbnail(url=avatar)
                 new_embed.set_footer(
                     text=f"Featured Creator · {name}",
-                    icon_url="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/YouTube_full-color_icon_%282017%29.svg/512px-YouTube_full-color_icon_%282017%29.svg.png"
+                    icon_url="https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
                 )
                 
                 new_embeds.append(new_embed)
@@ -745,7 +745,7 @@ class YouTubeCog(commands.Cog):
                 creator_embed.set_thumbnail(url=avatar)
             creator_embed.set_footer(
                 text=f"Featured Creator · {name}",
-                icon_url="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/YouTube_full-color_icon_%282017%29.svg/512px-YouTube_full-color_icon_%282017%29.svg.png"
+                icon_url="https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
             )
             
             embeds.append(creator_embed)
