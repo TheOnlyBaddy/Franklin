@@ -245,7 +245,10 @@ def build_embed(
         timestamp=datetime.now(timezone.utc),
     )
     embed.set_image(url=thumbnail_url)
-    embed.set_footer(text="Published", icon_url="https://i.imgur.com/ld6V5yK.png")
+    embed.set_footer(
+        text="Published",
+        icon_url="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/YouTube_full-color_icon_%282017%29.svg/512px-YouTube_full-color_icon_%282017%29.svg.png"
+    )
     return embed
 
 
