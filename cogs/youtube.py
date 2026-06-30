@@ -442,9 +442,10 @@ class YouTubeCog(commands.Cog):
                 )
                 if avatar:
                     new_embed.set_thumbnail(url=avatar)
-                    new_embed.set_footer(text=f"Featured Creator · {name}", icon_url=avatar)
-                else:
-                    new_embed.set_footer(text=f"Featured Creator · {name}")
+                new_embed.set_footer(
+                    text=f"Featured Creator · {name}",
+                    icon_url="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/YouTube_full-color_icon_%282017%29.svg/512px-YouTube_full-color_icon_%282017%29.svg.png"
+                )
                 
                 new_embeds.append(new_embed)
                 idx += 1
@@ -742,9 +743,10 @@ class YouTubeCog(commands.Cog):
             )
             if avatar:
                 creator_embed.set_thumbnail(url=avatar)
-                creator_embed.set_footer(text=f"Featured Creator · {name}", icon_url=avatar)
-            else:
-                creator_embed.set_footer(text=f"Featured Creator · {name}")
+            creator_embed.set_footer(
+                text=f"Featured Creator · {name}",
+                icon_url="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/YouTube_full-color_icon_%282017%29.svg/512px-YouTube_full-color_icon_%282017%29.svg.png"
+            )
             
             embeds.append(creator_embed)
 
