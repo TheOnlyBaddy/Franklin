@@ -174,14 +174,24 @@ async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_i
     if duration and duration.isdigit() and int(duration) <= 60:
         return "short"
 
-    # HTML check: If watch page contains isLiveBroadcast tag, it's a live stream
+    # HTML check: If watch page contains live indicators, it's a live stream
     if video_id:
         url = f"https://www.youtube.com/watch?v={video_id}"
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9'
+        }
         try:
-            async with session.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+            async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
                 if resp.status == 200:
                     html = await resp.text()
-                    if "isLiveBroadcast" in html:
+                    if (
+                        "isLiveBroadcast" in html
+                        or '"isLive":true' in html
+                        or '"isLive": true' in html
+                        or "liveStreamability" in html
+                        or "hqdefault_live.jpg" in html
+                    ):
                         return "live"
                     
                     # Regex match approximate duration in ms or length in seconds to detect Shorts
