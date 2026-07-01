@@ -385,6 +385,23 @@ class YouTubeCog(commands.Cog):
                 except Exception as e:
                     log.error(f"  ❌  Seed failed for {name}: {e}")
                 await asyncio.sleep(1)
+
+        # Prune YouTube database records older than 30 days to keep Supabase free tier usage tiny
+        try:
+            from datetime import timedelta
+            from sqlalchemy import delete
+            cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)
+            async with await get_session() as db_session:
+                stmt = delete(PublishedNews).where(
+                    PublishedNews.game.like("yt:%"),
+                    PublishedNews.published_at < cutoff
+                )
+                await db_session.execute(stmt)
+                await db_session.commit()
+                log.info("Pruned YouTube database records older than 30 days.")
+        except Exception as prune_err:
+            log.warning(f"Failed to prune old YouTube database records: {prune_err}")
+
         self._seeding_complete = True
         log.info("YouTube feeds seeded.")
 
