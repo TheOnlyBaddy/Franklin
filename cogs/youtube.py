@@ -262,6 +262,7 @@ class YouTubeCog(commands.Cog):
         self.bot = bot
         self._last_seen: dict[str, str] = {}
         self._seeded: bool = False
+        self._seeding_complete: bool = False
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -374,10 +375,13 @@ class YouTubeCog(commands.Cog):
                 except Exception as e:
                     log.error(f"  ❌  Seed failed for {name}: {e}")
                 await asyncio.sleep(1)
+        self._seeding_complete = True
         log.info("YouTube feeds seeded.")
 
     @tasks.loop(minutes=POLL_INTERVAL)
     async def youtube_poll(self) -> None:
+        if not self._seeding_complete:
+            return
         async with aiohttp.ClientSession() as session:
             for yt_id, name, discord_ch_id in CREATORS:
                 try:
@@ -540,10 +544,19 @@ class YouTubeCog(commands.Cog):
             log.info(f"📢  Posted {video_type} from {name}: {title}")
             
             # Save to database
-            async with await get_session() as db_session:
-                news = PublishedNews(game=f"yt:{name}", article_id=video_id)
-                db_session.add(news)
-                await db_session.commit()
+            try:
+                async with await get_session() as db_session:
+                    stmt = select(PublishedNews).where(
+                        PublishedNews.game == f"yt:{name}",
+                        PublishedNews.article_id == video_id
+                    )
+                    res = await db_session.execute(stmt)
+                    if not res.scalar_one_or_none():
+                        news = PublishedNews(game=f"yt:{name}", article_id=video_id)
+                        db_session.add(news)
+                        await db_session.commit()
+            except Exception as db_err:
+                log.warning(f"Database insertion skipped or failed (possibly already saved): {db_err}")
                 
             return True
         except discord.Forbidden:
