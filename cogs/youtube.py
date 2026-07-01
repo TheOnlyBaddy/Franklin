@@ -14,6 +14,9 @@ from discord.ext import commands, tasks
 from utils.checks import is_staff
 import os
 import re
+from database.db import get_session
+from database.models import PublishedNews
+from sqlalchemy import select
 
 log = logging.getLogger("architect.youtube")
 
@@ -352,6 +355,18 @@ class YouTubeCog(commands.Cog):
                         if vid_id:
                             self._last_seen[yt_id] = vid_id
                             log.info(f"  ✅  Seeded {name}: {vid_id}")
+                            
+                            # Ensure it is stored in database as published to prevent duplicates on reboot
+                            async with await get_session() as db_session:
+                                stmt = select(PublishedNews).where(
+                                    PublishedNews.game == f"yt:{name}",
+                                    PublishedNews.article_id == vid_id
+                                )
+                                res = await db_session.execute(stmt)
+                                if not res.scalar_one_or_none():
+                                    news = PublishedNews(game=f"yt:{name}", article_id=vid_id)
+                                    db_session.add(news)
+                                    await db_session.commit()
                         else:
                             log.warning(f"  ⚠️   Could not extract video ID for {name}")
                     else:
@@ -485,6 +500,19 @@ class YouTubeCog(commands.Cog):
         if not force and video_id == last_seen:
             return False
 
+        if not force:
+            async with await get_session() as db_session:
+                stmt = select(PublishedNews).where(
+                    PublishedNews.game == f"yt:{name}",
+                    PublishedNews.article_id == video_id
+                )
+                res = await db_session.execute(stmt)
+                existing = res.scalar_one_or_none()
+                if existing:
+                    # Sync memory tracker to avoid redundant database checks
+                    self._last_seen[yt_channel_id] = video_id
+                    return False
+
         self._last_seen[yt_channel_id] = video_id
 
         title         = latest.get("title", "New Video")
@@ -510,6 +538,13 @@ class YouTubeCog(commands.Cog):
         try:
             await discord_channel.send(content=content, embed=embed)
             log.info(f"📢  Posted {video_type} from {name}: {title}")
+            
+            # Save to database
+            async with await get_session() as db_session:
+                news = PublishedNews(game=f"yt:{name}", article_id=video_id)
+                db_session.add(news)
+                await db_session.commit()
+                
             return True
         except discord.Forbidden:
             log.error(f"Cannot post to channel {discord_channel_id} — missing permissions")
@@ -634,7 +669,19 @@ class YouTubeCog(commands.Cog):
                 text = await resp.text()
                 feed = feedparser.parse(text)
                 if feed.entries:
-                    self._last_seen[youtube_channel_id] = feed.entries[0].get("yt_videoid", "")
+                    vid_id = feed.entries[0].get("yt_videoid", "")
+                    if vid_id:
+                        self._last_seen[youtube_channel_id] = vid_id
+                        async with await get_session() as db_session:
+                            stmt = select(PublishedNews).where(
+                                PublishedNews.game == f"yt:{creator_name}",
+                                PublishedNews.article_id == vid_id
+                            )
+                            res = await db_session.execute(stmt)
+                            if not res.scalar_one_or_none():
+                                news = PublishedNews(game=f"yt:{creator_name}", article_id=vid_id)
+                                db_session.add(news)
+                                await db_session.commit()
         except Exception as e:
             log.error(f"Could not seed feed for {creator_name}: {e}")
 
