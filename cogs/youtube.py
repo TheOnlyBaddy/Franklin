@@ -185,32 +185,37 @@ async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_i
             async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
                 if resp.status == 200:
                     html = await resp.text()
-                    if (
-                        "isLiveBroadcast" in html
-                        or '"isLive":true' in html
-                        or '"isLive": true' in html
-                        or "liveStreamability" in html
-                        or "hqdefault_live.jpg" in html
-                    ):
-                        return "live"
                     
-                    # Regex match approximate duration in ms or length in seconds to detect Shorts
+                    # 1. Check duration first to see if it's a Short (duration <= 60 seconds)
                     dur_ms_match = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', html)
                     if dur_ms_match:
                         dur_seconds = int(dur_ms_match.group(1)) / 1000.0
-                        if dur_seconds <= 60:
+                        if 0 < dur_seconds <= 60:
                             return "short"
                     else:
                         dur_sec_match = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', html)
                         if dur_sec_match:
-                            if int(dur_sec_match.group(1)) <= 60:
+                            dur_seconds = int(dur_sec_match.group(1))
+                            if 0 < dur_seconds <= 60:
                                 return "short"
+                    
+                    # 2. Check if it's a Live Stream
+                    if (
+                        "isLiveBroadcast" in html
+                        or '"isLive":true' in html
+                        or '"isLive": true' in html
+                        or "hqdefault_live.jpg" in html
+                    ):
+                        return "live"
         except Exception as e:
             log.warning(f"Error checking watch page for video type detection ({video_id}): {e}")
 
-    live_keywords = ["live", "stream", "streaming", "🔴", "livestream"]
-    if any(kw in title for kw in live_keywords):
+    # Fallback to specific live keywords in the title (avoiding generic "stream")
+    live_keywords = ["🔴", "livestream", "live stream", "is live", "live now"]
+    title_words = title.split()
+    if "live" in title_words or any(kw in title for kw in live_keywords):
         return "live"
+        
     return "video"
 
 
