@@ -70,8 +70,10 @@ class NewsCog(commands.Cog):
             self.bot.loop.create_task(self._seed_news_feeds())
             self._seeded = True
         
-        if not self.news_poll_loop.is_running():
-            self.news_poll_loop.start()
+        # Background polling loop disabled as Minecraft has migrated to real-time Discord channel mirroring
+        # if not self.news_poll_loop.is_running():
+        #     self.news_poll_loop.start()
+        pass
 
     def cog_unload(self) -> None:
         self.news_poll_loop.cancel()
@@ -573,7 +575,7 @@ class NewsCog(commands.Cog):
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        if game in ["GTA", "GTA Weekly", "Valorant", "Free Loot"]:
+        if game in ["GTA", "GTA Weekly", "Valorant", "Minecraft", "Free Loot"]:
             # Route to respective raw channels for mirrored news games
             if game == "GTA":
                 channel_id = config.Channels.GTA_NORMAL
@@ -584,6 +586,9 @@ class NewsCog(commands.Cog):
             elif game == "Valorant":
                 channel_id = config.Channels.VALO_RAW
                 preview_title = "Latest Valorant Mirror Preview"
+            elif game == "Minecraft":
+                channel_id = config.Channels.MINECRAFT_RAW
+                preview_title = "Latest Minecraft Mirror Preview"
             elif game == "Free Loot":
                 channel_id = config.Channels.FREE_LOOT_RAW
                 preview_title = "Latest Free Loot Mirror Preview"
@@ -714,48 +719,6 @@ class NewsCog(commands.Cog):
                 await ctx.respond(f"❌ Failed to fetch {game} message: {e}", ephemeral=True)
             return
 
-        # Minecraft live news feed test (utilizes automated background Mojang API fetching)
-        async with aiohttp.ClientSession() as session:
-            try:
-                posts = await self._fetch_minecraft_news(session)
-                if not posts:
-                    await ctx.respond("❌ No news articles found from the live Minecraft feed.", ephemeral=True)
-                    return
-
-                # Grab the absolute latest article
-                post = posts[0]
-
-                # Construct character-branded embed card
-                embed = discord.Embed(
-                    title=f"⛏️  {post['title']}",
-                    description=post["description"],
-                    url=post["link"],
-                    colour=0x2ECC71,  # Emerald Green
-                    timestamp=post.get("date") or discord.utils.utcnow()
-                )
-                if post["image"]:
-                    embed.set_image(url=post["image"])
-                    
-                embed.set_footer(
-                    text="Steve · Overworld Chronicles · The Richmen's",
-                    icon_url="https://i.imgur.com/SteVe12.png"
-                )
-
-                # Fetch Minecraft role for mention
-                guild = ctx.guild
-                mc_role = guild.get_role(config.Roles.MINECRAFT) if guild else None
-                mention_str = mc_role.mention if mc_role else "@Minecraft"
-
-                await ctx.respond(
-                    content=f"📢 **Latest Live Feed Article for Minecraft**:\n{mention_str}",
-                    embed=embed,
-                    ephemeral=True
-                )
-                log.info(f"{ctx.author} ran live news feed test for Minecraft showing article '{post['title']}'.")
-            except Exception as e:
-                log.error(f"Live news feed test failed for Minecraft: {e}", exc_info=True)
-                await ctx.respond(f"❌ Failed to fetch live news for Minecraft: {e}", ephemeral=True)
-
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
         """Listen to weekly updates, normal news, and Valorant channels in the other server and mirror them."""
@@ -764,8 +727,9 @@ class NewsCog(commands.Cog):
         is_gta_normal = message.channel.id == config.Channels.GTA_NORMAL
         is_valo_raw = message.channel.id == config.Channels.VALO_RAW
         is_free_loot = message.channel.id == config.Channels.FREE_LOOT_RAW
+        is_minecraft_raw = message.channel.id == config.Channels.MINECRAFT_RAW
 
-        if not (is_gta_weekly or is_gta_normal or is_valo_raw or is_free_loot):
+        if not (is_gta_weekly or is_gta_normal or is_valo_raw or is_free_loot or is_minecraft_raw):
             return
 
         # Sleep briefly to allow embeds and attachments to fully load, then refetch the message
@@ -863,6 +827,9 @@ class NewsCog(commands.Cog):
         if is_gta_normal or is_gta_weekly:
             target_role_id = config.Roles.GTA
             default_mention = "@GTA"
+        elif is_minecraft_raw:
+            target_role_id = config.Roles.MINECRAFT
+            default_mention = "@Minecraft"
         else: # is_valo_raw
             target_role_id = config.Roles.VALORANT
             default_mention = "@Valorant"
@@ -918,6 +885,9 @@ class NewsCog(commands.Cog):
         elif is_gta_weekly:
             webhook_url = config.NewsWebhooks.GTA_WEEKLY
             char_key = "GTA Weekly"
+        elif is_minecraft_raw:
+            webhook_url = config.NewsWebhooks.MINECRAFT
+            char_key = "Minecraft"
         else:  # is_valo_raw
             webhook_url = config.NewsWebhooks.VALORANT
             char_key = "Valorant"
