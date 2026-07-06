@@ -661,6 +661,13 @@ class NewsCog(commands.Cog):
         if not (is_gta_weekly or is_gta_normal or is_valo_raw or is_free_loot):
             return
 
+        # Sleep briefly to allow embeds and attachments to fully load, then refetch the message
+        await asyncio.sleep(2)
+        try:
+            message = await message.channel.fetch_message(message.id)
+        except Exception as e:
+            log.warning(f"Failed to refetch message {message.id} for news mirroring: {e}")
+
         # Handle direct bot mirroring for public channels
         if is_free_loot:
             target_channel_id = config.Channels.FREE_LOOT_PUBLIC
@@ -706,6 +713,12 @@ class NewsCog(commands.Cog):
                             continue
                         cleaned_embed = self._clean_embed_custom_emojis(src_embed)
                         embeds_to_send.append(cleaned_embed)
+
+                # Check if there is any actual content (text, embeds, or files) to send
+                has_substance = bool(embeds_to_send) or bool(files_to_send) or bool(raw_content.strip() and raw_content.strip() != mention_str.strip())
+                if not has_substance:
+                    log.info(f"Skipping empty or substance-less {feed_name} message.")
+                    return
 
                 # Send all chunks except the last one as plain text
                 for chunk in chunks[:-1]:
