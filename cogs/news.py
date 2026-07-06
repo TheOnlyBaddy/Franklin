@@ -141,7 +141,11 @@ class NewsCog(commands.Cog):
                 if isinstance(item, dict):
                     content = item.get("content", "")
                     if content:
-                        texts.append(content)
+                        # Skip role mentions inside embed
+                        if re.match(r'^<@&[0-9]+>$', content.strip()) or content.strip() == "@Gamer":
+                            pass
+                        else:
+                            texts.append(content)
                     nested = item.get("components")
                     if nested:
                         walk(nested)
