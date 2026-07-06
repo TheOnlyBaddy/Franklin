@@ -125,6 +125,97 @@ class NewsCog(commands.Cog):
             log.error(f"Error cleaning custom emojis from embed: {e}")
             return embed
 
+    def _parse_app_embed_components(self, raw_components: list) -> discord.Embed | None:
+        """
+        Parses Discord's new application message layout components (types 10, 17, etc.)
+        and reconstructs a standard discord.Embed for mirroring.
+        """
+        texts = []
+        thumbnail_url = None
+        image_url = None
+        
+        def walk(items):
+            if not items:
+                return
+            for item in items:
+                if isinstance(item, dict):
+                    content = item.get("content", "")
+                    if content:
+                        texts.append(content)
+                    nested = item.get("components")
+                    if nested:
+                        walk(nested)
+                    accessory = item.get("accessory")
+                    if accessory and isinstance(accessory, dict):
+                        media = accessory.get("media")
+                        if media and isinstance(media, dict):
+                            url = media.get("url")
+                            if url:
+                                thumbnail_url = url
+                    items_list = item.get("items")
+                    if items_list and isinstance(items_list, list):
+                        for subitem in items_list:
+                            if isinstance(subitem, dict):
+                                media = subitem.get("media")
+                                if media and isinstance(media, dict):
+                                    url = media.get("url")
+                                    if url:
+                                        image_url = url
+                                        
+        walk(raw_components)
+        
+        if not texts and not thumbnail_url and not image_url:
+            return None
+            
+        title = "News Update"
+        description = ""
+        url = None
+        footer_text = None
+        
+        if texts:
+            combined = "\n\n".join(texts)
+            link_match = re.search(r'\[Open in browser [^\]]+\]\((https?://[^\)]+)\)', combined)
+            if link_match:
+                url = link_match.group(1)
+                
+            lines = combined.split("\n")
+            title_idx = -1
+            for i, line in enumerate(lines):
+                if line.startswith("### "):
+                    title = line.replace("### ", "").strip()
+                    title_idx = i
+                    break
+            
+            desc_lines = []
+            for i, line in enumerate(lines):
+                if i == title_idx:
+                    continue
+                if "via freestuffbot.xyz" in line or line.startswith("-# via"):
+                    footer_text = line.replace("-# ", "").strip()
+                    continue
+                desc_lines.append(line)
+            description = "\n".join(desc_lines).strip()
+            
+            # Clean custom emojis or zero-width characters in text
+            description = self._strip_custom_emojis(description)
+            description = description.replace("\ufeff", "").strip()
+            
+        embed = discord.Embed(
+            title=title,
+            description=description,
+            colour=0x2ECC71  # Emerald Green
+        )
+        if url:
+            embed.url = url
+        if thumbnail_url:
+            embed.set_thumbnail(url=thumbnail_url)
+        if image_url:
+            embed.set_image(url=image_url)
+        if footer_text:
+            embed.set_footer(text=footer_text)
+            
+        return embed
+
     def _replace_external_role_mentions(self, text: str, mention_str: str) -> tuple[str, bool]:
         """
         Scans for external role mentions (like @Esports News, @Announcements, @PingGTAOnline, etc.)
@@ -533,6 +624,18 @@ class NewsCog(commands.Cog):
                         cleaned_embed = self._clean_embed_custom_emojis(src_embed)
                         embeds_to_send.append(cleaned_embed)
 
+                # Fallback: if no standard embeds but components exist, reconstruct from components
+                if not embeds_to_send:
+                    try:
+                        raw_msg = await self.bot.http.get_message(message.channel.id, message.id)
+                        raw_components = raw_msg.get("components", [])
+                        if raw_components:
+                            app_embed = self._parse_app_embed_components(raw_components)
+                            if app_embed:
+                                embeds_to_send.append(app_embed)
+                    except Exception as e:
+                        log.error(f"Failed to parse app components fallback for {game} test-news: {e}")
+
                 # Fetch the specific game role for mention
                 guild = ctx.guild
                 mention_str = ""
@@ -714,6 +817,18 @@ class NewsCog(commands.Cog):
                         cleaned_embed = self._clean_embed_custom_emojis(src_embed)
                         embeds_to_send.append(cleaned_embed)
 
+                # Fallback: if no standard embeds but components exist, reconstruct from components
+                if not embeds_to_send:
+                    try:
+                        raw_msg = await self.bot.http.get_message(message.channel.id, message.id)
+                        raw_components = raw_msg.get("components", [])
+                        if raw_components:
+                            app_embed = self._parse_app_embed_components(raw_components)
+                            if app_embed:
+                                embeds_to_send.append(app_embed)
+                    except Exception as e:
+                        log.error(f"Failed to parse app components fallback for {feed_name}: {e}")
+
                 # Check if there is any actual content (text, embeds, or files) to send
                 has_substance = bool(embeds_to_send) or bool(files_to_send) or bool(raw_content.strip() and raw_content.strip() != mention_str.strip())
                 if not has_substance:
@@ -780,6 +895,18 @@ class NewsCog(commands.Cog):
                     continue
                 cleaned_embed = self._clean_embed_custom_emojis(src_embed)
                 embeds_to_send.append(cleaned_embed)
+
+        # Fallback: if no standard embeds but components exist, reconstruct from components
+        if not embeds_to_send:
+            try:
+                raw_msg = await self.bot.http.get_message(message.channel.id, message.id)
+                raw_components = raw_msg.get("components", [])
+                if raw_components:
+                    app_embed = self._parse_app_embed_components(raw_components)
+                    if app_embed:
+                        embeds_to_send.append(app_embed)
+            except Exception as e:
+                log.error(f"Failed to parse app components fallback for channel {message.channel.id}: {e}")
 
         if is_gta_normal:
             webhook_url = config.NewsWebhooks.GTA
