@@ -427,6 +427,15 @@ async def main() -> None:
         except Exception as web_err:
             log.error(f"  ⚠️  Failed to start web server compatibility layer: {web_err}")
 
+    # Check multi-host failover leadership before connecting to Discord
+    import database.failover as failover
+    is_leader = await failover.wait_for_leadership()
+    if not is_leader:
+        return
+
+    # Start background task to maintain heartbeat lock while online
+    heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot))
+
     try:
         await bot.start(config.TOKEN)
     except discord.LoginFailure:

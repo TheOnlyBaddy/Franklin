@@ -275,3 +275,13 @@ class SetupWishlistVote(Base):
     __table_args__ = (
         UniqueConstraint("item_id", "voter_id", name="uq_wishlist_voter_item"),
     )
+
+
+# ── Bot Leader Lock for Multi-Host Automated Failover ────────
+class BotLeaderLock(Base):
+    __tablename__ = "bot_leader_lock"
+
+    id: Mapped[int]                 = mapped_column(Integer, primary_key=True, default=1)
+    leader_name: Mapped[str]        = mapped_column(String(64), nullable=False)
+    priority: Mapped[int]           = mapped_column(Integer, nullable=False)
+    last_heartbeat: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)

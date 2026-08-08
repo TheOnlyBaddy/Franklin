@@ -71,7 +71,8 @@ async def setup() -> None:
             "member_xp", "moderation_actions", "warnings", "youtube_feeds", "role_menus",
             "birthdays", "filtered_words", "filter_exempt_channels", "staff_notes",
             "xp_ignored_channels", "published_news", "user_setup_profiles", "setup_posts",
-            "setup_votes", "setup_help_records", "setup_wishlist_items", "setup_wishlist_votes"
+            "setup_votes", "setup_help_records", "setup_wishlist_items", "setup_wishlist_votes",
+            "bot_leader_lock"
         ]
         for table in tables:
             await conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;"))
