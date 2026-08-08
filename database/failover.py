@@ -1,7 +1,7 @@
 # ============================================================
 #  THE ARCHITECT BOT — database/failover.py
 #  Automated multi-host failover using Supabase DB Leader Lock
-#  Priority: Render (1) -> Koyeb (2) -> Discloud (3) -> Standby (99)
+#  Priority: Render (1) -> Discloud (2) -> Standby (99)
 # ============================================================
 
 import asyncio
@@ -17,8 +17,8 @@ log = logging.getLogger("architect.failover")
 # Priority map for cloud hosts
 HOST_PRIORITIES = {
     "render": 1,
-    "koyeb": 2,
-    "discloud": 3,
+    "discloud": 2,
+    "northflank": 3,
     "local": 99
 }
 
