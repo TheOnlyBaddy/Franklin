@@ -212,7 +212,6 @@ class ArchitectBot(discord.Bot):
                     host_emojis = {
                         "Render": "🟣",
                         "Discloud": "🟢",
-                        "Squarecloud": "🟦",
                         "Local": "🖥️"
                     }
                     host_emoji = host_emojis.get(instance_name, "☁️")

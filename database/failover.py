@@ -18,7 +18,6 @@ log = logging.getLogger("architect.failover")
 HOST_PRIORITIES = {
     "render": 1,
     "discloud": 2,
-    "squarecloud": 2,
     "local": 99
 }
 
