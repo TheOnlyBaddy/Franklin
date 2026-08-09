@@ -207,13 +207,23 @@ class ArchitectBot(discord.Bot):
 
             if bot_logs_ch:
                 try:
+                    import os
+                    instance_name = os.getenv("INSTANCE_NAME", "local").capitalize()
+                    host_emojis = {
+                        "Render": "🟣",
+                        "Discloud": "🟢",
+                        "Local": "🖥️"
+                    }
+                    host_emoji = host_emojis.get(instance_name, "☁️")
+
                     log_embed = discord.Embed(
                         title="🤖  System Boot Successful  ⚙️",
                         description=(
                             f"**Status:** Online & Fully Operational 🟢\n"
                             f"**Guild:** The Richmen's Estate 🏛️\n"
                             f"**Boot Time:** <t:{now_timestamp}:F> (<t:{now_timestamp}:R>) 📅\n"
-                            f"**Cogs Active:** {len(self.cogs)} loaded successfully 🧩"
+                            f"**Cogs Active:** {len(self.cogs)} loaded successfully 🧩\n"
+                            f"**Hosting Server:** {host_emoji} {instance_name}"
                         ),
                         colour=0xC9A84C,
                     )
