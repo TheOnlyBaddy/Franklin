@@ -154,23 +154,28 @@ class ArchitectBot(discord.Bot):
             if guild.id != config.GUILD_ID:
                 continue
 
-            # 1. Post to GRAND ENTRANCE channel
+            # 1. Post to GRAND ENTRANCE channel (only if the channel is empty)
             welcome_ch = guild.get_channel(config.Channels.GRAND_ENTRANCE)
             if welcome_ch:
                 try:
-                    embed = discord.Embed(
-                        title="⚡  Franklin is Online  🏛️",
-                        description=(
-                            "Greetings, esteemed members of The Richmen's Estate! 👑\n\n"
-                            "The Master Controller is fully operational, online, and actively watching over the estate. ✨"
-                        ),
-                        colour=0xC9A84C,
-                    )
-                    # Gold estate gates welcome GIF
-                    embed.set_image(url=config.BOT_ONLINE_GIF)
-                    embed.set_footer(text="The Richmen's · Est. 2024")
-                    await welcome_ch.send(embed=embed)
-                    log.info("Posted welcome online announcement to #grand-entrance")
+                    # Check if the welcome channel is completely empty
+                    recent_messages = await welcome_ch.history(limit=1).flatten()
+                    if not recent_messages:
+                        embed = discord.Embed(
+                            title="⚡  Franklin is Online  🏛️",
+                            description=(
+                                "Greetings, esteemed members of The Richmen's Estate! 👑\n\n"
+                                "The Master Controller is fully operational, online, and actively watching over the estate. ✨"
+                            ),
+                            colour=0xC9A84C,
+                        )
+                        # Gold estate gates welcome GIF
+                        embed.set_image(url=config.BOT_ONLINE_GIF)
+                        embed.set_footer(text="The Richmen's · Est. 2024")
+                        await welcome_ch.send(embed=embed)
+                        log.info("Posted welcome online announcement to #grand-entrance (channel was empty)")
+                    else:
+                        log.info("Skipped welcome online announcement to #grand-entrance (channel is not empty)")
                 except Exception as e:
                     log.error(f"Failed to send welcome online announcement: {e}")
 
