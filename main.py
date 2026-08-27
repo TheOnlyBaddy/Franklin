@@ -149,7 +149,7 @@ class ArchitectBot(discord.Bot):
         )
 
         # Send boot online announcements
-        now_timestamp = int(datetime.utcnow().timestamp())
+        now_timestamp = int(datetime.now(timezone.utc).timestamp())
         for guild in self.guilds:
             if guild.id != config.GUILD_ID:
                 continue
