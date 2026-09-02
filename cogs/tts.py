@@ -284,6 +284,15 @@ class TTSCog(commands.Cog):
         target_vc = ctx.author.voice.channel
         guild_id = ctx.guild.id
 
+        # Enforce that /join can ONLY be run from inside the Voice Channel's built-in text chat
+        if ctx.channel.id != target_vc.id:
+            await ctx.respond(
+                f"❌ `/join` must be executed inside **{target_vc.name}**'s built-in text chat, not in regular text channels!\n"
+                f"*(Click the speech bubble icon on **{target_vc.name}** to open its chat)*",
+                ephemeral=True
+            )
+            return
+
         # Check if bot is already connected to voice in this guild
         vc = ctx.guild.voice_client
         if vc and vc.is_connected():
@@ -313,8 +322,8 @@ class TTSCog(commands.Cog):
         except Exception as e:
             log.warning(f"Could not self-deafen: {e}")
 
-        # Create session bound to current channel
-        session = TTSSession(vc=vc, channel_id=ctx.channel.id, voice=DEFAULT_VOICE)
+        # Create session strictly bound to the Voice Channel's own ID
+        session = TTSSession(vc=vc, channel_id=target_vc.id, voice=DEFAULT_VOICE)
         session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
         self.sessions[guild_id] = session
 
@@ -322,14 +331,14 @@ class TTSCog(commands.Cog):
             title="🎤  TTS System Active",
             description=(
                 f"Franklin has joined **{target_vc.name}**! 🔊\n\n"
-                f"**Bound Text Chat:** {ctx.channel.mention}\n"
-                f"**Member Filter:** Active 🔒 *(Only messages from members currently in **{target_vc.name}** will be read out loud)*"
+                f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat Only)*\n"
+                f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*"
             ),
             colour=0xC9A84C,
         )
         embed.set_footer(text="The Richmen's Estate · TTS System")
         await ctx.respond(embed=embed, ephemeral=True)
-        log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound to #{ctx.channel.name}")
+        log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound strictly to VC chat")
 
     @discord.slash_command(
         name="leave",
