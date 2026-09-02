@@ -196,22 +196,34 @@ class TTSCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState) -> None:
-        """Auto-leave if Franklin is left alone in the Voice Channel."""
+        """Auto-leave immediately if no humans remain in the Voice Channel."""
         if member.guild.id not in self.sessions:
             return
 
         session = self.sessions[member.guild.id]
         if session.vc and session.vc.is_connected():
-            # Count human members in VC
+            # Count human members in the bot's current VC
             human_count = sum(1 for m in session.vc.channel.members if not m.bot)
             if human_count == 0:
-                log.info(f"Auto-leaving empty VC '{session.vc.channel.name}' in guild {member.guild.name}")
+                log.info(f"Auto-leaving empty VC '{session.vc.channel.name}' — no humans left.")
+                # Stop audio immediately and clear the queue
+                if session.vc.is_playing():
+                    session.vc.stop()
+                while not session.queue.empty():
+                    try:
+                        session.queue.get_nowait()
+                        session.queue.task_done()
+                    except asyncio.QueueEmpty:
+                        break
                 await self._stop_session(member.guild.id)
 
     async def _stop_session(self, guild_id: int) -> None:
         """Cleanly disconnect and destroy TTS session."""
         if guild_id in self.sessions:
             session = self.sessions.pop(guild_id)
+            # Stop any currently playing audio
+            if session.vc and session.vc.is_playing():
+                session.vc.stop()
             if session.worker_task and not session.worker_task.done():
                 session.worker_task.cancel()
             if session.vc and session.vc.is_connected():
