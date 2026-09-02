@@ -15,6 +15,27 @@ from utils.checks import is_staff
 
 log = logging.getLogger("architect.tts")
 
+# ── Py-Cord 2.4.1 Voice Gateway Patch ─────────────────────────
+# Fixes a Py-Cord bug where extraneous VOICE_SERVER_UPDATE events
+# raise AttributeError: '_MissingSentinel' object has no attribute 'close'
+# and trigger 4006 reconnect loops.
+_orig_on_voice_server_update = discord.VoiceClient.on_voice_server_update
+
+
+async def _patched_on_voice_server_update(self, data):
+    if not getattr(self, "_handshaking", True):
+        ws = getattr(self, "ws", None)
+        if ws and ws is not discord.utils.MISSING and hasattr(ws, "close"):
+            try:
+                await ws.close(4000)
+            except Exception:
+                pass
+        return
+    return await _orig_on_voice_server_update(self, data)
+
+
+discord.VoiceClient.on_voice_server_update = _patched_on_voice_server_update
+
 # Available Edge TTS AI Voices
 TTS_VOICES = {
     "Christopher (Deep Male)": "en-US-ChristopherNeural",
