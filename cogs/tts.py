@@ -191,12 +191,12 @@ class TTSCog(commands.Cog):
 
     # ── Slash Commands ────────────────────────────────────────────
 
-    tts_group = discord.SlashCommandGroup(
-        name="tts",
-        description="Text-to-Speech controls for Voice Channels"
+    aao_group = discord.SlashCommandGroup(
+        name="aao",
+        description="Voice Channel Text-to-Speech (TTS) controls"
     )
 
-    @tts_group.command(
+    @aao_group.command(
         name="join",
         description="Join your current Voice Channel and start reading text messages from VC chat out loud."
     )
@@ -204,7 +204,7 @@ class TTSCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not ctx.author.voice or not ctx.author.voice.channel:
-            await ctx.respond("❌ You must be connected to a Voice Channel to use `/tts join`.", ephemeral=True)
+            await ctx.respond("❌ You must be connected to a Voice Channel to use `/aao join`.", ephemeral=True)
             return
 
         target_vc = ctx.author.voice.channel
@@ -239,7 +239,7 @@ class TTSCog(commands.Cog):
         await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound to #{ctx.channel.name}")
 
-    @tts_group.command(
+    @aao_group.command(
         name="leave",
         description="Disconnect Franklin from the Voice Channel and stop TTS."
     )
@@ -263,7 +263,7 @@ class TTSCog(commands.Cog):
         await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"{ctx.author} stopped TTS in guild {ctx.guild.name}")
 
-    @tts_group.command(
+    @aao_group.command(
         name="voice",
         description="Change the AI narrator voice for TTS."
     )
@@ -281,7 +281,7 @@ class TTSCog(commands.Cog):
 
         guild_id = ctx.guild.id
         if guild_id not in self.sessions:
-            await ctx.respond("⚠️ Active TTS session required. Run `/tts join` first.", ephemeral=True)
+            await ctx.respond("⚠️ Active TTS session required. Run `/aao join` first.", ephemeral=True)
             return
 
         voice_code = TTS_VOICES[voice]
