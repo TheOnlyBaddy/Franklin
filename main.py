@@ -461,6 +461,12 @@ async def main() -> None:
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Shutdown signal received")
     finally:
+        # Disconnect any connected voice clients cleanly before closing bot
+        for vc in list(bot.voice_clients):
+            try:
+                await vc.disconnect(force=True)
+            except Exception:
+                pass
         await db.close()
         if not bot.is_closed():
             await bot.close()
