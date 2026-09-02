@@ -33,18 +33,48 @@ for _d in _FFMPEG_FALLBACK_DIRS:
         log.info(f"FFmpeg PATH injected: {_d}")
         break
 
-# Available Edge TTS AI Voices
+# Available Edge TTS AI Voices (Indian Accents, Indian Languages & Popular International)
 TTS_VOICES = {
-    "Christopher (Deep Male)": "en-US-ChristopherNeural",
-    "Guy (Casual Male)": "en-US-GuyNeural",
-    "Jenny (Clear Female)": "en-US-JennyNeural",
-    "Sonia (British Female)": "en-GB-SoniaNeural",
-    "Ryan (British Male)": "en-GB-RyanNeural",
-    "Neerja (Indian Female)": "en-IN-NeerjaNeural",
-    "Prabhat (Indian Male)": "en-IN-PrabhatNeural",
+    # ── Indian English Accents ───────────────────────────
+    "🇮🇳 Indian English — Neerja (Female)": "en-IN-NeerjaNeural",
+    "🇮🇳 Indian English — Prabhat (Male)": "en-IN-PrabhatNeural",
+
+    # ── Indian Regional Languages ────────────────────────
+    "🇮🇳 Hindi — Swara (Female)": "hi-IN-SwaraNeural",
+    "🇮🇳 Hindi — Madhur (Male)": "hi-IN-MadhurNeural",
+    "🇮🇳 Bengali — Tanishaa (Female)": "bn-IN-TanishaaNeural",
+    "🇮🇳 Bengali — Bashkar (Male)": "bn-IN-BashkarNeural",
+    "🇮🇳 Tamil — Pallavi (Female)": "ta-IN-PallaviNeural",
+    "🇮🇳 Tamil — Valluvar (Male)": "ta-IN-ValluvarNeural",
+    "🇮🇳 Telugu — Shruti (Female)": "te-IN-ShrutiNeural",
+    "🇮🇳 Telugu — Mohan (Male)": "te-IN-MohanNeural",
+    "🇮🇳 Marathi — Aarohi (Female)": "mr-IN-AarohiNeural",
+    "🇮🇳 Marathi — Manohar (Male)": "mr-IN-ManoharNeural",
+    "🇮🇳 Gujarati — Dhwani (Female)": "gu-IN-DhwaniNeural",
+    "🇮🇳 Gujarati — Niranjan (Male)": "gu-IN-NiranjanNeural",
+    "🇮🇳 Urdu — Gul (Female)": "ur-IN-GulNeural",
+    "🇮🇳 Urdu — Salman (Male)": "ur-IN-SalmanNeural",
+
+    # ── Global English Accents ───────────────────────────
+    "🇺🇸 US English — Christopher (Deep Male)": "en-US-ChristopherNeural",
+    "🇺🇸 US English — Jenny (Clear Female)": "en-US-JennyNeural",
+    "🇺🇸 US English — Guy (Casual Male)": "en-US-GuyNeural",
+    "🇬🇧 British English — Sonia (Female)": "en-GB-SoniaNeural",
+    "🇬🇧 British English — Ryan (Male)": "en-GB-RyanNeural",
+    "🇦🇺 Australian English — Natasha (Female)": "en-AU-NatashaNeural",
+
+    # ── Popular International Languages ───────────────────
+    "🇯🇵 Japanese — Nanami (Female)": "ja-JP-NanamiNeural",
+    "🇯🇵 Japanese — Keita (Male)": "ja-JP-KeitaNeural",
+    "🇰🇷 Korean — SunHi (Female)": "ko-KR-SunHiNeural",
+    "🇫🇷 French — Denise (Female)": "fr-FR-DeniseNeural",
+    "🇪🇸 Spanish — Elvira (Female)": "es-ES-ElviraNeural",
+    "🇩🇪 German — Katja (Female)": "de-DE-KatjaNeural",
+    "🇷🇺 Russian — Svetlana (Female)": "ru-RU-SvetlanaNeural",
+    "🇦🇪 Arabic — Fatima (Female)": "ar-AE-FatimaNeural",
 }
 
-DEFAULT_VOICE = "en-US-ChristopherNeural"
+DEFAULT_VOICE = "en-IN-PrabhatNeural"
 
 
 class TTSSession:
@@ -329,17 +359,23 @@ class TTSCog(commands.Cog):
         await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"{ctx.author} stopped TTS in guild {ctx.guild.name}")
 
+    async def _voice_autocomplete(self, ctx: discord.AutocompleteContext) -> list[str]:
+        """Provide autocomplete search for all 26+ multilingual and regional voices."""
+        query = ctx.value.lower() if ctx.value else ""
+        matches = [name for name in TTS_VOICES.keys() if query in name.lower()]
+        return matches[:25]
+
     @tts_group.command(
         name="voice",
-        description="Change the AI narrator voice for TTS."
+        description="Change the AI narrator voice (Indian accents, regional & global languages)."
     )
     async def tts_voice(
         self,
         ctx: discord.ApplicationContext,
         voice: discord.Option(
             str,
-            "Select the AI voice style",
-            choices=list(TTS_VOICES.keys()),
+            "Type or select the voice/language (e.g. Hindi, Indian, Japanese, US)",
+            autocomplete=_voice_autocomplete,
             required=True
         )
     ) -> None:
@@ -350,14 +386,26 @@ class TTSCog(commands.Cog):
             await ctx.respond("⚠️ Active TTS session required. Run `/join` or `/tts join` first.", ephemeral=True)
             return
 
-        voice_code = TTS_VOICES[voice]
+        # Lookup either exact display name or code
+        voice_code = TTS_VOICES.get(voice)
+        if not voice_code:
+            # Fallback search if partial match
+            match = next((v for k, v in TTS_VOICES.items() if voice.lower() in k.lower()), None)
+            if match:
+                voice_code = match
+            else:
+                await ctx.respond(f"❌ Unknown voice `{voice}`. Use `/tts voice` and select from the list.", ephemeral=True)
+                return
+
+        display_name = next((k for k, v in TTS_VOICES.items() if v == voice_code), voice_code)
         self.sessions[guild_id].voice = voice_code
 
         embed = discord.Embed(
             title="🎙️  TTS Voice Changed",
-            description=f"Voice updated to **{voice}** (`{voice_code}`).",
+            description=f"Voice updated to **{display_name}** (`{voice_code}`).",
             colour=0xC9A84C,
         )
+        embed.set_footer(text="The Richmen's Estate · Multilingual TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
 
