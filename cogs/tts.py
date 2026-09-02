@@ -35,50 +35,47 @@ for _d in _FFMPEG_FALLBACK_DIRS:
 
 # Available Edge TTS Languages (Female Only — Indian Regional & Foreign Languages)
 TTS_LANGUAGES = {
-    # ── Indian English & Regional Languages ──────────────
-    "🇮🇳 Indian English (Neerja Expressive)": "en-IN-NeerjaExpressiveNeural",
-    "🇮🇳 Indian English (Neerja Standard)": "en-IN-NeerjaNeural",
-    "🇮🇳 Hindi (Swara)": "hi-IN-SwaraNeural",
-    "🇮🇳 Bengali (Tanishaa)": "bn-IN-TanishaaNeural",
-    "🇮🇳 Tamil (Pallavi)": "ta-IN-PallaviNeural",
-    "🇮🇳 Telugu (Shruti)": "te-IN-ShrutiNeural",
-    "🇮🇳 Kannada (Sapna)": "kn-IN-SapnaNeural",
-    "🇮🇳 Malayalam (Sobhana)": "ml-IN-SobhanaNeural",
-    "🇮🇳 Marathi (Aarohi)": "mr-IN-AarohiNeural",
-    "🇮🇳 Gujarati (Dhwani)": "gu-IN-DhwaniNeural",
-    "🇮🇳 Urdu (Gul)": "ur-IN-GulNeural",
+    # ── Indian Regional Languages ────────────────────────
+    "🇮🇳 Indian English": "en-IN-NeerjaExpressiveNeural",
+    "🇮🇳 Hindi": "hi-IN-SwaraNeural",
+    "🇮🇳 Bengali": "bn-IN-TanishaaNeural",
+    "🇮🇳 Tamil": "ta-IN-PallaviNeural",
+    "🇮🇳 Telugu": "te-IN-ShrutiNeural",
+    "🇮🇳 Kannada": "kn-IN-SapnaNeural",
+    "🇮🇳 Malayalam": "ml-IN-SobhanaNeural",
+    "🇮🇳 Marathi": "mr-IN-AarohiNeural",
+    "🇮🇳 Gujarati": "gu-IN-DhwaniNeural",
+    "🇮🇳 Urdu": "ur-IN-GulNeural",
 
     # ── English Accents (Global) ──────────────────────────
-    "🇺🇸 US English (Jenny)": "en-US-JennyNeural",
-    "🇺🇸 US English (Ava)": "en-US-AvaNeural",
-    "🇬🇧 British English (Sonia)": "en-GB-SoniaNeural",
-    "🇬🇧 British English (Libby)": "en-GB-LibbyNeural",
-    "🇦🇺 Australian English (Natasha)": "en-AU-NatashaNeural",
-    "🇨🇦 Canadian English (Clara)": "en-CA-ClaraNeural",
-    "🇮🇪 Irish English (Emily)": "en-IE-EmilyNeural",
+    "🇺🇸 US English": "en-US-JennyNeural",
+    "🇬🇧 British English": "en-GB-SoniaNeural",
+    "🇦🇺 Australian English": "en-AU-NatashaNeural",
+    "🇨🇦 Canadian English": "en-CA-ClaraNeural",
+    "🇮🇪 Irish English": "en-IE-EmilyNeural",
 
     # ── Asian & Middle Eastern Foreign Languages ──────────
-    "🇯🇵 Japanese (Nanami)": "ja-JP-NanamiNeural",
-    "🇰🇷 Korean (SunHi)": "ko-KR-SunHiNeural",
-    "🇨🇳 Chinese Mandarin (Xiaoxiao)": "zh-CN-XiaoxiaoNeural",
-    "🇹🇼 Chinese Taiwanese (HsiaoChen)": "zh-TW-HsiaoChenNeural",
-    "🇻🇳 Vietnamese (HoaiMy)": "vi-VN-HoaiMyNeural",
-    "🇹🇭 Thai (Premwadee)": "th-TH-PremwadeeNeural",
-    "🇮🇩 Indonesian (Gadis)": "id-ID-GadisNeural",
-    "🇦🇪 Arabic (Fatima)": "ar-AE-FatimaNeural",
-    "🇹🇷 Turkish (Emel)": "tr-TR-EmelNeural",
+    "🇯🇵 Japanese": "ja-JP-NanamiNeural",
+    "🇰🇷 Korean": "ko-KR-SunHiNeural",
+    "🇨🇳 Chinese (Mandarin)": "zh-CN-XiaoxiaoNeural",
+    "🇹🇼 Chinese (Taiwanese)": "zh-TW-HsiaoChenNeural",
+    "🇻🇳 Vietnamese": "vi-VN-HoaiMyNeural",
+    "🇹🇭 Thai": "th-TH-PremwadeeNeural",
+    "🇮🇩 Indonesian": "id-ID-GadisNeural",
+    "🇦🇪 Arabic": "ar-AE-FatimaNeural",
+    "🇹🇷 Turkish": "tr-TR-EmelNeural",
 
     # ── European Foreign Languages ────────────────────────
-    "🇫🇷 French (Denise)": "fr-FR-DeniseNeural",
-    "🇪🇸 Spanish (Elvira)": "es-ES-ElviraNeural",
-    "🇩🇪 German (Katja)": "de-DE-KatjaNeural",
-    "🇮🇹 Italian (Elsa)": "it-IT-ElsaNeural",
-    "🇷🇺 Russian (Svetlana)": "ru-RU-SvetlanaNeural",
-    "🇵🇹 Portuguese Brazil (Francisca)": "pt-BR-FranciscaNeural",
-    "🇵🇱 Polish (Zofia)": "pl-PL-ZofiaNeural",
-    "🇳🇱 Dutch (Fenna)": "nl-NL-FennaNeural",
-    "🇸🇪 Swedish (Sofie)": "sv-SE-SofieNeural",
-    "🇬🇷 Greek (Athina)": "el-GR-AthinaNeural",
+    "🇫🇷 French": "fr-FR-DeniseNeural",
+    "🇪🇸 Spanish": "es-ES-ElviraNeural",
+    "🇩🇪 German": "de-DE-KatjaNeural",
+    "🇮🇹 Italian": "it-IT-ElsaNeural",
+    "🇷🇺 Russian": "ru-RU-SvetlanaNeural",
+    "🇵🇹 Portuguese": "pt-BR-FranciscaNeural",
+    "🇵🇱 Polish": "pl-PL-ZofiaNeural",
+    "🇳🇱 Dutch": "nl-NL-FennaNeural",
+    "🇸🇪 Swedish": "sv-SE-SofieNeural",
+    "🇬🇷 Greek": "el-GR-AthinaNeural",
 }
 
 DEFAULT_VOICE = "en-IN-NeerjaExpressiveNeural"
@@ -409,10 +406,7 @@ class TTSCog(commands.Cog):
 
         embed = discord.Embed(
             title="🌐  TTS Language Changed",
-            description=(
-                f"Narrator language changed to **{display_name}**!\n"
-                f"Voice model automatically updated to: `{voice_code}` 👩🎙️"
-            ),
+            description=f"Narrator language set to **{display_name}**! 👩🎙️",
             colour=0xC9A84C,
         )
         embed.set_footer(text="The Richmen's Estate · Multilingual TTS")
