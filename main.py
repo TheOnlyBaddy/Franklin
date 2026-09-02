@@ -84,6 +84,7 @@ COGS = [
     "cogs.youtube",
     "cogs.news",
     "cogs.setups",
+    "cogs.tts",
 ]
 
 COG_LABELS = {
@@ -112,7 +113,8 @@ COG_LABELS = {
     "cogs.stats":         ("📊", "Stats"),
     "cogs.youtube":       ("🎬", "YouTube"),
     "cogs.news":          ("📰", "News"),
-    "cogs.setups":         ("🖥️", "Setups"),
+    "cogs.setups":        ("🖥️", "Setups"),
+    "cogs.tts":           ("🎤", "TTS"),
 }
 
 

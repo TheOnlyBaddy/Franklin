@@ -1,0 +1,299 @@
+# ============================================================
+#  THE ARCHITECT BOT — cogs/tts.py
+#  Voice Channel Text-to-Speech (TTS) with Active VC Member Filter
+# ============================================================
+
+import asyncio
+import logging
+import os
+import re
+import tempfile
+import uuid
+import discord
+from discord.ext import commands
+from utils.checks import is_staff
+
+log = logging.getLogger("architect.tts")
+
+# Available Edge TTS AI Voices
+TTS_VOICES = {
+    "Christopher (Deep Male)": "en-US-ChristopherNeural",
+    "Guy (Casual Male)": "en-US-GuyNeural",
+    "Jenny (Clear Female)": "en-US-JennyNeural",
+    "Sonia (British Female)": "en-GB-SoniaNeural",
+    "Ryan (British Male)": "en-GB-RyanNeural",
+    "Neerja (Indian Female)": "en-IN-NeerjaNeural",
+    "Prabhat (Indian Male)": "en-IN-PrabhatNeural",
+}
+
+DEFAULT_VOICE = "en-US-ChristopherNeural"
+
+
+class TTSSession:
+
+    def __init__(self, vc: discord.VoiceClient, channel_id: int, voice: str = DEFAULT_VOICE):
+        self.vc: discord.VoiceClient = vc
+        self.channel_id: int = channel_id
+        self.voice: str = voice
+        self.queue: asyncio.Queue = asyncio.Queue()
+        self.worker_task: asyncio.Task | None = None
+
+
+class TTSCog(commands.Cog):
+
+    def __init__(self, bot: discord.Bot):
+        self.bot = bot
+        self.sessions: dict[int, TTSSession] = {}
+
+    def _clean_text(self, message: discord.Message) -> str:
+        """Clean message content for smooth natural TTS reading."""
+        text = message.content or ""
+
+        # Replace user pings <@12345> with display name
+        def replace_user(match):
+            user_id = int(match.group(1))
+            member = message.guild.get_member(user_id) if message.guild else None
+            return f"{member.display_name}" if member else "user"
+
+        text = re.sub(r"<@!?(\d+)>", replace_user, text)
+
+        # Replace role pings <@&12345> with role name
+        def replace_role(match):
+            role_id = int(match.group(1))
+            role = message.guild.get_role(role_id) if message.guild else None
+            return f"{role.name}" if role else "role"
+
+        text = re.sub(r"<@&(\d+)>", replace_role, text)
+
+        # Replace custom emojis <a:name:id> or <:name:id> with emoji name
+        text = re.sub(r"<a?:([a-zA-Z0-9_]+):\d+>", r"\1", text)
+
+        # Replace URLs with "link"
+        text = re.sub(r"https?://\S+", "link", text)
+
+        # Remove extra whitespace
+        text = re.sub(r"\s+", " ", text).strip()
+
+        # Limit text length to 200 characters to prevent TTS spam
+        if len(text) > 200:
+            text = text[:200] + "..."
+
+        return text
+
+    async def _queue_worker(self, guild_id: int) -> None:
+        """Worker task that processes queued TTS items sequentially."""
+        import edge_tts
+
+        while guild_id in self.sessions:
+            session = self.sessions[guild_id]
+            try:
+                # Wait for next item in queue
+                author_name, text = await session.queue.get()
+
+                # Verify voice client is still connected
+                if not session.vc or not session.vc.is_connected():
+                    session.queue.task_done()
+                    break
+
+                full_speech_text = f"{author_name} says: {text}"
+
+                # Generate temporary MP3 file
+                temp_filename = os.path.join(tempfile.gettempdir(), f"tts_{uuid.uuid4().hex}.mp3")
+                communicate = edge_tts.Communicate(full_speech_text, session.voice)
+                await communicate.save(temp_filename)
+
+                # Play audio via FFmpeg
+                audio_source = discord.FFmpegPCMAudio(temp_filename)
+                session.vc.play(audio_source)
+
+                # Wait for audio to finish playing
+                while session.vc.is_playing() or session.vc.is_paused():
+                    await asyncio.sleep(0.3)
+
+                session.queue.task_done()
+
+                # Cleanup temp file
+                if os.path.exists(temp_filename):
+                    try:
+                        os.remove(temp_filename)
+                    except Exception:
+                        pass
+
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                log.error(f"Error in TTS queue worker for guild {guild_id}: {e}")
+                await asyncio.sleep(1)
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        """Listen to incoming messages and queue TTS for active VC members."""
+        # Ignore bot messages, DMs, or empty messages
+        if message.author.bot or not message.guild or not message.content:
+            return
+
+        guild_id = message.guild.id
+        if guild_id not in self.sessions:
+            return
+
+        session = self.sessions[guild_id]
+
+        # 1. Channel Filter: Must match the bound channel ID or the VC's text channel
+        bound_channel_id = session.channel_id
+        vc_channel = session.vc.channel
+        vc_text_channel_id = getattr(vc_channel, "id", None)
+
+        if message.channel.id not in (bound_channel_id, vc_text_channel_id):
+            return
+
+        # 2. Member Filter: Author MUST be inside the active Voice Channel
+        vc_member_ids = {m.id for m in vc_channel.members}
+        if message.author.id not in vc_member_ids:
+            log.debug(f"Skipped TTS: Author {message.author} is not inside VC {vc_channel.name}")
+            return
+
+        # Clean text
+        clean_text = self._clean_text(message)
+        if not clean_text:
+            return
+
+        author_name = message.author.display_name
+        log.info(f"Queued TTS in VC '{vc_channel.name}': {author_name} says '{clean_text}'")
+
+        # Push to queue
+        await session.queue.put((author_name, clean_text))
+
+    @commands.Cog.listener()
+    async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState) -> None:
+        """Auto-leave if Franklin is left alone in the Voice Channel."""
+        if member.guild.id not in self.sessions:
+            return
+
+        session = self.sessions[member.guild.id]
+        if session.vc and session.vc.is_connected():
+            # Count human members in VC
+            human_count = sum(1 for m in session.vc.channel.members if not m.bot)
+            if human_count == 0:
+                log.info(f"Auto-leaving empty VC '{session.vc.channel.name}' in guild {member.guild.name}")
+                await self._stop_session(member.guild.id)
+
+    async def _stop_session(self, guild_id: int) -> None:
+        """Cleanly disconnect and destroy TTS session."""
+        if guild_id in self.sessions:
+            session = self.sessions.pop(guild_id)
+            if session.worker_task and not session.worker_task.done():
+                session.worker_task.cancel()
+            if session.vc and session.vc.is_connected():
+                try:
+                    await session.vc.disconnect()
+                except Exception as e:
+                    log.error(f"Error disconnecting VC: {e}")
+
+    # ── Slash Commands ────────────────────────────────────────────
+
+    tts_group = discord.SlashCommandGroup(
+        name="tts",
+        description="Text-to-Speech controls for Voice Channels"
+    )
+
+    @tts_group.command(
+        name="join",
+        description="Join your current Voice Channel and start reading text messages from VC chat out loud."
+    )
+    async def tts_join(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=True)
+
+        if not ctx.author.voice or not ctx.author.voice.channel:
+            await ctx.respond("❌ You must be connected to a Voice Channel to use `/tts join`.", ephemeral=True)
+            return
+
+        target_vc = ctx.author.voice.channel
+        guild_id = ctx.guild.id
+
+        # Disconnect existing session if present
+        if guild_id in self.sessions:
+            await self._stop_session(guild_id)
+
+        try:
+            vc = await target_vc.connect()
+        except Exception as e:
+            log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
+            await ctx.respond(f"❌ Failed to join Voice Channel: {e}", ephemeral=True)
+            return
+
+        # Create session bound to current channel
+        session = TTSSession(vc=vc, channel_id=ctx.channel.id, voice=DEFAULT_VOICE)
+        session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
+        self.sessions[guild_id] = session
+
+        embed = discord.Embed(
+            title="🎤  TTS System Active",
+            description=(
+                f"Franklin has joined **{target_vc.name}**! 🔊\n\n"
+                f"**Bound Text Chat:** {ctx.channel.mention}\n"
+                f"**Member Filter:** Active 🔒 *(Only messages from members currently in **{target_vc.name}** will be read out loud)*"
+            ),
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · TTS System")
+        await ctx.respond(embed=embed, ephemeral=True)
+        log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound to #{ctx.channel.name}")
+
+    @tts_group.command(
+        name="leave",
+        description="Disconnect Franklin from the Voice Channel and stop TTS."
+    )
+    async def tts_leave(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=True)
+
+        guild_id = ctx.guild.id
+        if guild_id not in self.sessions:
+            await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
+            return
+
+        vc_name = self.sessions[guild_id].vc.channel.name
+        await self._stop_session(guild_id)
+
+        embed = discord.Embed(
+            title="🛑  TTS System Deactivated",
+            description=f"Franklin has disconnected from **{vc_name}**.",
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · TTS System")
+        await ctx.respond(embed=embed, ephemeral=True)
+        log.info(f"{ctx.author} stopped TTS in guild {ctx.guild.name}")
+
+    @tts_group.command(
+        name="voice",
+        description="Change the AI narrator voice for TTS."
+    )
+    async def tts_voice(
+        self,
+        ctx: discord.ApplicationContext,
+        voice: discord.Option(
+            str,
+            "Select the AI voice style",
+            choices=list(TTS_VOICES.keys()),
+            required=True
+        )
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+
+        guild_id = ctx.guild.id
+        if guild_id not in self.sessions:
+            await ctx.respond("⚠️ Active TTS session required. Run `/tts join` first.", ephemeral=True)
+            return
+
+        voice_code = TTS_VOICES[voice]
+        self.sessions[guild_id].voice = voice_code
+
+        embed = discord.Embed(
+            title="🎙️  TTS Voice Changed",
+            description=f"Voice updated to **{voice}** (`{voice_code}`).",
+            colour=0xC9A84C,
+        )
+        await ctx.respond(embed=embed, ephemeral=True)
+
+
+def setup(bot: discord.Bot) -> None:
+    bot.add_cog(TTSCog(bot))
