@@ -227,8 +227,11 @@ class TTSCog(commands.Cog):
             await asyncio.sleep(0.5)
 
         try:
-            vc = await target_vc.connect(timeout=15.0, reconnect=True, self_deaf=True)
-            # Short pause to allow Discord voice gateway handshake to settle
+            vc = await target_vc.connect(timeout=15.0, reconnect=True)
+            try:
+                await ctx.guild.change_voice_state(channel=target_vc, self_deaf=True)
+            except Exception as e:
+                log.warning(f"Could not self-deafen: {e}")
             await asyncio.sleep(0.5)
         except Exception as e:
             log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
