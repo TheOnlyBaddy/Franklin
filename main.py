@@ -458,7 +458,7 @@ async def main() -> None:
     except discord.LoginFailure:
         log.critical("  ❌  Invalid Discord token — check your .env file")
         sys.exit(1)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Shutdown signal received")
     finally:
         await db.close()
