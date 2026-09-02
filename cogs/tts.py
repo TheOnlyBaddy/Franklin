@@ -33,41 +33,55 @@ for _d in _FFMPEG_FALLBACK_DIRS:
         log.info(f"FFmpeg PATH injected: {_d}")
         break
 
-# Available Edge TTS AI Voices (Female Only — Indian & Global Languages)
-TTS_VOICES = {
-    # ── Indian English & Expressive Accents ───────────────
-    "🇮🇳 Indian English — Neerja (Standard)": "en-IN-NeerjaNeural",
-    "🇮🇳 Indian English — Neerja Expressive (Emotional/Dynamic)": "en-IN-NeerjaExpressiveNeural",
+# Available Edge TTS Languages (Female Only — Indian Regional & Foreign Languages)
+TTS_LANGUAGES = {
+    # ── Indian English & Regional Languages ──────────────
+    "🇮🇳 Indian English (Neerja Expressive)": "en-IN-NeerjaExpressiveNeural",
+    "🇮🇳 Indian English (Neerja Standard)": "en-IN-NeerjaNeural",
+    "🇮🇳 Hindi (Swara)": "hi-IN-SwaraNeural",
+    "🇮🇳 Bengali (Tanishaa)": "bn-IN-TanishaaNeural",
+    "🇮🇳 Tamil (Pallavi)": "ta-IN-PallaviNeural",
+    "🇮🇳 Telugu (Shruti)": "te-IN-ShrutiNeural",
+    "🇮🇳 Kannada (Sapna)": "kn-IN-SapnaNeural",
+    "🇮🇳 Malayalam (Sobhana)": "ml-IN-SobhanaNeural",
+    "🇮🇳 Marathi (Aarohi)": "mr-IN-AarohiNeural",
+    "🇮🇳 Gujarati (Dhwani)": "gu-IN-DhwaniNeural",
+    "🇮🇳 Urdu (Gul)": "ur-IN-GulNeural",
 
-    # ── Indian Regional Languages (Can read English + Native) ───
-    "🇮🇳 Hindi — Swara (Clear & Natural)": "hi-IN-SwaraNeural",
-    "🇮🇳 Kannada — Sapna": "kn-IN-SapnaNeural",
-    "🇮🇳 Malayalam — Sobhana": "ml-IN-SobhanaNeural",
-    "🇮🇳 Bengali — Tanishaa": "bn-IN-TanishaaNeural",
-    "🇮🇳 Tamil — Pallavi": "ta-IN-PallaviNeural",
-    "🇮🇳 Telugu — Shruti": "te-IN-ShrutiNeural",
-    "🇮🇳 Marathi — Aarohi": "mr-IN-AarohiNeural",
-    "🇮🇳 Gujarati — Dhwani": "gu-IN-DhwaniNeural",
-    "🇮🇳 Urdu — Gul": "ur-IN-GulNeural",
+    # ── English Accents (Global) ──────────────────────────
+    "🇺🇸 US English (Jenny)": "en-US-JennyNeural",
+    "🇺🇸 US English (Ava)": "en-US-AvaNeural",
+    "🇬🇧 British English (Sonia)": "en-GB-SoniaNeural",
+    "🇬🇧 British English (Libby)": "en-GB-LibbyNeural",
+    "🇦🇺 Australian English (Natasha)": "en-AU-NatashaNeural",
+    "🇨🇦 Canadian English (Clara)": "en-CA-ClaraNeural",
+    "🇮🇪 Irish English (Emily)": "en-IE-EmilyNeural",
 
-    # ── Global English Accents ───────────────────────────
-    "🇺🇸 US English — Jenny": "en-US-JennyNeural",
-    "🇺🇸 US English — Ava": "en-US-AvaNeural",
-    "🇬🇧 British English — Sonia": "en-GB-SoniaNeural",
-    "🇬🇧 British English — Libby": "en-GB-LibbyNeural",
-    "🇦🇺 Australian English — Natasha": "en-AU-NatashaNeural",
+    # ── Asian & Middle Eastern Foreign Languages ──────────
+    "🇯🇵 Japanese (Nanami)": "ja-JP-NanamiNeural",
+    "🇰🇷 Korean (SunHi)": "ko-KR-SunHiNeural",
+    "🇨🇳 Chinese Mandarin (Xiaoxiao)": "zh-CN-XiaoxiaoNeural",
+    "🇹🇼 Chinese Taiwanese (HsiaoChen)": "zh-TW-HsiaoChenNeural",
+    "🇻🇳 Vietnamese (HoaiMy)": "vi-VN-HoaiMyNeural",
+    "🇹🇭 Thai (Premwadee)": "th-TH-PremwadeeNeural",
+    "🇮🇩 Indonesian (Gadis)": "id-ID-GadisNeural",
+    "🇦🇪 Arabic (Fatima)": "ar-AE-FatimaNeural",
+    "🇹🇷 Turkish (Emel)": "tr-TR-EmelNeural",
 
-    # ── Popular International Languages ───────────────────
-    "🇯🇵 Japanese — Nanami": "ja-JP-NanamiNeural",
-    "🇰🇷 Korean — SunHi": "ko-KR-SunHiNeural",
-    "🇫🇷 French — Denise": "fr-FR-DeniseNeural",
-    "🇪🇸 Spanish — Elvira": "es-ES-ElviraNeural",
-    "🇩🇪 German — Katja": "de-DE-KatjaNeural",
-    "🇷🇺 Russian — Svetlana": "ru-RU-SvetlanaNeural",
-    "🇦🇪 Arabic — Fatima": "ar-AE-FatimaNeural",
+    # ── European Foreign Languages ────────────────────────
+    "🇫🇷 French (Denise)": "fr-FR-DeniseNeural",
+    "🇪🇸 Spanish (Elvira)": "es-ES-ElviraNeural",
+    "🇩🇪 German (Katja)": "de-DE-KatjaNeural",
+    "🇮🇹 Italian (Elsa)": "it-IT-ElsaNeural",
+    "🇷🇺 Russian (Svetlana)": "ru-RU-SvetlanaNeural",
+    "🇵🇹 Portuguese Brazil (Francisca)": "pt-BR-FranciscaNeural",
+    "🇵🇱 Polish (Zofia)": "pl-PL-ZofiaNeural",
+    "🇳🇱 Dutch (Fenna)": "nl-NL-FennaNeural",
+    "🇸🇪 Swedish (Sofie)": "sv-SE-SofieNeural",
+    "🇬🇷 Greek (Athina)": "el-GR-AthinaNeural",
 }
 
-DEFAULT_VOICE = "en-IN-NeerjaNeural"
+DEFAULT_VOICE = "en-IN-NeerjaExpressiveNeural"
 
 
 class TTSSession:
@@ -361,26 +375,14 @@ class TTSCog(commands.Cog):
         await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"{ctx.author} stopped TTS in guild {ctx.guild.name}")
 
-    async def _voice_autocomplete(self, ctx: discord.AutocompleteContext) -> list[str]:
-        """Provide autocomplete search for all 26+ multilingual and regional voices."""
+    async def _language_autocomplete(self, ctx: discord.AutocompleteContext) -> list[str]:
+        """Provide autocomplete search for all 35+ Indian and foreign languages."""
         query = ctx.value.lower() if ctx.value else ""
-        matches = [name for name in TTS_VOICES.keys() if query in name.lower()]
+        matches = [name for name in TTS_LANGUAGES.keys() if query in name.lower()]
         return matches[:25]
 
-    @tts_group.command(
-        name="voice",
-        description="Change the AI narrator voice (Indian accents, regional & global languages)."
-    )
-    async def tts_voice(
-        self,
-        ctx: discord.ApplicationContext,
-        voice: discord.Option(
-            str,
-            "Type or select the voice/language (e.g. Hindi, Indian, Japanese, US)",
-            autocomplete=_voice_autocomplete,
-            required=True
-        )
-    ) -> None:
+    async def _change_language_impl(self, ctx: discord.ApplicationContext, language: str) -> None:
+        """Internal helper to change language and switch the voice automatically."""
         await ctx.defer(ephemeral=True)
 
         guild_id = ctx.guild.id
@@ -389,26 +391,80 @@ class TTSCog(commands.Cog):
             return
 
         # Lookup either exact display name or code
-        voice_code = TTS_VOICES.get(voice)
+        voice_code = TTS_LANGUAGES.get(language)
         if not voice_code:
             # Fallback search if partial match
-            match = next((v for k, v in TTS_VOICES.items() if voice.lower() in k.lower()), None)
+            match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
             if match:
                 voice_code = match
             else:
-                await ctx.respond(f"❌ Unknown voice `{voice}`. Use `/tts voice` and select from the list.", ephemeral=True)
+                await ctx.respond(
+                    f"❌ Unknown language `{language}`. Use `/tts language` or `/tts lan` and pick from the list.",
+                    ephemeral=True
+                )
                 return
 
-        display_name = next((k for k, v in TTS_VOICES.items() if v == voice_code), voice_code)
+        display_name = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
         self.sessions[guild_id].voice = voice_code
 
         embed = discord.Embed(
-            title="🎙️  TTS Voice Changed",
-            description=f"Voice updated to **{display_name}** (`{voice_code}`).",
+            title="🌐  TTS Language Changed",
+            description=(
+                f"Narrator language changed to **{display_name}**!\n"
+                f"Voice model automatically updated to: `{voice_code}` 👩🎙️"
+            ),
             colour=0xC9A84C,
         )
         embed.set_footer(text="The Richmen's Estate · Multilingual TTS")
         await ctx.respond(embed=embed, ephemeral=True)
+
+    @tts_group.command(
+        name="language",
+        description="Change the AI narrator language (Indian regional & top foreign languages)."
+    )
+    async def tts_language(
+        self,
+        ctx: discord.ApplicationContext,
+        language: discord.Option(
+            str,
+            "Type or select the language (e.g. Hindi, Japanese, French, Indian English)",
+            autocomplete=_language_autocomplete,
+            required=True
+        )
+    ) -> None:
+        await self._change_language_impl(ctx, language)
+
+    @tts_group.command(
+        name="lan",
+        description="Shortcut for /tts language to change the narrator language."
+    )
+    async def tts_lan(
+        self,
+        ctx: discord.ApplicationContext,
+        language: discord.Option(
+            str,
+            "Type or select the language (e.g. Hindi, Japanese, French, Indian English)",
+            autocomplete=_language_autocomplete,
+            required=True
+        )
+    ) -> None:
+        await self._change_language_impl(ctx, language)
+
+    @tts_group.command(
+        name="voice",
+        description="Alias for /tts language."
+    )
+    async def tts_voice(
+        self,
+        ctx: discord.ApplicationContext,
+        language: discord.Option(
+            str,
+            "Type or select the language",
+            autocomplete=_language_autocomplete,
+            required=True
+        )
+    ) -> None:
+        await self._change_language_impl(ctx, language)
 
 
 def setup(bot: discord.Bot) -> None:
