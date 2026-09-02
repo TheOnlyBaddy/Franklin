@@ -218,8 +218,18 @@ class TTSCog(commands.Cog):
         if guild_id in self.sessions:
             await self._stop_session(guild_id)
 
+        # Force disconnect any existing ghost voice connection in this guild
+        if ctx.guild.voice_client:
+            try:
+                await ctx.guild.voice_client.disconnect(force=True)
+            except Exception as e:
+                log.warning(f"Error disconnecting ghost voice client: {e}")
+            await asyncio.sleep(0.5)
+
         try:
-            vc = await target_vc.connect()
+            vc = await target_vc.connect(timeout=10.0, reconnect=True)
+            # Short pause to allow Discord voice gateway handshake to settle
+            await asyncio.sleep(0.5)
         except Exception as e:
             log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
             await ctx.respond(f"❌ Failed to join Voice Channel: {e}", ephemeral=True)
