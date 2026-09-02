@@ -33,48 +33,38 @@ for _d in _FFMPEG_FALLBACK_DIRS:
         log.info(f"FFmpeg PATH injected: {_d}")
         break
 
-# Available Edge TTS AI Voices (Indian Accents, Indian Languages & Popular International)
+# Available Edge TTS AI Voices (Female Only — Indian & Global Languages)
 TTS_VOICES = {
-    # ── Indian English Accents ───────────────────────────
-    "🇮🇳 Indian English — Neerja (Female)": "en-IN-NeerjaNeural",
-    "🇮🇳 Indian English — Prabhat (Male)": "en-IN-PrabhatNeural",
+    # ── Indian English Accent ─────────────────────────────
+    "🇮🇳 Indian English — Neerja": "en-IN-NeerjaNeural",
 
     # ── Indian Regional Languages ────────────────────────
-    "🇮🇳 Hindi — Swara (Female)": "hi-IN-SwaraNeural",
-    "🇮🇳 Hindi — Madhur (Male)": "hi-IN-MadhurNeural",
-    "🇮🇳 Bengali — Tanishaa (Female)": "bn-IN-TanishaaNeural",
-    "🇮🇳 Bengali — Bashkar (Male)": "bn-IN-BashkarNeural",
-    "🇮🇳 Tamil — Pallavi (Female)": "ta-IN-PallaviNeural",
-    "🇮🇳 Tamil — Valluvar (Male)": "ta-IN-ValluvarNeural",
-    "🇮🇳 Telugu — Shruti (Female)": "te-IN-ShrutiNeural",
-    "🇮🇳 Telugu — Mohan (Male)": "te-IN-MohanNeural",
-    "🇮🇳 Marathi — Aarohi (Female)": "mr-IN-AarohiNeural",
-    "🇮🇳 Marathi — Manohar (Male)": "mr-IN-ManoharNeural",
-    "🇮🇳 Gujarati — Dhwani (Female)": "gu-IN-DhwaniNeural",
-    "🇮🇳 Gujarati — Niranjan (Male)": "gu-IN-NiranjanNeural",
-    "🇮🇳 Urdu — Gul (Female)": "ur-IN-GulNeural",
-    "🇮🇳 Urdu — Salman (Male)": "ur-IN-SalmanNeural",
+    "🇮🇳 Hindi — Swara": "hi-IN-SwaraNeural",
+    "🇮🇳 Bengali — Tanishaa": "bn-IN-TanishaaNeural",
+    "🇮🇳 Tamil — Pallavi": "ta-IN-PallaviNeural",
+    "🇮🇳 Telugu — Shruti": "te-IN-ShrutiNeural",
+    "🇮🇳 Marathi — Aarohi": "mr-IN-AarohiNeural",
+    "🇮🇳 Gujarati — Dhwani": "gu-IN-DhwaniNeural",
+    "🇮🇳 Urdu — Gul": "ur-IN-GulNeural",
 
     # ── Global English Accents ───────────────────────────
-    "🇺🇸 US English — Christopher (Deep Male)": "en-US-ChristopherNeural",
-    "🇺🇸 US English — Jenny (Clear Female)": "en-US-JennyNeural",
-    "🇺🇸 US English — Guy (Casual Male)": "en-US-GuyNeural",
-    "🇬🇧 British English — Sonia (Female)": "en-GB-SoniaNeural",
-    "🇬🇧 British English — Ryan (Male)": "en-GB-RyanNeural",
-    "🇦🇺 Australian English — Natasha (Female)": "en-AU-NatashaNeural",
+    "🇺🇸 US English — Jenny": "en-US-JennyNeural",
+    "🇺🇸 US English — Ava": "en-US-AvaNeural",
+    "🇬🇧 British English — Sonia": "en-GB-SoniaNeural",
+    "🇬🇧 British English — Libby": "en-GB-LibbyNeural",
+    "🇦🇺 Australian English — Natasha": "en-AU-NatashaNeural",
 
     # ── Popular International Languages ───────────────────
-    "🇯🇵 Japanese — Nanami (Female)": "ja-JP-NanamiNeural",
-    "🇯🇵 Japanese — Keita (Male)": "ja-JP-KeitaNeural",
-    "🇰🇷 Korean — SunHi (Female)": "ko-KR-SunHiNeural",
-    "🇫🇷 French — Denise (Female)": "fr-FR-DeniseNeural",
-    "🇪🇸 Spanish — Elvira (Female)": "es-ES-ElviraNeural",
-    "🇩🇪 German — Katja (Female)": "de-DE-KatjaNeural",
-    "🇷🇺 Russian — Svetlana (Female)": "ru-RU-SvetlanaNeural",
-    "🇦🇪 Arabic — Fatima (Female)": "ar-AE-FatimaNeural",
+    "🇯🇵 Japanese — Nanami": "ja-JP-NanamiNeural",
+    "🇰🇷 Korean — SunHi": "ko-KR-SunHiNeural",
+    "🇫🇷 French — Denise": "fr-FR-DeniseNeural",
+    "🇪🇸 Spanish — Elvira": "es-ES-ElviraNeural",
+    "🇩🇪 German — Katja": "de-DE-KatjaNeural",
+    "🇷🇺 Russian — Svetlana": "ru-RU-SvetlanaNeural",
+    "🇦🇪 Arabic — Fatima": "ar-AE-FatimaNeural",
 }
 
-DEFAULT_VOICE = "en-IN-PrabhatNeural"
+DEFAULT_VOICE = "en-IN-NeerjaNeural"
 
 
 class TTSSession:
