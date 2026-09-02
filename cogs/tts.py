@@ -15,6 +15,24 @@ from utils.checks import is_staff
 
 log = logging.getLogger("architect.tts")
 
+# ── FFmpeg PATH Bootstrap ──────────────────────────────────────
+# Ensure FFmpeg is discoverable even if the shell session hasn't
+# refreshed PATH after a winget/choco install.
+_FFMPEG_FALLBACK_DIRS = [
+    # WinGet full build (Windows)
+    r"C:\Users\barnw\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.1-full_build\bin",
+    # Chocolatey default
+    r"C:\ProgramData\chocolatey\bin",
+    # Common manual installs
+    r"C:\ffmpeg\bin",
+    r"C:\Program Files\FFmpeg\bin",
+]
+for _d in _FFMPEG_FALLBACK_DIRS:
+    if os.path.isdir(_d) and _d not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = _d + os.pathsep + os.environ.get("PATH", "")
+        log.info(f"FFmpeg PATH injected: {_d}")
+        break
+
 # ── Py-Cord 2.4.1 Voice Gateway Patch ─────────────────────────
 # Fixes a Py-Cord bug where extraneous VOICE_SERVER_UPDATE events
 # raise AttributeError: '_MissingSentinel' object has no attribute 'close'
