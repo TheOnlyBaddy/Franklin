@@ -227,7 +227,7 @@ class TTSCog(commands.Cog):
             await asyncio.sleep(0.5)
 
         try:
-            vc = await target_vc.connect(timeout=10.0, reconnect=True)
+            vc = await target_vc.connect(timeout=15.0, reconnect=True, self_deaf=True)
             # Short pause to allow Discord voice gateway handshake to settle
             await asyncio.sleep(0.5)
         except Exception as e:
