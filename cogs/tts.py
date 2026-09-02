@@ -35,11 +35,14 @@ for _d in _FFMPEG_FALLBACK_DIRS:
 
 # Available Edge TTS AI Voices (Female Only — Indian & Global Languages)
 TTS_VOICES = {
-    # ── Indian English Accent ─────────────────────────────
-    "🇮🇳 Indian English — Neerja": "en-IN-NeerjaNeural",
+    # ── Indian English & Expressive Accents ───────────────
+    "🇮🇳 Indian English — Neerja (Standard)": "en-IN-NeerjaNeural",
+    "🇮🇳 Indian English — Neerja Expressive (Emotional/Dynamic)": "en-IN-NeerjaExpressiveNeural",
 
-    # ── Indian Regional Languages ────────────────────────
-    "🇮🇳 Hindi — Swara": "hi-IN-SwaraNeural",
+    # ── Indian Regional Languages (Can read English + Native) ───
+    "🇮🇳 Hindi — Swara (Clear & Natural)": "hi-IN-SwaraNeural",
+    "🇮🇳 Kannada — Sapna": "kn-IN-SapnaNeural",
+    "🇮🇳 Malayalam — Sobhana": "ml-IN-SobhanaNeural",
     "🇮🇳 Bengali — Tanishaa": "bn-IN-TanishaaNeural",
     "🇮🇳 Tamil — Pallavi": "ta-IN-PallaviNeural",
     "🇮🇳 Telugu — Shruti": "te-IN-ShrutiNeural",
