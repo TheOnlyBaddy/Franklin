@@ -14,7 +14,7 @@ from config import Colours, EMBED_FOOTER, EMBED_FOOTER_ICON
 def _base(colour: int) -> discord.Embed:
     """Create a base embed with the standard footer and timestamp."""
     embed = discord.Embed(colour=colour, timestamp=datetime.utcnow())
-    embed.set_footer(text=EMBED_FOOTER, icon_url=EMBED_FOOTER_ICON or discord.Embed.Empty)
+    embed.set_footer(text=EMBED_FOOTER, icon_url=EMBED_FOOTER_ICON or None)
     return embed
 
 
