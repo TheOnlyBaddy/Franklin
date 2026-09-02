@@ -214,29 +214,34 @@ class TTSCog(commands.Cog):
         target_vc = ctx.author.voice.channel
         guild_id = ctx.guild.id
 
-        # Disconnect existing session if present
-        if guild_id in self.sessions:
-            await self._stop_session(guild_id)
-
-        # Force disconnect any existing ghost voice connection in this guild
-        if ctx.guild.voice_client:
+        # Check if bot is already connected to voice in this guild
+        vc = ctx.guild.voice_client
+        if vc and vc.is_connected():
             try:
-                await ctx.guild.voice_client.disconnect(force=True)
+                if vc.channel.id != target_vc.id:
+                    await vc.move_to(target_vc)
             except Exception as e:
-                log.warning(f"Error disconnecting ghost voice client: {e}")
-            await asyncio.sleep(0.5)
+                log.warning(f"Failed to move voice client, reconnecting: {e}")
+                try:
+                    await vc.disconnect(force=True)
+                except Exception:
+                    pass
+                await asyncio.sleep(1.0)
+                vc = None
 
+        if not vc or not vc.is_connected():
+            try:
+                vc = await target_vc.connect(timeout=15.0, reconnect=True)
+            except Exception as e:
+                log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
+                await ctx.respond(f"❌ Failed to join Voice Channel: {e}", ephemeral=True)
+                return
+
+        # Attempt to self-deafen
         try:
-            vc = await target_vc.connect(timeout=15.0, reconnect=True)
-            try:
-                await ctx.guild.change_voice_state(channel=target_vc, self_deaf=True)
-            except Exception as e:
-                log.warning(f"Could not self-deafen: {e}")
-            await asyncio.sleep(0.5)
+            await ctx.guild.change_voice_state(channel=target_vc, self_deaf=True)
         except Exception as e:
-            log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
-            await ctx.respond(f"❌ Failed to join Voice Channel: {e}", ephemeral=True)
-            return
+            log.warning(f"Could not self-deafen: {e}")
 
         # Create session bound to current channel
         session = TTSSession(vc=vc, channel_id=ctx.channel.id, voice=DEFAULT_VOICE)
