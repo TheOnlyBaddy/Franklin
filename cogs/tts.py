@@ -124,8 +124,18 @@ class TTSCog(commands.Cog):
                 await communicate.save(temp_filename)
 
                 # Play audio via FFmpeg
-                audio_source = discord.FFmpegPCMAudio(temp_filename)
-                session.vc.play(audio_source)
+                try:
+                    audio_source = discord.FFmpegPCMAudio(temp_filename)
+                    session.vc.play(audio_source)
+                except Exception as play_err:
+                    log.error(f"FFmpeg playback error (is ffmpeg installed and on PATH?): {play_err}")
+                    session.queue.task_done()
+                    if os.path.exists(temp_filename):
+                        try:
+                            os.remove(temp_filename)
+                        except Exception:
+                            pass
+                    continue
 
                 # Wait for audio to finish playing
                 while session.vc.is_playing() or session.vc.is_paused():
@@ -143,7 +153,7 @@ class TTSCog(commands.Cog):
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                log.error(f"Error in TTS queue worker for guild {guild_id}: {e}")
+                log.error(f"Error in TTS queue worker for guild {guild_id}: {e}", exc_info=True)
                 await asyncio.sleep(1)
 
     @commands.Cog.listener()
