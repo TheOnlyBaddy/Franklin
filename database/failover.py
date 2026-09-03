@@ -162,3 +162,22 @@ async def start_heartbeat_loop(bot) -> None:
                     break
         except Exception as e:
             log.error(f"Error updating heartbeat for '{instance_name}': {e}")
+
+
+async def release_leadership() -> None:
+    """Explicitly release the leader lock so another standby instance can claim it immediately."""
+    instance_name, _ = get_instance_info()
+    try:
+        async with await get_session() as session:
+            result = await session.execute(
+                select(BotLeaderLock).where(BotLeaderLock.id == 1)
+            )
+            lock = result.scalar_one_or_none()
+            if lock and lock.leader_name == instance_name:
+                # Set heartbeat far back into the past so standby immediately takes over
+                from datetime import timedelta
+                lock.last_heartbeat = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=60)
+                await session.commit()
+                log.info(f"Leader lock released by '{instance_name}'.")
+    except Exception as e:
+        log.error(f"Failed to release leadership: {e}")

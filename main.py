@@ -452,6 +452,21 @@ async def main() -> None:
     except discord.LoginFailure:
         log.critical("  ❌  Invalid Discord token — check your .env file")
         sys.exit(1)
+    except discord.HTTPException as http_err:
+        if http_err.status == 429:
+            log.warning(
+                f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord temporarily blocked this host's IP ({http_err}). "
+                f"Yielding leadership so another host can take over..."
+            )
+            # Release leader lock so another host takes over
+            try:
+                import database.failover as failover
+                await failover.release_leadership()
+            except Exception:
+                pass
+            await asyncio.sleep(60)
+        else:
+            log.error(f"  ❌  Discord HTTP Exception: {http_err}")
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Shutdown signal received")
     finally:
