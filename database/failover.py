@@ -14,19 +14,39 @@ from database.models import BotLeaderLock
 
 log = logging.getLogger("architect.failover")
 
-# Priority map for cloud hosts
+# Priority map for cloud hosts (Lower number = Higher Priority)
+# 1. Render (Main) -> 2. Render (Secondary) -> 3. Render (Baddy) -> 4. Render (Micheal) -> 5. Discloud -> Standby / Local
 HOST_PRIORITIES = {
-    "render": 1,
-    "discloud": 2,
-    "local": 99
+    "render-main": 1,
+    "render-secondary": 2,
+    "render-baddy": 3,
+    "render-micheal": 4,
+    "discloud": 5,
+    "local": 99,
+}
+
+# Human-readable labels and emojis for boot announcements & status
+HOST_DISPLAY_NAMES = {
+    "render-main": ("🟣", "Render (Main)"),
+    "render-secondary": ("🟣", "Render (Secondary)"),
+    "render-baddy": ("🟣", "Render (Baddy)"),
+    "render-micheal": ("🟣", "Render (Micheal)"),
+    "discloud": ("🟢", "Discloud"),
+    "local": ("🖥️", "Local Machine"),
 }
 
 
 def get_instance_info() -> tuple[str, int]:
-    """Get the instance name and priority from environment variables."""
-    raw_name = os.getenv("INSTANCE_NAME", "render").lower().strip()
+    """Get the instance name, priority, and display label from environment variables."""
+    raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
     priority = HOST_PRIORITIES.get(raw_name, 99)
     return raw_name, priority
+
+
+def get_instance_display() -> tuple[str, str]:
+    """Return (emoji, formatted_display_name) for boot and logging messages."""
+    raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
+    return HOST_DISPLAY_NAMES.get(raw_name, ("☁️", raw_name.capitalize()))
 
 
 async def wait_for_leadership() -> bool:
