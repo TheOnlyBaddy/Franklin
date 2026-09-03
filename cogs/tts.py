@@ -16,8 +16,15 @@ from utils.checks import is_staff
 log = logging.getLogger("architect.tts")
 
 # ── FFmpeg PATH Bootstrap ──────────────────────────────────────
-# Ensure FFmpeg is discoverable even if the shell session hasn't
-# refreshed PATH after a winget/choco install.
+# On Linux / Cloud containers (Render, Discloud), use static-ffmpeg
+# On Windows, check common install directories.
+try:
+    import static_ffmpeg
+    static_ffmpeg.add_paths()
+    log.info("FFmpeg initialized via static-ffmpeg (cloud/container ready).")
+except Exception as _ffmpeg_err:
+    log.debug(f"static-ffmpeg not loaded, falling back to local PATH: {_ffmpeg_err}")
+
 _FFMPEG_FALLBACK_DIRS = [
     # WinGet full build (Windows)
     r"C:\Users\barnw\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.1-full_build\bin",
