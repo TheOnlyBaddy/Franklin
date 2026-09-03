@@ -1,7 +1,10 @@
-﻿venv/
+venv/
 .venv/
 .git/
 __pycache__/
 *.pyc
-franklin-discloud.zip
+*.zip
+*.log
 .env
+*.md
+.vscode/
