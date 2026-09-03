@@ -15,13 +15,12 @@ from database.models import BotLeaderLock
 log = logging.getLogger("architect.failover")
 
 # Priority map for cloud hosts (Lower number = Higher Priority)
-# 1. Render (Main) -> 2. Render (Secondary) -> 3. Render (Baddy) -> 4. Render (Micheal) -> 5. Discloud -> Standby / Local
+# 1. Render (Main) -> 2. Render (Secondary) -> 3. Render (Baddy) -> 4. Render (Micheal) -> Standby / Local
 HOST_PRIORITIES = {
     "render-main": 1,
     "render-secondary": 2,
     "render-baddy": 3,
     "render-micheal": 4,
-    "discloud": 5,
     "local": 99,
 }
 
@@ -31,7 +30,6 @@ HOST_DISPLAY_NAMES = {
     "render-secondary": ("🟣", "Render (Secondary)"),
     "render-baddy": ("🟣", "Render (Baddy)"),
     "render-micheal": ("🟣", "Render (Micheal)"),
-    "discloud": ("🟢", "Discloud"),
     "local": ("🖥️", "Local Machine"),
 }
 
