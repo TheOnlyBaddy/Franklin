@@ -42,6 +42,20 @@ The Architect Bot is modularly structured into **26 Cogs (Feature Modules)**, a 
   - **GTA Weekly Update Mirroring:** Mirroring announcements in real-time from TGG's official GTA Discord server via the weekly webhook.
   - **Valorant News Mirroring:** Real-time mirroring of Valorant Patch Notes, Esports News, and Skin Bundles from the official Valorant Discord server via Brimstone-styled webhooks straight into the Richmens server.
 - **`setups.py` (The Setup Lounge System):** Turns the setup channels category (`#gaming-setups`, `#office-setups`, etc.) into an interactive experience. Features include automated image interception and formatted embed cards, aesthetics and cable rating systems (direct 1-5 button rows), direct potato setup ratings (1-5 buttons), advice thread auto-creation and resolution user-selection menus, and a PCPartPicker/Amazon product link scraper that feeds a community wishlist system.
+- **`tts.py` (Voice Channel Text-to-Speech System):** High-fidelity AI narrator engine for Voice Channels. Features include 35+ native female neural voices across Indian regional (Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, etc.) and global foreign languages, strict VC built-in chat binding, active VC participant verification (only in-VC members are read), and instantaneous auto-leave and queue purging when the VC becomes empty.
+
+---
+
+### 2. Multi-Host Automated Failover Cluster (`database/failover.py`)
+To guarantee 99.9% uptime without running into cloud free-tier runtime limits or Discord duplicate bot crashes:
+- **4-Node Automated Cluster on Render:**
+  - `render-main` (Priority 1 — Singapore)
+  - `render-secondary` (Priority 2 — Frankfurt)
+  - `render-baddy` (Priority 3 — Ohio)
+  - `render-micheal` (Priority 4 — Virginia)
+- **Supabase DB Leader Lock:** Instances maintain a 15-second heartbeat in the `bot_leader_lock` database table. Only the highest-priority active node holds leadership and connects to Discord.
+- **Priority Preemption & Hot Standby:** If higher-priority instances come online or reset for the new month, lower-priority nodes gracefully yield leadership and disconnect within seconds, eliminating duplicate events.
+- **Cloudflare 429 Graceful Shield:** Catches datacenter IP blocks and automatically yields leadership to backup nodes in other continents.
 
 ---
 

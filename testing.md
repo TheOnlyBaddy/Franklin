@@ -583,4 +583,29 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ---
 
+## MODULE 20 — Voice Channel Text-to-Speech (TTS)
+
+**Commands Tested:** `/join`, `/leave`, `/tts language`, `/tts lan`
+
+1. **Strict Channel Restriction Test:**
+   * In a regular text channel (e.g. `#the-lounge`), run `/join`.
+   * *Expected:* The command ephemerally rejects with `❌ /join must be executed inside your Voice Channel's built-in text chat, not in regular text channels!`.
+2. **Joining Voice & Binding Chat:**
+   * Join a Voice Channel (e.g. `🔊 Grand Lounge`), click the speech bubble icon to open its built-in chat, and run `/join`.
+   * *Expected:* Franklin joins the Voice Channel, self-deafens, and replies with `🎤 TTS System Active (Bound to built-in VC Chat)`.
+3. **Speech Playback & Active Member Filter:**
+   * Send a text message inside the VC chat while inside the VC.
+   * *Expected:* Franklin speaks the message out loud through your voice channel using the default Indian English female voice.
+   * Have a member outside the voice channel send a message in that VC chat.
+   * *Expected:* Skipped (only members physically in the VC are vocalized).
+4. **Changing Language / Accent:**
+   * Run `/tts language` (or `/tts lan`).
+   * Autocomplete search for `Hindi`, `Japanese`, `Spanish`, `British English`, etc.
+   * *Expected:* Voice automatically updates to that language's native female AI voice model with a gold confirmation card.
+5. **Auto-Leave on Empty VC:**
+   * Disconnect from the Voice Channel so zero human members remain.
+   * *Expected:* Franklin instantly cuts off any active speech, empties the pending queue, and cleanly disconnects from the Voice Channel.
+
+---
+
 *The Richmen's Estate · The Architect Bot Complete Systems Verification Manual*

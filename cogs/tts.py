@@ -16,7 +16,7 @@ from utils.checks import is_staff
 log = logging.getLogger("architect.tts")
 
 # ── FFmpeg PATH Bootstrap ──────────────────────────────────────
-# On Linux / Cloud containers (Render, Discloud), use static-ffmpeg
+# On Linux / Cloud containers (e.g. Render), use static-ffmpeg
 # On Windows, check common install directories.
 try:
     import static_ffmpeg

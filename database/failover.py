@@ -1,7 +1,7 @@
 # ============================================================
 #  THE ARCHITECT BOT — database/failover.py
 #  Automated multi-host failover using Supabase DB Leader Lock
-#  Priority: Render (1) -> Discloud (2) -> Standby (99)
+#  Priority: Render Main (1) -> Secondary (2) -> Baddy (3) -> Micheal (4) -> Local (99)
 # ============================================================
 
 import asyncio

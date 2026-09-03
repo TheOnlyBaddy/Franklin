@@ -59,6 +59,7 @@ The Architect Bot is the master controller of **The Richmen's** — a luxury-the
 | `youtube.py` | YouTube Spotlight polling, Shorts/Live/Video detection, creator slogans |
 | `news.py` | Multiverse game news network, automated news polling (GTA, Valorant, Minecraft) and real-time news mirroring (GTA weekly, Valorant Patch Notes, Esports, Skin Bundles) |
 | `setups.py` | Premium desk/PC setups showcase, specification sheets, advice thread management, community wishlist scraper, and weekly Setup Champion contests |
+| `tts.py` | Voice Channel Text-to-Speech system with 35+ native female voices (Indian regional & global languages), active VC member filter, and instant auto-disconnect |
 
 ---
 
@@ -66,12 +67,12 @@ The Architect Bot is the master controller of **The Richmen's** — a luxury-the
 
 ```
 Language      Python 3.11+
-Framework     Pycord 2.4.1 (discord.py fork)
-Database      PostgreSQL 15+ via SQLAlchemy async + asyncpg
+Framework     Pycord 2.8.1 (DAVE protocol voice encryption)
+Voice Audio   edge-tts + static-ffmpeg + PyNaCl + davey
+Database      PostgreSQL 15+ via SQLAlchemy async + asyncpg (Supabase)
 ORM           SQLAlchemy 2.0 with Alembic migrations
 HTTP          aiohttp for news network & YouTube Spotlight scraping
-Hosting       VPS (DigitalOcean / Vultr / Hetzner)
-Process Mgr   systemd or PM2
+Hosting       4-Node Automated Failover Cluster on Render (Singapore, Frankfurt, Ohio, Virginia)
 ```
 
 ---
@@ -97,6 +98,7 @@ Process Mgr   systemd or PM2
 | `setup_help_records` | Resolved advice threads and helpful mentors |
 | `setup_wishlist_items` | Community product recommendations and wishlist |
 | `setup_wishlist_votes` | Member votes on community product recommendations |
+| `bot_leader_lock` | Multi-host failover state, current active leader, priority, and heartbeat timestamps |
 
 ---
 
@@ -298,6 +300,15 @@ XP Formula: `100 × level^1.5` per level threshold
 | `/spotlight add channel_id name #channel slogan` | Staff | Add a YouTube creator to The Spotlight |
 | `/spotlight remove name` | Staff | Remove a creator from The Spotlight |
 | `/spotlight setup #channel` | Staff | Post the formatted creator spotlight directory |
+
+### 🎙️ Voice Channel Text-to-Speech (TTS)
+| Command | Access | Description |
+|---------|--------|-------------|
+| `/join` | In-VC Members | Bot joins your current Voice Channel and binds strictly to its built-in chat |
+| `/leave` | In-VC Members / Staff | Disconnects the bot from the Voice Channel and terminates TTS session |
+| `/tts language [language]` | In-VC Members | Change narrator language (auto-switches to matching native female AI model) |
+| `/tts lan [language]` | In-VC Members | Short alias for `/tts language` |
+| `/tts voice [language]` | In-VC Members | Backward-compatible alias for `/tts language` |
 
 ### 📰 Game News Network
 | Command | Access | Description |
