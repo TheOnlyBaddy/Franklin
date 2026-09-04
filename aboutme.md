@@ -59,6 +59,19 @@ To guarantee 99.9% uptime without running into cloud free-tier runtime limits or
 
 ---
 
+### 3. GTA V 24/7 Radio Station Music Engine (`radio/manager.py` & `radio/audio.py`)
+A dedicated multi-bot audio engine operating concurrently alongside Franklin:
+- **3 Dedicated Radio Station Bots:**
+  - 📻 **Radio Los Santos** (`106.1 FM` · Big Boy · Modern Hip-Hop & Rap) ➡️ Locked to VC `1503441915096469715`
+  - 📻 **West Coast Classics** (`95.6 FM` · DJ Pooh · Golden Era 90s) ➡️ Locked to VC `1503441950014177552`
+  - 📻 **Non-Stop-Pop FM** (`100.7 FM` · Cara Delevingne · Pop & Dance) ➡️ Locked to VC `1503441986441707631`
+- **24/7 Voice Watchdog:** Each station bot auto-connects to its assigned Voice Channel on boot and continuously monitors connection health, auto-reconnecting if disconnected.
+- **Strict Channel Enforcement:** Music commands (`/play`, `/pause`, `/resume`, `/skip`, `/stop`, `/queue`, `/nowplaying`) only execute inside that specific Voice Channel's built-in text chat by connected members.
+- **Interactive Control Deck:** Real-time `/nowplaying` cards featuring custom GTA dial art and interactive buttons (`⏯️ Pause/Resume`, `⏭️ Skip`, `⏹️ Stop`, `🔁 Loop`, `📜 Queue`).
+- **High-Performance Audio Extraction:** Powered by `yt-dlp` and `static-ffmpeg` Opus stream piping with auto-reconnection flags.
+
+---
+
 ## 🛠️ Developer Simulation & Testability Engine
 
 To fulfill strict verification constraints, we developed a powerful, developer-exclusive **simulation testing suite** built directly into the cogs. These slash commands allow staff to manually force-execute automated background routines that are otherwise unreachable:

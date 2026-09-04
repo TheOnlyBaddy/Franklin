@@ -340,3 +340,50 @@ class NewsWebhooks:
     VALORANT   = os.getenv("WEBHOOK_VALORANT_NEWS", "")
     MINECRAFT  = os.getenv("WEBHOOK_MINECRAFT_NEWS", "")
     GTA_WEEKLY = os.getenv("WEBHOOK_GTA_WEEKLY", "")
+
+# ── GTA V 24/7 Radio Station Music Bots ───────────────────────
+class RadioStations:
+    # Station 1: Radio Los Santos (Modern Hip-Hop & Rap)
+    RADIO_LOS_SANTOS = {
+        "id": "radio_los_santos",
+        "name": "Radio Los Santos",
+        "freq": "106.1 FM",
+        "host": "Big Boy",
+        "genre": "Modern Hip-Hop & Rap",
+        "colour": 0xE67E22,  # Warm Amber / Orange
+        "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/6/6b/RadioLosSantos-GTAV.png",
+        "token": os.getenv("RADIO_LOS_SANTOS_TOKEN", ""),
+        "channel_id": _int("RADIO_LOS_SANTOS_VC", 1503441915096469715),
+    }
+
+    # Station 2: West Coast Classics (Golden Era 80s/90s West Coast)
+    WEST_COAST_CLASSICS = {
+        "id": "west_coast_classics",
+        "name": "West Coast Classics",
+        "freq": "95.6 FM",
+        "host": "DJ Pooh",
+        "genre": "Golden Era 90s West Coast",
+        "colour": 0x3498DB,  # Cool Blue
+        "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/0/05/WestCoastClassics-GTAV.png",
+        "token": os.getenv("WEST_COAST_CLASSICS_TOKEN", ""),
+        "channel_id": _int("WEST_COAST_CLASSICS_VC", 1503441950014177552),
+    }
+
+    # Station 3: Non-Stop-Pop FM (Pop, Dance & 80s/90s/00s Hits)
+    NON_STOP_POP_FM = {
+        "id": "non_stop_pop_fm",
+        "name": "Non-Stop-Pop FM",
+        "freq": "100.7 FM",
+        "host": "Cara Delevingne",
+        "genre": "Pop, Dance & Hits",
+        "colour": 0xE91E63,  # Hot Pink / Magenta
+        "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/2/2d/NonStopPopFM-GTAV.png",
+        "token": os.getenv("NON_STOP_POP_FM_TOKEN", ""),
+        "channel_id": _int("NON_STOP_POP_FM_VC", 1503441986441707631),
+    }
+
+    ALL_STATIONS = [
+        RADIO_LOS_SANTOS,
+        WEST_COAST_CLASSICS,
+        NON_STOP_POP_FM,
+    ]

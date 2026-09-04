@@ -608,4 +608,36 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ---
 
+## MODULE 21 — GTA V 24/7 Radio Station Music Engine
+
+**Commands Tested:** `/play`, `/pause`, `/resume`, `/skip`, `/stop`, `/queue`, `/nowplaying`
+
+1. **24/7 Voice Channel Locking & Auto-Join:**
+   * Boot the bot.
+   * *Expected:*
+     - **Radio Los Santos** joins VC `1503441915096469715` automatically.
+     - **West Coast Classics** joins VC `1503441950014177552` automatically.
+     - **Non-Stop-Pop FM** joins VC `1503441986441707631` automatically.
+     - Rich presences show: `Listening to 106.1 FM · Modern Hip-Hop & Rap`, `Listening to 95.6 FM · Golden Era 90s West Coast`, `Listening to 100.7 FM · Pop, Dance & Hits`.
+2. **Strict Voice Channel Chat Binding:**
+   * Inside a general channel (e.g. `#the-lounge`), run `/play song_title`.
+   * *Expected:* Ephemerally rejects: `❌ Wrong Radio Station Channel! This command only works inside the Radio Los Santos Voice Channel's built-in text chat`.
+3. **Playing Music in VC Built-in Chat:**
+   * Join `Radio Los Santos` VC (`1503441915096469715`).
+   * Open the VC's built-in text chat.
+   * Run `/play Kendrick Lamar - Not Like Us`.
+   * *Expected:* Bot acknowledges `🎶 Starting Playback on Radio Los Santos`, extracts stream via `yt-dlp`, and immediately begins playing audio through the voice channel.
+   * *Expected:* Posts the GTA V station player card embed with interactive buttons (`⏯️ Pause/Resume`, `⏭️ Skip`, `🔁 Loop`, `📜 Queue`, `⏹️ Stop`).
+4. **Interactive Button Controls:**
+   * Click `⏯️ Pause / Resume` ➡️ Audio pauses, clicking again resumes.
+   * Click `🔁 Loop Track` ➡️ Toggles track loop mode.
+   * Click `📜 Queue` ➡️ Ephemerally displays the upcoming tracks.
+   * Click `⏭️ Skip` ➡️ Immediately skips to the next track in queue.
+   * Click `⏹️ Stop` ➡️ Stops playback and purges station queue.
+5. **24/7 Watchdog Recovery:**
+   * Server admin disconnects the bot from the VC manually.
+   * *Expected:* Within 20 seconds, the 24/7 watchdog loop detects the disconnection and automatically reconnects the bot to its designated Voice Channel!
+
+---
+
 *The Richmen's Estate · The Architect Bot Complete Systems Verification Manual*

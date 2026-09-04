@@ -310,6 +310,20 @@ XP Formula: `100 × level^1.5` per level threshold
 | `/tts lan [language]` | In-VC Members | Short alias for `/tts language` |
 | `/tts voice [language]` | In-VC Members | Backward-compatible alias for `/tts language` |
 
+### 📻 GTA V 24/7 Radio Station Music Network
+*3 dedicated bots locked to their assigned Voice Channels (`Radio Los Santos`, `West Coast Classics`, `Non-Stop-Pop FM`).*
+*Commands strictly execute inside the VC's built-in text chat.*
+
+| Command | Access | Description |
+|---------|--------|-------------|
+| `/play query` | Connected VC Members | Search and queue/play audio via YouTube, SoundCloud, or URL |
+| `/pause` | Connected VC Members | Pause current station audio stream |
+| `/resume` | Connected VC Members | Resume paused audio stream |
+| `/skip` | Connected VC Members | Skip the currently playing track |
+| `/stop` | Connected VC Members | Stop playback and purge the station's track queue |
+| `/queue` | Connected VC Members | View up to 10 upcoming tracks in the station queue |
+| `/nowplaying` | Connected VC Members | Display active track dial card with interactive button deck (`⏯️`, `⏭️`, `⏹️`, `🔁`, `📜`) |
+
 ### 📰 Game News Network
 | Command | Access | Description |
 |---------|--------|-------------|

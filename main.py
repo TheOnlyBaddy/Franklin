@@ -447,8 +447,19 @@ async def main() -> None:
     # Start background task to maintain heartbeat lock while online
     heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot))
 
+    # Initialize GTA V 24/7 Radio Station Bots
+    import radio.manager as radio_mgr
+    radio_bots = radio_mgr.create_radio_bots()
+    if radio_bots:
+        log.info(f"  📻  Starting {len(radio_bots)} GTA V 24/7 Radio Station bot(s)...")
+
+    # Build startup tasks for main bot + radio bots
+    tasks_to_run = [bot.start(config.TOKEN)]
+    for r_bot in radio_bots:
+        tasks_to_run.append(r_bot.start(r_bot.token))
+
     try:
-        await bot.start(config.TOKEN)
+        await asyncio.gather(*tasks_to_run)
     except discord.LoginFailure:
         log.critical("  ❌  Invalid Discord token — check your .env file")
         sys.exit(1)
@@ -476,6 +487,14 @@ async def main() -> None:
                 await vc.disconnect(force=True)
             except Exception:
                 pass
+        for r_bot in radio_bots:
+            for vc in list(r_bot.voice_clients):
+                try:
+                    await vc.disconnect(force=True)
+                except Exception:
+                    pass
+            if not r_bot.is_closed():
+                await r_bot.close()
         await db.close()
         if not bot.is_closed():
             await bot.close()
