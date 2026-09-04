@@ -166,15 +166,32 @@ class RadioStationBot(discord.Bot):
         for vc in self.voice_clients:
             if vc.channel.id == self.channel_id and vc.is_connected():
                 self.voice_client = vc
+                if channel.guild:
+                    try:
+                        await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
+                    except Exception:
+                        pass
                 return
 
         try:
             log.info(f"[{self.station_name}] Connecting to voice channel '{channel.name}' (24/7 Radio)...")
             self.voice_client = await channel.connect(reconnect=True, timeout=20.0)
             log.info(f"[{self.station_name}] Successfully connected to '{channel.name}'.")
+            # Deafen radio bot in voice channel to save bandwidth and prevent audio capture
+            if channel.guild:
+                try:
+                    await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
+                    log.info(f"[{self.station_name}] Successfully self-deafened.")
+                except Exception as deaf_err:
+                    log.warning(f"[{self.station_name}] Could not self-deafen: {deaf_err}")
         except discord.ClientException as e:
             if "already connected" in str(e).lower():
                 self.voice_client = channel.guild.voice_client
+                if channel.guild:
+                    try:
+                        await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
+                    except Exception:
+                        pass
             else:
                 log.error(f"[{self.station_name}] Connection error: {e}")
         except Exception as e:
@@ -182,7 +199,7 @@ class RadioStationBot(discord.Bot):
 
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):
-        """24/7 Watchdog: Ensures the bot stays connected to its assigned Voice Channel."""
+        """24/7 Watchdog: Ensures the bot stays connected and self-deafened in its assigned Voice Channel."""
         if not self.is_ready():
             return
 
@@ -194,11 +211,21 @@ class RadioStationBot(discord.Bot):
             try:
                 target_channel = self.get_channel(self.channel_id) or await self.fetch_channel(self.channel_id)
                 await self.voice_client.move_to(target_channel)
+                if target_channel.guild:
+                    await target_channel.guild.change_voice_state(channel=target_channel, self_mute=False, self_deaf=True)
             except Exception:
                 needs_reconnect = True
 
         if needs_reconnect:
             await self.ensure_voice_connection()
+        elif self.voice_client and self.voice_client.is_connected() and self.voice_client.channel:
+            # Ensure bot remains self-deafened 24/7
+            guild = self.voice_client.channel.guild
+            if guild and guild.me and guild.me.voice and not guild.me.voice.self_deaf:
+                try:
+                    await guild.change_voice_state(channel=self.voice_client.channel, self_mute=False, self_deaf=True)
+                except Exception:
+                    pass
 
     async def _player_worker(self):
         """Continuous background worker that streams songs from the queue."""
