@@ -18,6 +18,11 @@ try:
 except Exception:
     pass
 
+import os
+
+# Check for optional cookies.txt in project root for authenticated scraping
+COOKIES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cookies.txt")
+
 # Optimized yt-dlp extraction options
 YTDL_OPTIONS = {
     "format": "bestaudio/best",
@@ -33,7 +38,16 @@ YTDL_OPTIONS = {
     "no_warnings": True,
     "default_search": "ytsearch",
     "source_address": "0.0.0.0",  # Bind to IPv4
+    "extractor_args": {
+        "youtube": {
+            # Use mobile client endpoints which do not trigger web bot sign-in blocks
+            "player_client": ["ios", "android", "web"],
+        }
+    },
 }
+
+if os.path.exists(COOKIES_FILE):
+    YTDL_OPTIONS["cookiefile"] = COOKIES_FILE
 
 # FFmpeg streaming buffer options
 FFMPEG_OPTIONS = {
@@ -73,6 +87,9 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
     Extracts audio stream metadata using yt-dlp asynchronously.
     Supports YouTube URLs, searches, and SoundCloud.
     """
+    # Direct search prefix for non-URLs to bypass the generic extractor
+    if not query.startswith("http://") and not query.startswith("https://"):
+        query = f"ytsearch:{query}"
     loop = asyncio.get_event_loop()
     try:
         data = await loop.run_in_executor(
