@@ -438,6 +438,16 @@ def create_radio_bots() -> list[RadioStationBot]:
             ACTIVE_RADIO_BOTS[channel_id] = bot
         elif not token:
             log.info(f"Radio station '{station['name']}' has no token configured in .env (skipped).")
-        elif not channel_id:
-            log.warning(f"Radio station '{station['name']}' has a token but no Voice Channel ID configured in .env (skipped).")
     return bots
+
+
+# Re-export Franklin Records utilities
+from radio.franklin_records import (
+    FranklinRecordsBot,
+    FranklinRecordsPlayer,
+    FranklinRecordsControlView,
+    get_franklin_records_player,
+    get_franklin_records_bot,
+    create_franklin_records_bot,
+)
+

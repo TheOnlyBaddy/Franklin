@@ -633,16 +633,31 @@ class ModerationCog(commands.Cog):
         channel = member.guild.get_channel(CH_ESTATE_ANALYTICS)
         if not channel:
             return
+
+        bots = sum(1 for m in member.guild.members if m.bot)
+        humans = member.guild.member_count - bots
+        total = member.guild.member_count
+
         embed = server_log(
             "Member Joined",
             (
                 f"**Member:** {member.mention} (`{member.id}`)\n"
                 f"**Account Created:** {member.created_at.strftime('%Y-%m-%d')}\n"
-                f"**Total Members:** {member.guild.member_count}"
+                f"**Total Population:** {total}\n"
+                f"**Human Members:** {humans}\n"
+                f"**Bot Residents:** {bots}"
             ),
             0x2ECC71,
         )
         await channel.send(embed=embed)
+
+        # Update estate-analytics channel topic with live census
+        try:
+            new_topic = f"📊 Estate Population: {humans} Humans | {bots} Bots | {total} Total"
+            if channel.topic != new_topic:
+                await channel.edit(topic=new_topic, reason="Automated: Updated live estate analytics census")
+        except Exception:
+            pass
 
     # ── Auto-Log: Member Leave ─────────────────────────────────
 
@@ -651,15 +666,30 @@ class ModerationCog(commands.Cog):
         channel = member.guild.get_channel(CH_ESTATE_ANALYTICS)
         if not channel:
             return
+
+        bots = sum(1 for m in member.guild.members if m.bot)
+        humans = member.guild.member_count - bots
+        total = member.guild.member_count
+
         embed = server_log(
             "Member Left",
             (
                 f"**Member:** {member.name} (`{member.id}`)\n"
-                f"**Total Members:** {member.guild.member_count}"
+                f"**Total Population:** {total}\n"
+                f"**Human Members:** {humans}\n"
+                f"**Bot Residents:** {bots}"
             ),
             0xE74C3C,
         )
         await channel.send(embed=embed)
+
+        # Update estate-analytics channel topic with live census
+        try:
+            new_topic = f"📊 Estate Population: {humans} Humans | {bots} Bots | {total} Total"
+            if channel.topic != new_topic:
+                await channel.edit(topic=new_topic, reason="Automated: Updated live estate analytics census")
+        except Exception:
+            pass
 
 
     # ── /tempban ──────────────────────────────────────────────

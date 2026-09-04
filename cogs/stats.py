@@ -182,6 +182,163 @@ class StatsCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed)
 
+    # ── /analytics ────────────────────────────────────────────
+
+    @discord.slash_command(name="analytics", description="View live Estate population analytics (humans vs bots breakdown)")
+    async def analytics(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=False)
+        guild = ctx.guild
+
+        bots = sum(1 for m in guild.members if m.bot)
+        humans = guild.member_count - bots
+        online_humans = sum(1 for m in guild.members if not m.bot and m.status != discord.Status.offline)
+        online_bots = sum(1 for m in guild.members if m.bot and m.status != discord.Status.offline)
+
+        embed = discord.Embed(
+            title="📊  Estate Population & Demographics",
+            description="Official census and resident analytics of **The Richmen's Estate**.",
+            colour=0xC9A84C,
+            timestamp=datetime.utcnow(),
+        )
+        if guild.icon:
+            embed.set_thumbnail(url=guild.icon.url)
+
+        embed.add_field(
+            name="👥  Total Population",
+            value=f"**{guild.member_count:,}** residents",
+            inline=True,
+        )
+        embed.add_field(
+            name="👤  Human Members",
+            value=f"**{humans:,}** members\n*({online_humans:,} currently online)*",
+            inline=True,
+        )
+        embed.add_field(
+            name="🤖  Bot Residents",
+            value=f"**{bots:,}** bots\n*({online_bots:,} active)*",
+            inline=True,
+        )
+
+        embed.add_field(name="\u200b", value="\u200b", inline=False)
+
+        embed.add_field(
+            name="🚀  Server Boosts",
+            value=f"**Level {guild.premium_tier}**\n{guild.premium_subscription_count} total boosts",
+            inline=True,
+        )
+        embed.add_field(
+            name="💬  Channels",
+            value=f"**{len(guild.text_channels)}** text · **{len(guild.voice_channels)}** voice",
+            inline=True,
+        )
+        embed.add_field(
+            name="🏷️  Roles",
+            value=f"**{len(guild.roles) - 1}** server roles",
+            inline=True,
+        )
+
+        embed.set_footer(text="The Richmen's Estate · Estate Analytics")
+        await ctx.respond(embed=embed)
+
+    # ── /status ───────────────────────────────────────────────
+
+    @discord.slash_command(name="status", description="Live health and hosting status for Franklin and all estate music bots.")
+    async def status(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=False)
+        guild = ctx.guild
+
+        import config
+        import database.failover as failover
+        from database.models import BotLeaderLock
+        from radio.manager import get_radio_bot_by_channel, get_franklin_records_player, get_franklin_records_bot
+
+        host_emoji, host_name = failover.get_instance_display()
+        instance_name, priority = failover.get_instance_info()
+
+        # Query database failover lock
+        lock_info = "Standalone Instance"
+        try:
+            async with await get_session() as session:
+                res = await session.execute(select(BotLeaderLock).where(BotLeaderLock.id == 1))
+                lock = res.scalar_one_or_none()
+                if lock:
+                    lock_info = f"👑 Active Leader: `{lock.leader_name}` (Priority {lock.priority}) · Heartbeat <t:{int(lock.last_heartbeat.timestamp())}:R>"
+        except Exception:
+            pass
+
+        embed = discord.Embed(
+            title="🤖  Estate Bot Cluster — System Status",
+            description=f"Live health and operational telemetry for all Estate bot services.\n{lock_info}",
+            colour=0xC9A84C,
+            timestamp=datetime.utcnow(),
+        )
+        if self.bot.user and self.bot.user.display_avatar:
+            embed.set_thumbnail(url=self.bot.user.display_avatar.url)
+
+        # 1. Master Controller: Franklin
+        ping = round(self.bot.latency * 1000)
+        boot_ts = getattr(self.bot, "boot_timestamp", None)
+        boot_str = f"<t:{boot_ts}:R>" if boot_ts else "Active"
+        embed.add_field(
+            name="👑  The Architect (Franklin)",
+            value=(
+                f"**Status:** 🟢 Online (Active Leader)\n"
+                f"**Hosting Node:** {host_emoji} {host_name} (`{instance_name}`)\n"
+                f"**Ping:** `{ping}ms` | **Started:** {boot_str}\n"
+                f"**Cogs Loaded:** `{len(self.bot.cogs)}` modules"
+            ),
+            inline=False,
+        )
+
+        # 2. GTA V Radio Station Bots
+        for station in config.RadioStations.ALL_STATIONS:
+            s_name = station["name"]
+            freq = station["freq"]
+            ch_id = station["channel_id"]
+            r_bot = get_radio_bot_by_channel(ch_id)
+
+            if r_bot and r_bot.is_ready():
+                vc = r_bot.voice_client
+                vc_connected = vc and vc.is_connected()
+                vc_status = "🟢 Connected (24/7)" if vc_connected else "🟡 Reconnecting..."
+                deaf_status = "🎧 Self-Deafened" if (vc and vc_connected) else ""
+
+                if r_bot.current_song:
+                    playback = f"🎶 Playing: **[{r_bot.current_song.title[:32]}]({r_bot.current_song.url})** (`{r_bot.current_song.duration_str}`)"
+                else:
+                    playback = "💤 Idle in VC"
+
+                s_status = f"🟢 Online\n**Voice:** {vc_status} in <#{ch_id}> {deaf_status}\n**Playback:** {playback}"
+            else:
+                s_status = "🔴 Offline" if not station.get("token") else "🔴 Standby / Reconnecting"
+
+            embed.add_field(
+                name=f"📻  {s_name} ({freq})",
+                value=s_status,
+                inline=False,
+            )
+
+        # 3. Franklin Records (Anywhere Music Bot)
+        fr_player = get_franklin_records_player(self.bot)
+        if fr_player:
+            if fr_player.is_connected() and fr_player.current_channel:
+                fr_vc_name = fr_player.current_channel.name
+                fr_playback = f"🎶 Playing: **{fr_player.current_song.title[:32]}**" if fr_player.current_song else "💤 Idle in VC"
+                fr_status = f"🟢 Connected in **{fr_vc_name}** 🎧 Self-Deafened\n**Playback:** {fr_playback}"
+            else:
+                fr_status = "🟢 Online · 💤 Standby (Available for any VC via `/music play`)"
+        else:
+            fr_status = "🔴 Offline"
+
+        embed.add_field(
+            name="🎙️  Franklin Records (Anywhere Music)",
+            value=fr_status,
+            inline=False,
+        )
+
+        embed.set_footer(text="The Richmen's Estate · Systems Operations · Est. 2024")
+        await ctx.respond(embed=embed)
+
 
 def setup(bot: discord.Bot):
-    bot.add_cog(StatsCog(bot))
+    bot.add_cog(StatsCog(bot))

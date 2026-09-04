@@ -10,7 +10,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 def _int(key: str, default: int = 0) -> int:
-    return int(os.getenv(key, str(default)))
+    raw = os.getenv(key, str(default))
+    if not raw:
+        return default
+    # Strip inline comments e.g. "12345 # comment" or " # comment"
+    clean = raw.split("#")[0].strip()
+    return int(clean) if clean.isdigit() else default
+
 
 
 def resolve_tenor_url(url: str) -> str:
@@ -77,6 +83,7 @@ class Channels:
     VOICE_LOGS       = _int("CHANNEL_VOICE_LOGS")
     INVITE_LOGS      = _int("CHANNEL_INVITE_LOGS")
     BOT_LOGS         = _int("CHANNEL_BOT_LOGS")
+    BOT_STATUS       = _int("CHANNEL_BOT_STATUS")
     STARBOARD        = _int("CHANNEL_STARBOARD")
     SUGGESTIONS      = _int("CHANNEL_SUGGESTIONS")
     SUPPORT          = _int("CHANNEL_SUPPORT")
@@ -387,3 +394,7 @@ class RadioStations:
         WEST_COAST_CLASSICS,
         NON_STOP_POP_FM,
     ]
+
+
+# ── Franklin Records (Anywhere Music Bot) ─────────────────────
+FRANKLIN_RECORDS_TOKEN: str = os.getenv("FRANKLIN_RECORDS_TOKEN", "")

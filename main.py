@@ -25,6 +25,13 @@ from discord.ext import commands
 class ChannelRestrictionError(commands.CheckFailure):
     pass
 
+class StatusOnlyChannelError(commands.CheckFailure):
+    pass
+
+class StatusCommandRestrictedError(commands.CheckFailure):
+    pass
+
+
 
 def setup_logging() -> None:
     handler = colorlog.StreamHandler()
@@ -142,6 +149,7 @@ class ArchitectBot(discord.Bot):
             intents=intents,
             debug_guilds=[config.GUILD_ID] if config.GUILD_ID else None,
         )
+        self.boot_timestamp: int = int(datetime.now(timezone.utc).timestamp())
 
     async def on_ready(self) -> None:
         ist_tz = timezone(timedelta(hours=5, minutes=30))
@@ -247,6 +255,32 @@ class ArchitectBot(discord.Bot):
                 except Exception as e:
                     log.error(f"Failed to send bot-logs online announcement: {e}")
 
+            # 3. Ensure BOT STATUS channel exists (Records Room category)
+            bot_status_ch = None
+            if config.Channels.BOT_STATUS:
+                bot_status_ch = guild.get_channel(config.Channels.BOT_STATUS)
+            if not bot_status_ch:
+                bot_status_ch = discord.utils.get(guild.text_channels, name="bot-status")
+            if not bot_status_ch:
+                bot_status_ch = discord.utils.get(guild.text_channels, name="🤖・bot-status")
+
+            if not bot_status_ch:
+                try:
+                    records_room_cat = discord.utils.find(
+                        lambda c: "records room" in c.name.lower() or "record room" in c.name.lower(),
+                        guild.categories
+                    )
+                    bot_status_ch = await guild.create_text_channel(
+                        name="🤖・bot-status",
+                        category=records_room_cat,
+                        topic="Live status of all Estate bots and cluster nodes. Use /status here.",
+                        reason="Automated: Creating bot-status channel under Records Room"
+                    )
+                    log.info(f"Dynamically created bot-status channel: {bot_status_ch.id}")
+                except Exception as e:
+                    log.error(f"Failed to dynamically create bot-status channel: {e}")
+
+
     async def on_application_command_error(
         self,
         ctx: discord.ApplicationContext,
@@ -274,7 +308,32 @@ class ArchitectBot(discord.Bot):
 
         try:
             embed = None
-            if isinstance(original_error, ChannelRestrictionError):
+            if isinstance(original_error, StatusOnlyChannelError):
+                bot_status_ch = None
+                if config.Channels.BOT_STATUS:
+                    bot_status_ch = ctx.guild.get_channel(config.Channels.BOT_STATUS)
+                if not bot_status_ch:
+                    bot_status_ch = discord.utils.get(ctx.guild.text_channels, name="bot-status") or discord.utils.get(ctx.guild.text_channels, name="🤖・bot-status")
+                mention = bot_status_ch.mention if bot_status_ch else "#bot-status"
+                butler_mention = f"<#{config.Channels.BUTLER_COMMANDS}>" if config.Channels.BUTLER_COMMANDS else "#butler-commands"
+                embed = discord.Embed(
+                    title="🤖  Channel Reserved for Bot Status",
+                    description=f"The {mention} channel is strictly reserved for the `/status` command.\nPlease run other bot commands in {butler_mention}.",
+                    colour=0xE74C3C,
+                )
+            elif isinstance(original_error, StatusCommandRestrictedError):
+                bot_status_ch = None
+                if config.Channels.BOT_STATUS:
+                    bot_status_ch = ctx.guild.get_channel(config.Channels.BOT_STATUS)
+                if not bot_status_ch:
+                    bot_status_ch = discord.utils.get(ctx.guild.text_channels, name="bot-status") or discord.utils.get(ctx.guild.text_channels, name="🤖・bot-status")
+                mention = bot_status_ch.mention if bot_status_ch else "#bot-status"
+                embed = discord.Embed(
+                    title="🤖  Command Restricted to Bot Status Channel",
+                    description=f"The `/status` command can **only** be executed in the {mention} channel.",
+                    colour=0xC9A84C,
+                )
+            elif isinstance(original_error, ChannelRestrictionError):
                 butler_ch = None
                 if config.Channels.BUTLER_COMMANDS:
                     butler_ch = ctx.guild.get_channel(config.Channels.BUTLER_COMMANDS)
@@ -379,12 +438,33 @@ async def main() -> None:
             if ctx.author.roles and any(r.id in config.ALL_STAFF for r in ctx.author.roles):
                 return True
 
-        # Exempt Voice Channel built-in text chats (for TTS and GTA V Music Radio commands)
+        cmd_name = str(ctx.command).lower() if hasattr(ctx, "command") and ctx.command else ""
+
+        # Check if this is the bot-status channel
+        is_bot_status_channel = False
+        if config.Channels.BOT_STATUS and ctx.channel.id == config.Channels.BOT_STATUS:
+            is_bot_status_channel = True
+        elif hasattr(ctx.channel, "name") and ctx.channel.name and "bot-status" in ctx.channel.name.lower():
+            is_bot_status_channel = True
+
+        # In bot-status channel: ONLY /status is allowed
+        if is_bot_status_channel:
+            if cmd_name == "status":
+                return True
+            raise StatusOnlyChannelError()
+
+        # Outside bot-status channel: /status is strictly prohibited
+        if cmd_name == "status":
+            raise StatusCommandRestrictedError()
+
+        # Exempt Voice Channel built-in text chats (for TTS, GTA V Music Radio, and Franklin Records /music)
         if isinstance(ctx.channel, discord.VoiceChannel):
             return True
 
-        cmd_name = str(ctx.command).lower() if hasattr(ctx, "command") and ctx.command else ""
-        if cmd_name in ["play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "join", "leave", "tts"]:
+        if cmd_name in [
+            "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
+            "join", "leave", "tts", "music", "analytics", "estateanalytics"
+        ] or "music" in cmd_name:
             return True
 
         # Check if Butler Commands channel
@@ -465,9 +545,12 @@ async def main() -> None:
     if not is_leader:
         return
 
-    # Initialize GTA V 24/7 Radio Station Bots
+    # Initialize GTA V 24/7 Radio Station Bots & Franklin Records Bot
     import radio.manager as radio_mgr
     radio_bots = radio_mgr.create_radio_bots()
+    fr_bot = radio_mgr.create_franklin_records_bot()
+    if fr_bot:
+        radio_bots.append(fr_bot)
     radio_tasks = []
 
     if was_takeover and radio_bots:
@@ -477,21 +560,21 @@ async def main() -> None:
         # Wait for those sessions to expire before starting radio bots.
         log.warning(
             "  ⏳  [Takeover] Waiting 35s for previous host's voice sessions to expire "
-            "before connecting radio bots (prevents 4006 collision)..."
+            "before connecting music bots (prevents 4006 collision)..."
         )
         await asyncio.sleep(35)
 
     if radio_bots:
-        log.info(f"  📻  Starting {len(radio_bots)} GTA V 24/7 Radio Station bot(s)...")
+        log.info(f"  📻  Starting {len(radio_bots)} music/radio bot(s)...")
         for r_bot in radio_bots:
             async def _run_radio(r):
                 try:
                     await r.start(r.token)
                 except Exception as r_err:
-                    log.warning(f"  📻  Radio bot '{r.station_name}' stopped: {r_err}")
+                    log.warning(f"  📻  Music bot '{getattr(r, 'station_name', r)}' stopped: {r_err}")
             radio_tasks.append(asyncio.create_task(_run_radio(r_bot)))
 
-    # Start background task to maintain heartbeat lock while online, watching Franklin and all radio bots
+    # Start background task to maintain heartbeat lock while online, watching Franklin and all music bots
     heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot, radio_bots))
 
     try:
