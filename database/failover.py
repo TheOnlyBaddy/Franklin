@@ -1,7 +1,7 @@
 # ============================================================
 #  THE ARCHITECT BOT — database/failover.py
 #  Automated multi-host failover using Supabase DB Leader Lock
-#  Priority: Render Main (1) -> Secondary (2) -> Baddy (3) -> Micheal (4) -> Local (99)
+#  Priority: Local (1) -> Render Main (2) -> Secondary (3) -> Baddy (4) -> Micheal (5)
 # ============================================================
 
 import asyncio
@@ -14,23 +14,23 @@ from database.models import BotLeaderLock
 
 log = logging.getLogger("architect.failover")
 
-# Priority map for cloud hosts (Lower number = Higher Priority)
-# 1. Render (Main) -> 2. Render (Secondary) -> 3. Render (Baddy) -> 4. Render (Micheal) -> Standby / Local
+# Priority map for hosts (Lower number = Higher Priority)
+# 1. Local Machine -> 2. Render (Main) -> 3. Render (Secondary) -> 4. Render (Baddy) -> 5. Render (Micheal)
 HOST_PRIORITIES = {
-    "render-main": 1,
-    "render-secondary": 2,
-    "render-baddy": 3,
-    "render-micheal": 4,
-    "local": 99,
+    "local": 1,
+    "render-main": 2,
+    "render-secondary": 3,
+    "render-baddy": 4,
+    "render-micheal": 5,
 }
 
 # Human-readable labels and emojis for boot announcements & status
 HOST_DISPLAY_NAMES = {
+    "local": ("🖥️", "Local Machine"),
     "render-main": ("🟣", "Render (Main)"),
     "render-secondary": ("🟣", "Render (Secondary)"),
     "render-baddy": ("🟣", "Render (Baddy)"),
     "render-micheal": ("🟣", "Render (Micheal)"),
-    "local": ("🖥️", "Local Machine"),
 }
 
 
