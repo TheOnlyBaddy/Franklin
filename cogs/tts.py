@@ -413,13 +413,12 @@ class TTSCog(commands.Cog):
 
         display_name = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
 
-        # Save this user's personal voice preference
+        # Save this user's personal voice preference (per-user, not session-wide)
         self.user_voices[ctx.author.id] = voice_code
 
-        # If an active session exists in this guild, also update session default voice
-        guild_id = ctx.guild.id if ctx.guild else None
-        if guild_id and guild_id in self.sessions:
-            self.sessions[guild_id].voice = voice_code
+        # NOTE: We intentionally do NOT update session.voice here — that is the global
+        # fallback for users who haven't set a personal preference yet.  Changing one
+        # person's voice must not override the default for everyone else.
 
         embed = discord.Embed(
             title="🌐  Personal TTS Voice Set",

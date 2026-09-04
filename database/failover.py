@@ -47,18 +47,23 @@ def get_instance_display() -> tuple[str, str]:
     return HOST_DISPLAY_NAMES.get(raw_name, ("☁️", raw_name.capitalize()))
 
 
-async def wait_for_leadership() -> bool:
+async def wait_for_leadership() -> tuple[bool, bool]:
     """
     Checks the database to determine if this instance should become active.
     If a higher-priority host is alive, stays in a standby loop.
-    Returns True when this instance has acquired leadership.
+
+    Returns:
+        (True, was_takeover) — True when leadership is acquired.
+        was_takeover is True if we preempted or failed-over from another host
+        (so the caller can delay voice startup to let the old host's voice
+        sessions expire on Discord's side before connecting).
     """
     instance_name, priority = get_instance_info()
     
     # Bypass failover if explicitly disabled
     if os.getenv("FAILOVER_ENABLED", "true").lower() == "false":
         log.info("Multi-host failover disabled in env. Operating as single instance.")
-        return True
+        return True, False
 
     log.info(f"Checking multi-host leader status for instance '{instance_name}' (Priority {priority})...")
 
@@ -82,7 +87,7 @@ async def wait_for_leadership() -> bool:
                     session.add(new_lock)
                     await session.commit()
                     log.info(f"👑 Initialised leader lock. '{instance_name}' (Priority {priority}) is now ACTIVE.")
-                    return True
+                    return True, False  # first boot, no previous host to collide with
 
                 time_diff = (now_utc - lock.last_heartbeat).total_seconds()
 
@@ -91,9 +96,9 @@ async def wait_for_leadership() -> bool:
                     lock.last_heartbeat = now_utc
                     await session.commit()
                     log.info(f"👑 Leadership confirmed for '{instance_name}'. Bot starting...")
-                    return True
+                    return True, False  # resuming our own previous session — no collision
 
-                # Case 2: Higher priority host is currently active
+                # Case 2: Higher priority host is currently active — stand by
                 if lock.priority < priority and time_diff < 35:
                     log.info(
                         f"⏳ [Standby] Leader '{lock.leader_name}' (Priority {lock.priority}) is active "
@@ -102,8 +107,9 @@ async def wait_for_leadership() -> bool:
                     await asyncio.sleep(15)
                     continue
 
-                # Case 3: Current leader is stale (>35s) or has lower priority -> Takeover!
+                # Case 3: Current leader is stale (>35s) or lower-priority -> Takeover!
                 old_leader = lock.leader_name
+                old_priority = lock.priority  # capture BEFORE overwriting
                 lock.leader_name = instance_name
                 lock.priority = priority
                 lock.last_heartbeat = now_utc
@@ -111,17 +117,16 @@ async def wait_for_leadership() -> bool:
 
                 if time_diff >= 35:
                     log.warning(
-                        f"⚡ [Failover Triggered] Previous leader '{old_leader}' went offline (idle for {int(time_diff)}s). "
-                        f"'{instance_name}' (Priority {priority}) taking over leadership!"
+                        f"⚡ [Failover Triggered] Previous leader '{old_leader}' went offline "
+                        f"(idle for {int(time_diff)}s). '{instance_name}' (Priority {priority}) taking over!"
                     )
                 else:
                     log.info(
                         f"👑 [Priority Preemption] '{instance_name}' (Priority {priority}) took over from "
-                        f"lower-priority leader '{old_leader}' (Priority {lock.priority}). "
-                        f"Waiting 3s for previous host to release voice sessions..."
+                        f"lower-priority leader '{old_leader}' (Priority {old_priority})."
                     )
-                    await asyncio.sleep(3)
-                return True
+                # Signal to main.py that radio bots must delay voice connection
+                return True, True
 
         except Exception as e:
             log.error(f"Error checking leader lock: {e}. Retrying in 15s...")
@@ -160,6 +165,18 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     )
                     if radio_bots:
                         for r_bot in radio_bots:
+                            # Stop watchdog and player worker before disconnecting
+                            try:
+                                if r_bot.voice_watchdog.is_running():
+                                    r_bot.voice_watchdog.cancel()
+                            except Exception:
+                                pass
+                            try:
+                                if hasattr(r_bot, "_player_worker_task") and not r_bot._player_worker_task.done():
+                                    r_bot._player_worker_task.cancel()
+                            except Exception:
+                                pass
+                            # Disconnect voice cleanly
                             for vc in list(r_bot.voice_clients):
                                 try:
                                     await vc.disconnect(force=True)

@@ -57,8 +57,13 @@ def setup_logging() -> None:
             logging.FileHandler("architect.log", encoding="utf-8"),
         ]
     )
-    logging.getLogger("discord.client").addFilter(VoiceStateFilter())
-    logging.getLogger("discord.voice.state").addFilter(VoiceStateFilter())
+    for _noisy_logger in (
+        "discord.client",
+        "discord.voice.state",
+        "discord.voice_client",
+        "discord.gateway",
+    ):
+        logging.getLogger(_noisy_logger).addFilter(VoiceStateFilter())
 
 
 log = logging.getLogger("architect")
@@ -456,7 +461,7 @@ async def main() -> None:
 
     # Check multi-host failover leadership before connecting to Discord
     import database.failover as failover
-    is_leader = await failover.wait_for_leadership()
+    is_leader, was_takeover = await failover.wait_for_leadership()
     if not is_leader:
         return
 
@@ -464,6 +469,18 @@ async def main() -> None:
     import radio.manager as radio_mgr
     radio_bots = radio_mgr.create_radio_bots()
     radio_tasks = []
+
+    if was_takeover and radio_bots:
+        # Previous host may still have active Discord voice sessions for our bot tokens.
+        # Discord voice session tokens linger ~30-60s after the old process disconnects.
+        # Connecting immediately causes 4006 (Session no longer valid) storms.
+        # Wait for those sessions to expire before starting radio bots.
+        log.warning(
+            "  ⏳  [Takeover] Waiting 35s for previous host's voice sessions to expire "
+            "before connecting radio bots (prevents 4006 collision)..."
+        )
+        await asyncio.sleep(35)
+
     if radio_bots:
         log.info(f"  📻  Starting {len(radio_bots)} GTA V 24/7 Radio Station bot(s)...")
         for r_bot in radio_bots:
