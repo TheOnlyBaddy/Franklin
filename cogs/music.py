@@ -36,7 +36,7 @@ class MusicCog(commands.Cog):
         return get_franklin_records_player(self.bot)
 
     async def _verify_vc_chat(self, ctx: discord.ApplicationContext) -> bool:
-        """Enforce strictly that /music commands are run inside the VC's built-in text chat."""
+        """Enforce strictly that /music commands are run inside a non-radio VC's built-in text chat."""
         # 1. Must be run in a Voice Channel
         if not isinstance(ctx.channel, discord.VoiceChannel) and getattr(ctx.channel, "type", None) != discord.ChannelType.voice:
             await ctx.respond(
@@ -51,6 +51,23 @@ class MusicCog(commands.Cog):
         if not ctx.author.voice or not ctx.author.voice.channel or ctx.author.voice.channel.id != ctx.channel.id:
             await ctx.respond(
                 f"❌ You must be actively connected to **{ctx.channel.name}** to use Franklin Records!",
+                ephemeral=True
+            )
+            return False
+
+        # 3. Cannot be one of the 3 allocated GTA V 24/7 radio stations
+        reserved_vcs = {
+            config.RadioStations.RADIO_LOS_SANTOS["channel_id"]: config.RadioStations.RADIO_LOS_SANTOS["name"],
+            config.RadioStations.WEST_COAST_CLASSICS["channel_id"]: config.RadioStations.WEST_COAST_CLASSICS["name"],
+            config.RadioStations.NON_STOP_POP_FM["channel_id"]: config.RadioStations.NON_STOP_POP_FM["name"],
+        }
+        if ctx.channel.id in reserved_vcs:
+            station_name = reserved_vcs[ctx.channel.id]
+            await ctx.respond(
+                f"❌ **Reserved Radio Station Channel!**\n"
+                f"This voice channel is allocated 24/7 to **{station_name}**.\n"
+                f"• Use `/play <query>` here to queue songs on **{station_name}**.\n"
+                f"• To use **Franklin Records**, join any other voice channel on the estate!",
                 ephemeral=True
             )
             return False

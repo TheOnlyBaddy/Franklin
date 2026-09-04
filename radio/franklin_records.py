@@ -120,21 +120,41 @@ class FranklinRecordsPlayer:
 
     async def ensure_voice(self, target_vc: discord.VoiceChannel, text_channel=None) -> bool:
         """Connects or moves to target_vc and self-deafens."""
+        # Cannot connect to the 3 allocated 24/7 GTA V radio stations
+        reserved_vcs = {
+            config.RadioStations.RADIO_LOS_SANTOS["channel_id"],
+            config.RadioStations.WEST_COAST_CLASSICS["channel_id"],
+            config.RadioStations.NON_STOP_POP_FM["channel_id"],
+        }
+        if target_vc.id in reserved_vcs:
+            log.warning(f"Franklin Records connection rejected: '{target_vc.name}' ({target_vc.id}) is a reserved radio station.")
+            return False
+
         async with self._voice_lock:
-            self.current_channel = target_vc
-            self.bound_text_channel = text_channel or target_vc
+            # Resolve target_vc on self.bot (crucial when self.bot is dedicated FranklinRecordsBot)
+            bot_vc = self.bot.get_channel(target_vc.id)
+            if not bot_vc:
+                try:
+                    bot_vc = await self.bot.fetch_channel(target_vc.id)
+                except Exception:
+                    bot_vc = target_vc
+
+            self.current_channel = bot_vc
+            self.bound_text_channel = text_channel or bot_vc
 
             # Already connected to the right channel
-            if self.voice_client and self.voice_client.is_connected() and self.voice_client.channel.id == target_vc.id:
+            if self.voice_client and self.voice_client.is_connected() and self.voice_client.channel.id == bot_vc.id:
                 return True
 
             # If connected elsewhere, move
             if self.voice_client and self.voice_client.is_connected():
                 try:
-                    await self.voice_client.move_to(target_vc)
+                    await self.voice_client.move_to(bot_vc)
                     await asyncio.sleep(0.5)
-                    await target_vc.guild.change_voice_state(channel=target_vc, self_mute=False, self_deaf=True)
-                    log.info(f"Franklin Records moved to VC '{target_vc.name}' and self-deafened.")
+                    guild = bot_vc.guild
+                    if guild and guild.me:
+                        await guild.change_voice_state(channel=bot_vc, self_mute=False, self_deaf=True)
+                    log.info(f"Franklin Records moved to VC '{bot_vc.name}' and self-deafened.")
                     return True
                 except Exception as e:
                     log.warning(f"Could not move Franklin Records, reconnecting: {e}")
@@ -146,12 +166,14 @@ class FranklinRecordsPlayer:
 
             # Connect cleanly
             try:
-                self.voice_client = await target_vc.connect(reconnect=True, timeout=20.0)
-                await target_vc.guild.change_voice_state(channel=target_vc, self_mute=False, self_deaf=True)
-                log.info(f"Franklin Records connected to VC '{target_vc.name}' and self-deafened.")
+                self.voice_client = await bot_vc.connect(reconnect=True, timeout=20.0)
+                guild = bot_vc.guild
+                if guild and guild.me:
+                    await guild.change_voice_state(channel=bot_vc, self_mute=False, self_deaf=True)
+                log.info(f"Franklin Records connected to VC '{bot_vc.name}' and self-deafened.")
                 return True
             except Exception as e:
-                log.error(f"Franklin Records failed to connect to VC '{target_vc.name}': {e}")
+                log.error(f"Franklin Records failed to connect to VC '{bot_vc.name}': {e}")
                 return False
 
     async def _cancel_idle_disconnect(self):
@@ -229,7 +251,8 @@ class FranklinRecordsPlayer:
         try:
             embed = self.get_player_embed(song)
             view = FranklinRecordsControlView(self)
-            await self.bound_text_channel.send(embed=embed, view=view)
+            send_ch = self.bot.get_channel(self.bound_text_channel.id) or self.bound_text_channel
+            await send_ch.send(embed=embed, view=view)
         except Exception as e:
             log.warning(f"Could not broadcast now playing for Franklin Records: {e}")
 
