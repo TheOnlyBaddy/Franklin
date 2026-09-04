@@ -85,6 +85,7 @@ COGS = [
     "cogs.news",
     "cogs.setups",
     "cogs.tts",
+    "cogs.music",
 ]
 
 COG_LABELS = {
@@ -115,6 +116,7 @@ COG_LABELS = {
     "cogs.news":          ("📰", "News"),
     "cogs.setups":        ("🖥️", "Setups"),
     "cogs.tts":           ("🎤", "TTS"),
+    "cogs.music":         ("📻", "Music Controller"),
 }
 
 
@@ -365,6 +367,14 @@ async def main() -> None:
             import config
             if ctx.author.roles and any(r.id in config.ALL_STAFF for r in ctx.author.roles):
                 return True
+
+        # Exempt Voice Channel built-in text chats (for TTS and GTA V Music Radio commands)
+        if isinstance(ctx.channel, discord.VoiceChannel):
+            return True
+
+        cmd_name = str(ctx.command).lower() if hasattr(ctx, "command") and ctx.command else ""
+        if cmd_name in ["play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "join", "leave", "tts"]:
+            return True
 
         # Check if Butler Commands channel
         butler_ch_id = config.Channels.BUTLER_COMMANDS

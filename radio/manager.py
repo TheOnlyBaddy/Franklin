@@ -441,15 +441,89 @@ class RadioStationBot(discord.Bot):
             await ctx.respond(embed=embed, view=view)
 
 
+    async def handle_play(self, ctx: discord.ApplicationContext, query: str):
+        """Called by main bot slash command to play/queue audio on this station."""
+        await ctx.defer()
+        song = await extract_song(query, ctx.author)
+        if not song:
+            await ctx.respond("❌ Could not find or stream that audio track. Please try a different query or link.", ephemeral=True)
+            return
+
+        if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
+            self.queue.append(song)
+            await ctx.respond(
+                f"🎶 **Starting Playback on {self.station_name} ({self.freq}):** [{song.title}]({song.url}) (`{song.duration_str}`)"
+            )
+            self.next_song_event.set()
+        else:
+            self.queue.append(song)
+            position = len(self.queue)
+            embed = discord.Embed(
+                title=f"➕  Added to {self.station_name} Queue (Position #{position})",
+                description=f"**[{song.title}]({song.url})**",
+                colour=self.colour
+            )
+            embed.add_field(name="⏱️ Duration", value=song.duration_str, inline=True)
+            embed.add_field(name="👤 Requested By", value=ctx.author.mention, inline=True)
+            if song.thumbnail:
+                embed.set_thumbnail(url=song.thumbnail)
+            embed.set_footer(text=f"Queue size: {len(self.queue)} | {self.freq}")
+            await ctx.respond(embed=embed)
+
+    async def handle_skip(self, ctx: discord.ApplicationContext):
+        """Called by main bot slash command to skip current song."""
+        if self.voice_client and self.voice_client.is_playing():
+            self.voice_client.stop()
+            await ctx.respond(f"⏭️ Skipped current track on **{self.station_name}**!")
+        else:
+            await ctx.respond("❌ Nothing is currently playing on this station.", ephemeral=True)
+
+    async def handle_pause(self, ctx: discord.ApplicationContext):
+        """Called by main bot slash command to pause playback."""
+        if self.voice_client and self.voice_client.is_playing():
+            self.voice_client.pause()
+            await ctx.respond(f"⏸️ **{self.station_name}** paused. Use `/resume` to continue.")
+        else:
+            await ctx.respond("❌ Nothing is currently playing on this station.", ephemeral=True)
+
+    async def handle_resume(self, ctx: discord.ApplicationContext):
+        """Called by main bot slash command to resume playback."""
+        if self.voice_client and self.voice_client.is_paused():
+            self.voice_client.resume()
+            await ctx.respond(f"▶️ **{self.station_name}** playback resumed.")
+        else:
+            await ctx.respond("❌ Playback is not paused on this station.", ephemeral=True)
+
+    async def handle_stop(self, ctx: discord.ApplicationContext):
+        """Called by main bot slash command to stop playback and clear queue."""
+        self.queue.clear()
+        self.current_song = None
+        self.loop_mode = False
+        if self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused()):
+            self.voice_client.stop()
+        await ctx.respond(f"⏹️ Stopped **{self.station_name}** and cleared the queue.")
+
+
+# Global registry mapping channel_id to the running RadioStationBot instance
+ACTIVE_RADIO_BOTS: dict[int, RadioStationBot] = {}
+
+
+def get_radio_bot_by_channel(channel_id: int) -> RadioStationBot | None:
+    """Retrieve the active RadioStationBot instance assigned to a Voice Channel."""
+    return ACTIVE_RADIO_BOTS.get(channel_id)
+
+
 def create_radio_bots() -> list[RadioStationBot]:
     """Instantiate bot objects for all stations that have both a token and a VC ID configured in .env."""
     bots = []
+    ACTIVE_RADIO_BOTS.clear()
     for station in config.RadioStations.ALL_STATIONS:
         token = station.get("token")
         channel_id = station.get("channel_id")
         if token and channel_id:
             bot = RadioStationBot(station)
             bots.append(bot)
+            ACTIVE_RADIO_BOTS[channel_id] = bot
         elif not token:
             log.info(f"Radio station '{station['name']}' has no token configured in .env (skipped).")
         elif not channel_id:
