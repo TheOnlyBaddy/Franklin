@@ -40,10 +40,15 @@ def setup_logging() -> None:
         }
     ))
 
-    # Filter out the PyNaCl discord warning at the logging level too
-    class IgnorePyNaCl(logging.Filter):
+    # Filter out transient / noisy Py-Cord warnings
+    class VoiceStateFilter(logging.Filter):
         def filter(self, record):
-            return "PyNaCl" not in record.getMessage()
+            msg = record.getMessage()
+            if "is waiting to be set as running" in msg:
+                return False
+            if "PyNaCl" in msg:
+                return False
+            return True
 
     logging.basicConfig(
         level=logging.INFO,
@@ -52,7 +57,8 @@ def setup_logging() -> None:
             logging.FileHandler("architect.log", encoding="utf-8"),
         ]
     )
-    logging.getLogger("discord.client").addFilter(IgnorePyNaCl())
+    logging.getLogger("discord.client").addFilter(VoiceStateFilter())
+    logging.getLogger("discord.voice.state").addFilter(VoiceStateFilter())
 
 
 log = logging.getLogger("architect")
