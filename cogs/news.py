@@ -23,11 +23,11 @@ from sqlalchemy import select
 log = logging.getLogger("architect.news")
 class NewsCog(commands.Cog):
  
-    # Character configurations mapped to choices
+    # Character configurations mapped to choices (avatar_url set to None so Discord uses the webhook's custom profile picture)
     CHARACTERS = {
         "GTA": {
             "username": "Lester Crest",
-            "avatar_url": "https://i.imgur.com/L12sTer.png",
+            "avatar_url": None,
             "colour": 0xC9A84C,  # Estate Gold
             "emoji": "🚗",
             "footer": "Lester Crest · Los Santos Networks",
@@ -35,7 +35,7 @@ class NewsCog(commands.Cog):
         },
         "GTA Weekly": {
             "username": "Lester Crest",
-            "avatar_url": "https://i.imgur.com/L12sTer.png",
+            "avatar_url": None,
             "colour": 0xC9A84C,  # Estate Gold
             "emoji": "🚗",
             "footer": "Lester Crest · Los Santos Networks (Weekly)",
@@ -43,7 +43,7 @@ class NewsCog(commands.Cog):
         },
         "Valorant": {
             "username": "Brimstone",
-            "avatar_url": "https://i.imgur.com/BriMsTo.png",
+            "avatar_url": None,
             "colour": 0xE74C3C,  # Fire Red
             "emoji": "🎯",
             "footer": "Brimstone · Kingdom Protocol",
@@ -51,7 +51,7 @@ class NewsCog(commands.Cog):
         },
         "Minecraft": {
             "username": "Steve",
-            "avatar_url": "https://i.imgur.com/SteVe12.png",
+            "avatar_url": None,
             "colour": 0x2ECC71,  # Emerald Green
             "emoji": "⛏️",
             "footer": "Steve · Overworld Chronicles",
@@ -411,12 +411,14 @@ class NewsCog(commands.Cog):
             mc_role = guild.get_role(config.Roles.MINECRAFT) if guild else None
             mention_str = mc_role.mention if mc_role else "@Minecraft"
 
-            await webhook.send(
-                content=mention_str,
-                embed=embed,
-                username=char["username"],
-                avatar_url=char["avatar_url"]
-            )
+            send_kwargs = {
+                "content": mention_str,
+                "embed": embed,
+                "username": char["username"]
+            }
+            if char.get("avatar_url"):
+                send_kwargs["avatar_url"] = char["avatar_url"]
+            await webhook.send(**send_kwargs)
             log.info(f"📢  Automated News broadcasted: '{post['title']}' as {char['username']} ({game})")
         except Exception as e:
             log.error(f"Failed to send webhook update for {game}: {e}")
@@ -536,12 +538,14 @@ class NewsCog(commands.Cog):
         try:
             async with aiohttp.ClientSession() as session:
                 webhook = discord.Webhook.from_url(webhook_url, session=session)
-                await webhook.send(
-                    content=mention_str,
-                    embed=embed,
-                    username=char["username"],
-                    avatar_url=char["avatar_url"]
-                )
+                send_kwargs = {
+                    "content": mention_str,
+                    "embed": embed,
+                    "username": char["username"]
+                }
+                if char.get("avatar_url"):
+                    send_kwargs["avatar_url"] = char["avatar_url"]
+                await webhook.send(**send_kwargs)
         except Exception as e:
             log.error(f"Failed to post manual news via webhook: {e}")
             await ctx.respond(f"❌ Failed to post news: {e}", ephemeral=True)
@@ -905,18 +909,21 @@ class NewsCog(commands.Cog):
                 
                 # Send all chunks except the last one as plain text
                 for chunk in chunks[:-1]:
-                    await webhook.send(
-                        content=chunk,
-                        username=char["username"],
-                        avatar_url=char["avatar_url"]
-                    )
+                    send_kwargs = {
+                        "content": chunk,
+                        "username": char["username"]
+                    }
+                    if char.get("avatar_url"):
+                        send_kwargs["avatar_url"] = char["avatar_url"]
+                    await webhook.send(**send_kwargs)
                 
                 # Send the last chunk with embeds and files
                 last_kwargs = {
                     "content": chunks[-1],
-                    "username": char["username"],
-                    "avatar_url": char["avatar_url"]
+                    "username": char["username"]
                 }
+                if char.get("avatar_url"):
+                    last_kwargs["avatar_url"] = char["avatar_url"]
                 if embeds_to_send:
                     last_kwargs["embeds"] = embeds_to_send
                 if files_to_send:
