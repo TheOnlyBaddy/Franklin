@@ -450,16 +450,19 @@ async def main() -> None:
     # Initialize GTA V 24/7 Radio Station Bots
     import radio.manager as radio_mgr
     radio_bots = radio_mgr.create_radio_bots()
+    radio_tasks = []
     if radio_bots:
         log.info(f"  📻  Starting {len(radio_bots)} GTA V 24/7 Radio Station bot(s)...")
-
-    # Build startup tasks for main bot + radio bots
-    tasks_to_run = [bot.start(config.TOKEN)]
-    for r_bot in radio_bots:
-        tasks_to_run.append(r_bot.start(r_bot.token))
+        for r_bot in radio_bots:
+            async def _run_radio(r):
+                try:
+                    await r.start(r.token)
+                except Exception as r_err:
+                    log.warning(f"  📻  Radio bot '{r.station_name}' stopped: {r_err}")
+            radio_tasks.append(asyncio.create_task(_run_radio(r_bot)))
 
     try:
-        await asyncio.gather(*tasks_to_run)
+        await bot.start(config.TOKEN)
     except discord.LoginFailure:
         log.critical("  ❌  Invalid Discord token — check your .env file")
         sys.exit(1)
@@ -481,6 +484,10 @@ async def main() -> None:
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Shutdown signal received")
     finally:
+        # Cancel any running radio tasks
+        for r_task in radio_tasks:
+            if not r_task.done():
+                r_task.cancel()
         # Disconnect any connected voice clients cleanly before closing bot
         for vc in list(bot.voice_clients):
             try:
