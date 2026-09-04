@@ -442,12 +442,16 @@ class RadioStationBot(discord.Bot):
 
 
 def create_radio_bots() -> list[RadioStationBot]:
-    """Instantiate bot objects for all stations that have a token configured."""
+    """Instantiate bot objects for all stations that have both a token and a VC ID configured in .env."""
     bots = []
     for station in config.RadioStations.ALL_STATIONS:
-        if station.get("token"):
+        token = station.get("token")
+        channel_id = station.get("channel_id")
+        if token and channel_id:
             bot = RadioStationBot(station)
             bots.append(bot)
-        else:
+        elif not token:
             log.info(f"Radio station '{station['name']}' has no token configured in .env (skipped).")
+        elif not channel_id:
+            log.warning(f"Radio station '{station['name']}' has a token but no Voice Channel ID configured in .env (skipped).")
     return bots

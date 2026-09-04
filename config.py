@@ -353,7 +353,7 @@ class RadioStations:
         "colour": 0xE67E22,  # Warm Amber / Orange
         "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/6/6b/RadioLosSantos-GTAV.png",
         "token": os.getenv("RADIO_LOS_SANTOS_TOKEN", ""),
-        "channel_id": _int("RADIO_LOS_SANTOS_VC", 1503441915096469715),
+        "channel_id": _int("RADIO_LOS_SANTOS_VC"),
     }
 
     # Station 2: West Coast Classics (Golden Era 80s/90s West Coast)
@@ -366,7 +366,7 @@ class RadioStations:
         "colour": 0x3498DB,  # Cool Blue
         "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/0/05/WestCoastClassics-GTAV.png",
         "token": os.getenv("WEST_COAST_CLASSICS_TOKEN", ""),
-        "channel_id": _int("WEST_COAST_CLASSICS_VC", 1503441950014177552),
+        "channel_id": _int("WEST_COAST_CLASSICS_VC"),
     }
 
     # Station 3: Non-Stop-Pop FM (Pop, Dance & 80s/90s/00s Hits)
@@ -379,7 +379,7 @@ class RadioStations:
         "colour": 0xE91E63,  # Hot Pink / Magenta
         "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/2/2d/NonStopPopFM-GTAV.png",
         "token": os.getenv("NON_STOP_POP_FM_TOKEN", ""),
-        "channel_id": _int("NON_STOP_POP_FM_VC", 1503441986441707631),
+        "channel_id": _int("NON_STOP_POP_FM_VC"),
     }
 
     ALL_STATIONS = [
