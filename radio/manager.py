@@ -110,8 +110,7 @@ class RadioStationBot(discord.Bot):
 
         super().__init__(
             intents=intents,
-            debug_guilds=[config.GUILD_ID] if config.GUILD_ID else None,
-            auto_sync_commands=True
+            auto_sync_commands=False
         )
 
         self.station_config: dict = station_config
@@ -131,9 +130,6 @@ class RadioStationBot(discord.Bot):
         self.loop_mode: bool = False
         self.voice_client: discord.VoiceClient | None = None
         self.next_song_event = asyncio.Event()
-
-        # Register slash commands
-        self._register_commands()
 
     def is_in_assigned_vc(self, member: discord.Member) -> bool:
         """Check if a member is physically connected to this radio's assigned Voice Channel."""
@@ -308,138 +304,6 @@ class RadioStationBot(discord.Bot):
 
         embed.set_footer(text=f"Total: {len(self.queue)} track(s) in queue · {self.station_name}")
         return embed
-
-    def _register_commands(self):
-        """Register slash commands locked strictly to this radio's VC built-in chat."""
-
-        @self.slash_command(name="play", description=f"Search and play a song on {self.station_name} (VC chat only)")
-        async def play_command(ctx: discord.ApplicationContext, query: discord.Option(str, "Song title or URL (YouTube/SoundCloud)", required=True)):
-            # Strict channel check: Must be in this radio's VC chat
-            if ctx.channel.id != self.channel_id:
-                await ctx.respond(
-                    f"❌ **Wrong Radio Station Channel!**\n"
-                    f"This command only works inside the **{self.station_name}** Voice Channel's built-in text chat (<#{self.channel_id}>).",
-                    ephemeral=True
-                )
-                return
-
-            if not self.is_in_assigned_vc(ctx.author):
-                await ctx.respond(
-                    f"❌ You must be connected inside the **{self.station_name}** voice channel (<#{self.channel_id}>) to play music!",
-                    ephemeral=True
-                )
-                return
-
-            await ctx.defer()
-
-            song = await extract_song(query, ctx.author)
-            if not song:
-                await ctx.respond("❌ Could not find or stream that audio track. Please try a different query or link.", ephemeral=True)
-                return
-
-            # If nothing currently playing, push and trigger immediately
-            if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
-                self.queue.append(song)
-                await ctx.respond(
-                    f"🎶 **Starting Playback on {self.station_name}:** [{song.title}]({song.url}) (`{song.duration_str}`)"
-                )
-                self.next_song_event.set()
-            else:
-                self.queue.append(song)
-                position = len(self.queue)
-                embed = discord.Embed(
-                    title=f"➕  Added to {self.station_name} Queue (Position #{position})",
-                    description=f"**[{song.title}]({song.url})**",
-                    colour=self.colour
-                )
-                embed.add_field(name="⏱️ Duration", value=song.duration_str, inline=True)
-                embed.add_field(name="👤 Requested By", value=ctx.author.mention, inline=True)
-                if song.thumbnail:
-                    embed.set_thumbnail(url=song.thumbnail)
-                embed.set_footer(text=f"Queue size: {len(self.queue)} | {self.freq}")
-                await ctx.respond(embed=embed)
-
-        @self.slash_command(name="skip", description=f"Skip the current song on {self.station_name}")
-        async def skip_command(ctx: discord.ApplicationContext):
-            if ctx.channel.id != self.channel_id:
-                await ctx.respond(f"❌ This command only works inside <#{self.channel_id}>.", ephemeral=True)
-                return
-            if not self.is_in_assigned_vc(ctx.author):
-                await ctx.respond("❌ You must be in this station's voice channel to skip.", ephemeral=True)
-                return
-
-            if self.voice_client and self.voice_client.is_playing():
-                self.voice_client.stop()
-                await ctx.respond("⏭️ Skipped track!")
-            else:
-                await ctx.respond("❌ Nothing is currently playing.", ephemeral=True)
-
-        @self.slash_command(name="pause", description=f"Pause playback on {self.station_name}")
-        async def pause_command(ctx: discord.ApplicationContext):
-            if ctx.channel.id != self.channel_id:
-                await ctx.respond(f"❌ This command only works inside <#{self.channel_id}>.", ephemeral=True)
-                return
-            if not self.is_in_assigned_vc(ctx.author):
-                await ctx.respond("❌ You must be in this station's voice channel.", ephemeral=True)
-                return
-
-            if self.voice_client and self.voice_client.is_playing():
-                self.voice_client.pause()
-                await ctx.respond("⏸️ Playback paused. Use `/resume` to continue.")
-            else:
-                await ctx.respond("❌ Nothing is currently playing.", ephemeral=True)
-
-        @self.slash_command(name="resume", description=f"Resume playback on {self.station_name}")
-        async def resume_command(ctx: discord.ApplicationContext):
-            if ctx.channel.id != self.channel_id:
-                await ctx.respond(f"❌ This command only works inside <#{self.channel_id}>.", ephemeral=True)
-                return
-            if not self.is_in_assigned_vc(ctx.author):
-                await ctx.respond("❌ You must be in this station's voice channel.", ephemeral=True)
-                return
-
-            if self.voice_client and self.voice_client.is_paused():
-                self.voice_client.resume()
-                await ctx.respond("▶️ Playback resumed.")
-            else:
-                await ctx.respond("❌ Playback is not paused.", ephemeral=True)
-
-        @self.slash_command(name="stop", description=f"Stop playback and clear the queue on {self.station_name}")
-        async def stop_command(ctx: discord.ApplicationContext):
-            if ctx.channel.id != self.channel_id:
-                await ctx.respond(f"❌ This command only works inside <#{self.channel_id}>.", ephemeral=True)
-                return
-            if not self.is_in_assigned_vc(ctx.author):
-                await ctx.respond("❌ You must be in this station's voice channel.", ephemeral=True)
-                return
-
-            self.queue.clear()
-            self.current_song = None
-            self.loop_mode = False
-            if self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused()):
-                self.voice_client.stop()
-            await ctx.respond(f"⏹️ Stopped {self.station_name} and cleared the queue.")
-
-        @self.slash_command(name="queue", description=f"View the current song queue for {self.station_name}")
-        async def queue_command(ctx: discord.ApplicationContext):
-            if ctx.channel.id != self.channel_id:
-                await ctx.respond(f"❌ This command only works inside <#{self.channel_id}>.", ephemeral=True)
-                return
-            embed = self.get_queue_embed()
-            await ctx.respond(embed=embed)
-
-        @self.slash_command(name="nowplaying", description=f"View the track currently playing on {self.station_name}")
-        async def nowplaying_command(ctx: discord.ApplicationContext):
-            if ctx.channel.id != self.channel_id:
-                await ctx.respond(f"❌ This command only works inside <#{self.channel_id}>.", ephemeral=True)
-                return
-            if not self.current_song:
-                await ctx.respond("📻 Nothing is currently playing on this station. Use `/play` to tune in!", ephemeral=True)
-                return
-            embed = self.get_player_embed(self.current_song)
-            view = RadioControlView(self)
-            await ctx.respond(embed=embed, view=view)
-
 
     async def handle_play(self, ctx: discord.ApplicationContext, query: str):
         """Called by main bot slash command to play/queue audio on this station."""
