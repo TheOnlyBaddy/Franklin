@@ -117,8 +117,10 @@ async def wait_for_leadership() -> bool:
                 else:
                     log.info(
                         f"👑 [Priority Preemption] '{instance_name}' (Priority {priority}) took over from "
-                        f"lower-priority leader '{old_leader}' (Priority {lock.priority})."
+                        f"lower-priority leader '{old_leader}' (Priority {lock.priority}). "
+                        f"Waiting 3s for previous host to release voice sessions..."
                     )
+                    await asyncio.sleep(3)
                 return True
 
         except Exception as e:
@@ -126,7 +128,7 @@ async def wait_for_leadership() -> bool:
             await asyncio.sleep(15)
 
 
-async def start_heartbeat_loop(bot) -> None:
+async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     """
     Maintains the heartbeat lock in the database every 15 seconds.
     If a higher priority host takes over the lock, disconnects the bot gracefully.
@@ -154,8 +156,17 @@ async def start_heartbeat_loop(bot) -> None:
                 elif lock and lock.leader_name != instance_name:
                     log.warning(
                         f"⚠️ [Leadership Lost] Host '{lock.leader_name}' claimed leadership. "
-                        f"Closing Discord connection for '{instance_name}' to prevent duplicate messages..."
+                        f"Closing Discord connection for '{instance_name}' to prevent duplicate voice/message conflicts..."
                     )
+                    if radio_bots:
+                        for r_bot in radio_bots:
+                            for vc in list(r_bot.voice_clients):
+                                try:
+                                    await vc.disconnect(force=True)
+                                except Exception:
+                                    pass
+                            if not r_bot.is_closed():
+                                await r_bot.close()
                     await bot.close()
                     break
         except Exception as e:

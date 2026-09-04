@@ -130,6 +130,7 @@ class RadioStationBot(discord.Bot):
         self.loop_mode: bool = False
         self.voice_client: discord.VoiceClient | None = None
         self.next_song_event = asyncio.Event()
+        self._voice_connect_lock = asyncio.Lock()
 
     def is_in_assigned_vc(self, member: discord.Member) -> bool:
         """Check if a member is physically connected to this radio's assigned Voice Channel."""
@@ -153,49 +154,63 @@ class RadioStationBot(discord.Bot):
             self._player_worker_task = asyncio.create_task(self._player_worker())
 
     async def ensure_voice_connection(self):
-        """Connect or reconnect to the assigned voice channel 24/7."""
-        channel = self.get_channel(self.channel_id)
-        if not channel or not isinstance(channel, discord.VoiceChannel):
-            try:
-                channel = await self.fetch_channel(self.channel_id)
-            except Exception as e:
-                log.warning(f"[{self.station_name}] Could not find Voice Channel {self.channel_id}: {e}")
+        """Connect or reconnect to the assigned voice channel 24/7 with concurrency lock."""
+        if self._voice_connect_lock.locked():
+            return
+
+        async with self._voice_connect_lock:
+            # Re-check if already connected
+            if self.voice_client and self.voice_client.is_connected() and self.voice_client.channel and self.voice_client.channel.id == self.channel_id:
                 return
 
-        # Check existing voice clients
-        for vc in self.voice_clients:
-            if vc.channel.id == self.channel_id and vc.is_connected():
-                self.voice_client = vc
-                if channel.guild:
-                    try:
-                        await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
-                    except Exception:
-                        pass
-                return
-
-        try:
-            log.info(f"[{self.station_name}] Connecting to voice channel '{channel.name}' (24/7 Radio)...")
-            self.voice_client = await channel.connect(reconnect=True, timeout=20.0)
-            log.info(f"[{self.station_name}] Successfully connected to '{channel.name}'.")
-            # Deafen radio bot in voice channel to save bandwidth and prevent audio capture
-            if channel.guild:
+            channel = self.get_channel(self.channel_id)
+            if not channel or not isinstance(channel, discord.VoiceChannel):
                 try:
-                    await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
-                    log.info(f"[{self.station_name}] Successfully self-deafened.")
-                except Exception as deaf_err:
-                    log.warning(f"[{self.station_name}] Could not self-deafen: {deaf_err}")
-        except discord.ClientException as e:
-            if "already connected" in str(e).lower():
-                self.voice_client = channel.guild.voice_client
+                    channel = await self.fetch_channel(self.channel_id)
+                except Exception as e:
+                    log.warning(f"[{self.station_name}] Could not find Voice Channel {self.channel_id}: {e}")
+                    return
+
+            # Check existing voice clients
+            for vc in list(self.voice_clients):
+                if vc.channel and vc.channel.id == self.channel_id and vc.is_connected():
+                    self.voice_client = vc
+                    if channel.guild:
+                        try:
+                            await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
+                        except Exception:
+                            pass
+                    return
+                else:
+                    # Clean up disconnected or stale client before reconnecting
+                    try:
+                        await vc.disconnect(force=True)
+                    except Exception:
+                        pass
+
+            try:
+                log.info(f"[{self.station_name}] Connecting to voice channel '{channel.name}' (24/7 Radio)...")
+                self.voice_client = await channel.connect(reconnect=True, timeout=20.0)
+                log.info(f"[{self.station_name}] Successfully connected to '{channel.name}'.")
+                # Deafen radio bot in voice channel to save bandwidth and prevent audio capture
                 if channel.guild:
                     try:
                         await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
-                    except Exception:
-                        pass
-            else:
-                log.error(f"[{self.station_name}] Connection error: {e}")
-        except Exception as e:
-            log.error(f"[{self.station_name}] Failed to join voice channel: {e}")
+                        log.info(f"[{self.station_name}] Successfully self-deafened.")
+                    except Exception as deaf_err:
+                        log.warning(f"[{self.station_name}] Could not self-deafen: {deaf_err}")
+            except discord.ClientException as e:
+                if "already connected" in str(e).lower():
+                    self.voice_client = channel.guild.voice_client
+                    if channel.guild:
+                        try:
+                            await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
+                        except Exception:
+                            pass
+                else:
+                    log.error(f"[{self.station_name}] Connection error: {e}")
+            except Exception as e:
+                log.error(f"[{self.station_name}] Failed to join voice channel: {e}")
 
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):
@@ -203,9 +218,15 @@ class RadioStationBot(discord.Bot):
         if not self.is_ready():
             return
 
+        if self._voice_connect_lock.locked():
+            return
+
         needs_reconnect = False
         if not self.voice_client or not self.voice_client.is_connected():
-            needs_reconnect = True
+            # Allow Py-cord internal reconnect a brief moment before forcing
+            await asyncio.sleep(3)
+            if not self.voice_client or not self.voice_client.is_connected():
+                needs_reconnect = True
         elif self.voice_client.channel.id != self.channel_id:
             # Move back to assigned channel if somehow moved
             try:

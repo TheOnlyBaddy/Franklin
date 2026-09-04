@@ -460,9 +460,6 @@ async def main() -> None:
     if not is_leader:
         return
 
-    # Start background task to maintain heartbeat lock while online
-    heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot))
-
     # Initialize GTA V 24/7 Radio Station Bots
     import radio.manager as radio_mgr
     radio_bots = radio_mgr.create_radio_bots()
@@ -476,6 +473,9 @@ async def main() -> None:
                 except Exception as r_err:
                     log.warning(f"  📻  Radio bot '{r.station_name}' stopped: {r_err}")
             radio_tasks.append(asyncio.create_task(_run_radio(r_bot)))
+
+    # Start background task to maintain heartbeat lock while online, watching Franklin and all radio bots
+    heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot, radio_bots))
 
     try:
         await bot.start(config.TOKEN)
