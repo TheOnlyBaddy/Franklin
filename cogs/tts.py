@@ -103,6 +103,7 @@ class TTSCog(commands.Cog):
     def __init__(self, bot: discord.Bot):
         self.bot = bot
         self.sessions: dict[int, TTSSession] = {}
+        self.user_voices: dict[int, str] = {}  # user_id -> voice_code
 
     def _clean_text(self, message: discord.Message) -> str:
         """Clean message content for smooth natural TTS reading."""
@@ -146,8 +147,13 @@ class TTSCog(commands.Cog):
         while guild_id in self.sessions:
             session = self.sessions[guild_id]
             try:
-                # Wait for next item in queue
-                author_name, text = await session.queue.get()
+                # Wait for next item in queue (author, text, per-user voice)
+                item = await session.queue.get()
+                if len(item) == 3:
+                    author_name, text, voice = item
+                else:
+                    author_name, text = item
+                    voice = session.voice
 
                 # Verify voice client is still connected
                 if not session.vc or not session.vc.is_connected():
@@ -156,9 +162,9 @@ class TTSCog(commands.Cog):
 
                 full_speech_text = f"{author_name} says: {text}"
 
-                # Generate temporary MP3 file
+                # Generate temporary MP3 file using the author's chosen language/voice
                 temp_filename = os.path.join(tempfile.gettempdir(), f"tts_{uuid.uuid4().hex}.mp3")
-                communicate = edge_tts.Communicate(full_speech_text, session.voice)
+                communicate = edge_tts.Communicate(full_speech_text, voice)
                 await communicate.save(temp_filename)
 
                 # Play audio via FFmpeg
@@ -227,10 +233,12 @@ class TTSCog(commands.Cog):
             return
 
         author_name = message.author.display_name
-        log.info(f"Queued TTS in VC '{vc_channel.name}': {author_name} says '{clean_text}'")
+        # Lookup this specific user's chosen language/voice (fallback to session default)
+        user_voice = self.user_voices.get(message.author.id, session.voice)
+        log.info(f"Queued TTS in VC '{vc_channel.name}' [{user_voice}]: {author_name} says '{clean_text}'")
 
-        # Push to queue
-        await session.queue.put((author_name, clean_text))
+        # Push to queue with author's personalized voice
+        await session.queue.put((author_name, clean_text, user_voice))
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState) -> None:
@@ -386,13 +394,8 @@ class TTSCog(commands.Cog):
         return matches[:25]
 
     async def _change_language_impl(self, ctx: discord.ApplicationContext, language: str) -> None:
-        """Internal helper to change language and switch the voice automatically."""
+        """Change the personal TTS language/voice for the user."""
         await ctx.defer(ephemeral=True)
-
-        guild_id = ctx.guild.id
-        if guild_id not in self.sessions:
-            await ctx.respond("⚠️ Active TTS session required. Run `/join` or `/tts join` first.", ephemeral=True)
-            return
 
         # Lookup either exact display name or code
         voice_code = TTS_LANGUAGES.get(language)
@@ -409,14 +412,25 @@ class TTSCog(commands.Cog):
                 return
 
         display_name = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
-        self.sessions[guild_id].voice = voice_code
+
+        # Save this user's personal voice preference
+        self.user_voices[ctx.author.id] = voice_code
+
+        # If an active session exists in this guild, also update session default voice
+        guild_id = ctx.guild.id if ctx.guild else None
+        if guild_id and guild_id in self.sessions:
+            self.sessions[guild_id].voice = voice_code
 
         embed = discord.Embed(
-            title="🌐  TTS Language Changed",
-            description=f"Narrator language set to **{display_name}**! 👩🎙️",
+            title="🌐  Personal TTS Voice Set",
+            description=(
+                f"Your narrator voice is now set to **{display_name}**! 🎙️\n\n"
+                f"• Whenever **you** type, everyone in the voice channel will hear your words spoken in **{display_name}**.\n"
+                f"• Other members will continue speaking in their own chosen languages."
+            ),
             colour=0xC9A84C,
         )
-        embed.set_footer(text="The Richmen's Estate · Multilingual TTS")
+        embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
     @tts_group.command(
