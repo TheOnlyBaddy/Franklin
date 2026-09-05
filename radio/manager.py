@@ -218,7 +218,7 @@ class RadioStationBot(discord.Bot):
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):
         """24/7 Watchdog: Ensures the bot stays connected and self-deafened in its assigned Voice Channel."""
-        if not self.is_ready() or self.is_closed():
+        if self.is_closed() or not self.is_ready():
             return
 
         if self._voice_connect_lock.locked():
@@ -254,46 +254,49 @@ class RadioStationBot(discord.Bot):
     async def _player_worker(self):
         """Continuous background worker that streams songs from the queue."""
         await self.wait_until_ready()
-        while not self.is_closed():
-            self.next_song_event.clear()
+        try:
+            while not self.is_closed():
+                self.next_song_event.clear()
 
-            # If loop mode is enabled and a song was just playing, replay it
-            if self.loop_mode and self.current_song:
-                song = self.current_song
-            elif self.queue:
-                song = self.queue.popleft()
-                self.current_song = song
-            else:
-                self.current_song = None
-                await asyncio.sleep(2)
-                continue
+                # If loop mode is enabled and a song was just playing, replay it
+                if self.loop_mode and self.current_song:
+                    song = self.current_song
+                elif self.queue:
+                    song = self.queue.popleft()
+                    self.current_song = song
+                else:
+                    self.current_song = None
+                    await asyncio.sleep(2)
+                    continue
 
-            # Ensure voice client is ready
-            await self.ensure_voice_connection()
-            if not self.voice_client or not self.voice_client.is_connected():
-                await asyncio.sleep(3)
-                continue
+                # Ensure voice client is ready
+                await self.ensure_voice_connection()
+                if not self.voice_client or not self.voice_client.is_connected():
+                    await asyncio.sleep(3)
+                    continue
 
-            try:
-                source = create_audio_source(song.stream_url)
+                try:
+                    source = create_audio_source(song.stream_url)
 
-                def after_playback(err):
-                    if err:
-                        log.error(f"[{self.station_name}] Playback error: {err}")
-                    self.loop.call_soon_threadsafe(self.next_song_event.set)
+                    def after_playback(err):
+                        if err:
+                            log.error(f"[{self.station_name}] Playback error: {err}")
+                        self.loop.call_soon_threadsafe(self.next_song_event.set)
 
-                self.voice_client.play(source, after=after_playback)
-                log.info(f"[{self.station_name}] Now playing: '{song.title}'")
+                    self.voice_client.play(source, after=after_playback)
+                    log.info(f"[{self.station_name}] Now playing: '{song.title}'")
 
-                # Post Now Playing announcement in the VC chat
-                await self._broadcast_now_playing(song)
+                    # Post Now Playing announcement in the VC chat
+                    await self._broadcast_now_playing(song)
 
-            except Exception as play_err:
-                log.error(f"[{self.station_name}] Error initiating stream for '{song.title}': {play_err}")
-                self.next_song_event.set()
+                except Exception as play_err:
+                    log.error(f"[{self.station_name}] Error initiating stream for '{song.title}': {play_err}")
+                    self.next_song_event.set()
 
-            # Wait until current track finishes
-            await self.next_song_event.wait()
+                # Wait until current track finishes
+                await self.next_song_event.wait()
+        except asyncio.CancelledError:
+            pass  # Clean shutdown — task was cancelled by close()
 
     async def _broadcast_now_playing(self, song: Song):
         """Send formatted player card with buttons to the assigned VC chat."""

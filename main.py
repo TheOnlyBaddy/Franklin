@@ -624,11 +624,27 @@ async def main() -> None:
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Shutdown signal received")
     finally:
-        # Cancel any running radio tasks
+        # Step 1: Stop watchdog loops and player workers on every radio bot FIRST,
+        # so they do not race to reconnect voice while the gateway is closing.
+        for r_bot in radio_bots:
+            try:
+                if hasattr(r_bot, "voice_watchdog") and r_bot.voice_watchdog.is_running():
+                    r_bot.voice_watchdog.cancel()
+            except Exception:
+                pass
+            try:
+                pw = getattr(r_bot, "_player_worker_task", None)
+                if pw and not pw.done():
+                    pw.cancel()
+            except Exception:
+                pass
+
+        # Step 2: Cancel the outer _run_radio() wrapper tasks
         for r_task in radio_tasks:
             if not r_task.done():
                 r_task.cancel()
-        # Disconnect any connected voice clients cleanly before closing bot
+
+        # Step 3: Disconnect any connected voice clients cleanly before closing bot
         for vc in list(bot.voice_clients):
             try:
                 await vc.disconnect(force=True)
