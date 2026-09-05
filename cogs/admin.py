@@ -21,10 +21,18 @@ import platform
 from datetime import datetime, timezone
 
 import discord
+import config
 from config import Channels, Roles
 from discord.ext import commands
 from utils.checks import is_staff, is_moderator, is_godfather
 from utils.embeds import success, error, info, server_log
+from utils.estate_posters import (
+    post_constitution_embeds,
+    post_grand_entrance_embeds,
+    post_announcements_bulletin,
+    post_estate_news_bulletin,
+    post_estate_guide_embeds,
+)
 from database.db import get_session
 from database.models import MemberXP, Warning
 from sqlalchemy import select, func
@@ -535,103 +543,7 @@ class AdminCog(commands.Cog):
     ) -> None:
         await ctx.defer(ephemeral=True)
         target = channel or ctx.channel
-        
-        import config
-
-        # Section 1: Top GIF Banner
-        top_embed = discord.Embed(colour=0xC9A84C)
-        top_embed.set_image(url=config.RULES_TOP_GIF)
-        await target.send(embed=top_embed)
-
-        # Section 2: Constitution Rules list
-        embed = discord.Embed(
-            title="⚜️  THE CONSTITUTION  ⚜️",
-            description=(
-                "*Welcome to The Richmen's Estate. Our community operates under a strict code of conduct to preserve class, respect, and luxury. By entering the estate, you pledge to uphold these laws.*\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━"
-            ),
-            colour=0xC9A84C,
-        )
-        rules = [
-            ("💎  Ⅰ.  RESPECT ALL MEMBERS", "Treat every gentleman and lady with dignity. Harassment, discrimination, toxic behavior, and targeted abuse of any kind will not be tolerated."),
-            ("🔇  Ⅱ.  NO SPAM & FLOODING", "Maintain refined conversation. Do not flood chat with repetitive messages, excessive emojis, images, or mass mentions."),
-            ("🔞  Ⅲ.  NO NSFW / EXPLICIT CONTENT", "The Estate maintains a clean, sophisticated environment. Sharing explicit, graphic, or adult content of any form is strictly forbidden."),
-            ("📢  Ⅳ.  NO SELF-PROMOTION", "No advertising of other servers, social media, products, or channels without formal approval from the Board of Directors."),
-            ("🏷️  Ⅴ.  USE CHANNELS CORRECTLY", "Keep the Estate organized. Ensure your messages, media, and discussions are posted in their designated channels."),
-            ("🎭  Ⅵ.  NO IMPERSONATION", "Do not assume the identity of staff members, other residents, or public figures. Authenticity is required here."),
-            ("🌐  Ⅶ.  ENGLISH ONLY (MAIN CHANNELS)", "Keep discussions in English within our primary halls to ensure all residents can participate and interact seamlessly."),
-            ("📜  Ⅷ.  FOLLOW DISCORD ToS", "All residents must adhere strictly to the Discord Terms of Service and Community Guidelines at all times."),
-            ("⚖️  Ⅸ.  RESPECT STAFF DECISIONS", "Staff decisions are final and absolute. Any appeals or disagreements must be raised respectfully through our official ticketing system."),
-            ("🛡️  Ⅹ.  NO ILLEGAL CONTENT", "Sharing or discussing pirated material, illegal activities, or malware violates the Estate code and will lead to an instant ban."),
-        ]
-        for name, value in rules:
-            embed.add_field(name=name, value=value, inline=False)
-        embed.add_field(
-            name="━━━━━━━━━━━━━━━━━━━━━━",
-            value="📜 *Ignorance of the laws is no excuse. Your presence in the server constitutes full agreement to these terms.*",
-            inline=False,
-        )
-        embed.set_footer(text="The Richmen's · Est. 2024")
-        await target.send(embed=embed)
-
-        # Section 2.5: Middle Divider GIF Banner
-        if config.RULES_MIDDLE_GIF:
-            middle_embed = discord.Embed(colour=0xC9A84C)
-            middle_embed.set_image(url=config.RULES_MIDDLE_GIF)
-            await target.send(embed=middle_embed)
-
-        # Section 2.6: About Roles embed
-        about_roles_embed = discord.Embed(
-            title="⚜️  THE ESTATE HIERARCHY & ROLES  ⚜️",
-            description=(
-                "*The Richmen's Estate operates under a highly organized structure of credentials, titles, and roles. Your rank represents your standing and activity in our community.*\n\n"
-                "**━━━━━━━━━━━━━━━━━━━━━━**"
-            ),
-            colour=0xC9A84C,
-        )
-        about_roles_embed.add_field(
-            name="👑  THE STAFF BOARD",
-            value=(
-                "• **The Godfather & Underboss:** Server Owner and Board of Directors.\n"
-                "• **Consigliere & Lawyer:** Server Administrators.\n"
-                "• **Enforcer & Soldier:** The moderation force keeping order in the Estate."
-            ),
-            inline=False,
-        )
-        about_roles_embed.add_field(
-            name="🏆  THE PROGRESSION LEVELS",
-            value=(
-                "Gain XP by actively chatting in our primary halls to climb from a newcomer to a legendary resident:\n"
-                "• **Castaway (Lvl 0) ➔ Deckhand (Lvl 1) ➔ Cabin Boy (Lvl 5)**\n"
-                "• **Rookie (Lvl 10) ➔ Supernova (Lvl 15) ➔ Vice Admiral (Lvl 20)**\n"
-                "• **Fleet Admiral (Lvl 25) ➔ Warlord (Lvl 30) ➔ Yonko (Lvl 35)**\n"
-                "• **The King of The Richmen's (Lvl 40)** — *The absolute pinnacle of activity.*"
-            ),
-            inline=False,
-        )
-        about_roles_embed.add_field(
-            name="💎  SELF-ASSIGNABLE PROFILE BADGES",
-            value=(
-                "Customize your resident credentials directly in `#claim-your-status` to unlock custom lounges and customize your mentions:\n"
-                "• **Gaming Titles & Ranks:** Claim GTA, Valorant, or Minecraft roles and pick your exact button rank!\n"
-                "• **Platforms & Regions:** Tag your active devices and your geographical residency group.\n"
-                "• **Age & Gender Identity:** Personalize your maturity brackets and identity tags."
-            ),
-            inline=False,
-        )
-        about_roles_embed.add_field(
-            name="━━━━━━━━━━━━━━━━━━━━━━",
-            value="📜 *Make sure to claim your profile badges to personalize your credentials in our lounges!*",
-            inline=False,
-        )
-        about_roles_embed.set_footer(text="The Richmen's · Est. 2024")
-        await target.send(embed=about_roles_embed)
-
-        # Section 3: Bottom GIF Banner
-        bottom_embed = discord.Embed(colour=0xC9A84C)
-        bottom_embed.set_image(url=config.RULES_BOTTOM_GIF)
-        await target.send(embed=bottom_embed)
-
+        await post_constitution_embeds(target)
         await ctx.respond(f"✅ Rules posted to {target.mention}.", ephemeral=True)
 
     # ── /setup-boost-perks ────────────────────────────────────
@@ -765,11 +677,11 @@ class AdminCog(commands.Cog):
         await ctx.respond(f"✅ Booster Perks panel successfully posted to {target.mention}.", ephemeral=True)
         log.info(f"Booster Perks panel set up by {ctx.author} in #{target.name}")
 
-    # ── /setup-info ───────────────────────────────────────────
+    # ── /setup-info (Estate Guide) ────────────────────────────
 
     @discord.slash_command(
         name="setup-info",
-        description="Post the formatted server information directory card. Staff only."
+        description="Post the formatted server information directory card to #estate-guide. Staff only."
     )
     @is_staff()
     async def setup_info(
@@ -779,379 +691,73 @@ class AdminCog(commands.Cog):
     ) -> None:
         await ctx.defer(ephemeral=True)
         target = channel or ctx.channel
-        guild = ctx.guild
-        
-        import config
-
-        # Resolve direct HTTP channel links dynamically to avoid #deleted-channel or #no-access placeholders
-        guild_id = guild.id
-        
-        defaults = {
-            "verify": config.Channels.VERIFY,
-            "roles": config.Channels.CLAIM_STATUS,
-            "butler": config.Channels.BUTLER_COMMANDS,
-            "support": config.Channels.SUPPORT,
-            "rules": config.Channels.CONSTITUTION,
-            "welcome": config.Channels.GRAND_ENTRANCE,
-            "lounge": config.Channels.LOUNGE,
-            "rich-memes": config.Channels.RICH_MEMES,
-            "gallery": config.Channels.GALLERY,
-            "off-the-record": config.Channels.OFF_THE_RECORD,
-            "manket": config.YouTube.DISCORD_MANKET,
-            "knownasdk": config.YouTube.DISCORD_KNOWNASDK,
-            "theonlybaddy": config.YouTube.DISCORD_THEONLYBADDY,
-            "on-air-chat": config.Channels.ON_AIR_CHAT,
-            "production-chat": config.Channels.PRODUCTION_CHAT,
-            "giveaway-info": config.Channels.GIVEAWAY_INFO,
-            "active-giveaways": config.Channels.ACTIVE_GIVEAWAYS,
-            "past-winners": config.Channels.PAST_WINNERS,
-            "casino": config.Channels.CASINO,
-            "owo": config.Channels.OWO,
-            "ship": config.Channels.SHIP,
-            "dank-memer": config.Channels.DANK_MEMER,
-            "pokemon": config.Channels.POKEMON,
-            "truth-or-dare": config.Channels.TRUTH_OR_DARE,
-            "event-calendar": config.Channels.EVENT_CALENDAR,
-            "tournaments": config.Channels.TOURNAMENTS,
-            "game-nights": config.Channels.GAME_NIGHTS,
-            "live-events": config.Channels.LIVE_EVENTS,
-            "setup-wars": config.Channels.SETUP_WARS,
-            "competition-results": config.Channels.COMPETITION_RESULTS,
-            "polls-and-votes": config.Channels.POLLS_AND_VOTES,
-            "faq": config.Channels.FAQ,
-            "suggestions": config.Channels.SUGGESTIONS,
-            "report-a-member": config.Channels.REPORT_A_MEMBER,
-            "gaming-setups": config.Channels.GAMING_SETUPS,
-            "office-setups": config.Channels.OFFICE_SETUPS,
-            "creative-setups": config.Channels.CREATIVE_SETUPS,
-            "potato-setups": config.Channels.POTATO_SETUPS,
-            "battlestations": config.Channels.BATTLESTATION_SETUPS,
-            "setup-chat": config.Channels.SETUP_CHAT,
-            "setup-advice": config.Channels.SETUP_ADVICE,
-            "setup-shopping": config.Channels.SETUP_SHOPPING,
-            "free-loot": config.Channels.FREE_LOOT_PUBLIC,
-            "deal-alerts": config.Channels.DEAL_ALERTS_PUBLIC,
-            "new-releases": config.Channels.NEW_RELEASES_PUBLIC,
-            "gaming-headlines": config.Channels.GAMING_HEADLINES_PUBLIC,
-            "vault-chat": config.Channels.VAULT_CHAT,
-            "vault-perks": config.Channels.VAULT_PERKS,
-            "server-boosts": config.Channels.SERVER_BOOSTS,
-            "rank-board": config.Channels.RANK_BOARD,
-            "birthdays": config.Channels.BIRTHDAY,
-            "spotlight-info": config.Channels.SPOTLIGHT,
-            "estate-news": config.Channels.ESTATE_NEWS
-        }
-
-        # Resolve guide channel ID
-        guide_ch = None
-        for ch in guild.text_channels:
-            clean_ch_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
-            if "estate-guide" in clean_ch_name or "estateguide" in clean_ch_name:
-                guide_ch = ch
-                break
-        guide_id = guide_ch.id if guide_ch else defaults["welcome"]
-        defaults["guide"] = guide_id
-
-        def get_link(key):
-            default_id = defaults.get(key)
-            if not default_id:
-                return f"`#{key}`"
-            ch = guild.get_channel(default_id)
-            if ch:
-                return f"[#{ch.name}](https://discord.com/channels/{guild_id}/{ch.id})"
-            # Fallback text-based search
-            for channel in guild.text_channels:
-                clean_name = channel.name.lower().replace("-", "").replace("_", "")
-                clean_key = key.lower().replace("-", "").replace("_", "")
-                if clean_key in clean_name:
-                    return f"[#{channel.name}](https://discord.com/channels/{guild_id}/{channel.id})"
-            return f"[#{key}](https://discord.com/channels/{guild_id}/{default_id})"
-
-        # Compile links
-        verify_link = get_link("verify")
-        welcome_link = get_link("welcome")
-        rules_link = get_link("rules")
-        guide_link = get_link("guide")
-        roles_link = get_link("roles")
-        butler_link = get_link("butler")
-        support_link = get_link("support")
-        
-        # Create embeds list
-        embeds = []
-
-        # 1. Header Card
-        header_embed = discord.Embed(
-            title="🏰  WELCOME TO THE RICHMEN'S ESTATE",
-            description=(
-                "*Welcome to The Richmen's, the premier luxury-grade estate custom-built for "
-                "high-tier gamers, streamers, hardware builders, and elite content creators. Our community is "
-                "tailored to highlight visual excellence, clean server architecture, and high-status networking.*\n\n"
-                "⚜️  **THE ESTATE CODES**\n"
-                "This estate operates on a foundation of luxury, organization, and mutual respect. "
-                "We do not support clutter, unorganized chatter, or generic gaming environments. Every channel, "
-                "role, and system here is engineered to provide a premier experience.\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "*Read through the sections below to understand the layout, standings, and rank mechanics of the Estate.*"
-            ),
-            colour=0xC9A84C,
-        )
-        if config.RULES_TOP_GIF:
-            header_embed.set_image(url=config.RULES_TOP_GIF)
-        embeds.append(header_embed)
-
-        # 2. Channel Directory Card
-        dir_embed = discord.Embed(
-            title="🗺️  ESTATE DIRECTORY & PUBLIC GATEWAYS",
-            description=(
-                "*The public gateways are the primary entry corridors of the server. Every newcomer accesses these to transition into full citizenship:*\n\n"
-                f"• {welcome_link}\n"
-                "➔ **Grand Entrance.** Public log celebrating new arrivals and active announcements of online statuses.\n\n"
-                f"• {rules_link}\n"
-                "➔ **The Constitution.** The absolute legal code, rules of respect, and hygiene policies of the server.\n\n"
-                f"• {guide_link}\n"
-                "➔ **Estate Guide.** The central navigation directory and handbook you are reading right now.\n\n"
-                f"• {verify_link}\n"
-                "➔ **Verification Gate.** Unlocks entry into the main estate corridors by verifying you are not a bot."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(dir_embed)
-
-        # 3. Citizen Standing & Roles Card
-        roles_embed = discord.Embed(
-            title="👥  CITIZEN STANDINGS & ROLE HIERARCHY",
-            description=(
-                "*Your role determines your standing and privileges within the Estate halls:*\n\n"
-                "👤  **Stranger (Unverified)**\n"
-                "*The default temporary role assigned to all newcomers crossing the gateway.*\n"
-                "• Access is restricted solely to the public gateways.\n"
-                "• Cannot send messages or view general text and voice halls.\n\n"
-                "🤝  **Gentlemen (Verified)**\n"
-                "*The standard verified citizen role.*\n"
-                f"• Granted automatically upon successful verification in {verify_link}.\n"
-                "• Full reading/writing rights in the general lounges, setups, and interactive bot channels.\n"
-                "• Access to level-based roles and general voice lobbies.\n\n"
-                "🚀  **Patron (Server Booster)**\n"
-                "*Granted automatically to server investors who boost the Estate.*\n"
-                "• Unlocks the elite **Patron** role, hoisted above general citizenry.\n"
-                f"• Access to the private {get_link('vault-chat')} and Inner Sanctum Voice (384 Kbps high-fidelity).\n"
-                "• Special permissions: Custom nicknames, external stickers/emojis, and rich media/link embedding.\n"
-                "• Earn experience points at double the rate (**2x XP multiplier**)."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(roles_embed)
-
-        # 4. Staff Governance Card (Detailed mod roles)
-        staff_embed = discord.Embed(
-            title="🛡️  STAFF GOVERNANCE & MODERATION ROLES",
-            description=(
-                "*The Administration is charged with maintaining decorum, server security, and compliance with the bylaws:*\n\n"
-                "👑  **The Leadership Board**\n"
-                "• **The Godfather** ➔ Server owner and executive commander. Oversees all community systems and administrative branches.\n"
-                "• **The Underboss** ➔ Executive administrator. Manages daily moderation workflows, bot configurations, and staff operations.\n"
-                "• **The Consigliere** ➔ Senior counselor. Responsible for legal advisory, staff coordination, and dispute arbitrations.\n\n"
-                "💼  **The Administration Corp**\n"
-                "• **The Lawyer** ➔ Senior moderator auditor. Handles severe user appeals, audits incident reports, and directs enforcement compliance.\n"
-                "• **The Enforcer** ➔ Lead operations moderator. Conducts active security bans, kicks, server lockdowns, and ticket oversight.\n"
-                "• **The Soldier** ➔ Frontline chat moderator. Maintains chat hygiene, moderates general lounges, and assists with citizen inquiries.\n"
-                "• **The Associate** ➔ Apprentice moderator. Trial staff training under Soldiers, monitoring entry gateways and chat reports.\n"
-                "• **The Prospect** ➔ Staff candidate. Active citizens recognized for maturity and community assistance, being evaluated for promotion."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(staff_embed)
-
-        # 5. Profile Customization Tags Card
-        tags_embed = discord.Embed(
-            title="👾  CLAIMABLE PROFILE STATUS & TAGS",
-            description=(
-                f"*Personalize your citizen credentials and unlock specialized interest halls by selecting badges in {roles_link}:*\n\n"
-                "🎮  **Game Badges**\n"
-                "• Options: `Gamer`, `GTA`, `Valorant`, `Minecraft`\n"
-                "• Unlocks the dedicated Game Floors and real-time alert feeds for your chosen titles.\n\n"
-                "💻  **Platform Tags**\n"
-                "• Options: `PC`, `PlayStation`, `Xbox`, `Nintendo`, `Mac`, `Linux`, `Mobile`, `Handheld`\n"
-                "• Showcases your hardware layout on your profile.\n\n"
-                "🎬  **Creator & Builder Badges**\n"
-                "• `Broadcaster` ➔ For active streamers and content creators.\n"
-                "• `Setup Baron` ➔ For PC builders and desk layout design enthusiasts.\n\n"
-                "🌍  **Personal Identifiers**\n"
-                "• **Geography:** `Eastern`, `Western`, `European`, `Southern`, `African`, `Middle Eastern`, `Pacific` regions.\n"
-                "• **Maturity:** `18+` (Adult) or `18-` (Minor) brackets.\n"
-                "• **Gender:** Gender identity tags."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(tags_embed)
-
-        # 6. Citizenship Rank & Progression Card
-        rank_embed = discord.Embed(
-            title="⚔️  CITIZENSHIP RANK SYSTEM",
-            description=(
-                "*Active participation in the Estate's general text and voice halls yields experience points (XP), allowing you to ascend the ranks:*\n\n"
-                "📈  **THE HIERARCHY OF ASCENSION**\n"
-                "• **Castaway** (Lvl 0) ➔ **Deckhand** (Lvl 1) ➔ **Cabin Boy** (Lvl 5)\n"
-                "• **Rookie** (Lvl 10) ➔ **Supernova** (Lvl 15) ➔ **Vice Admiral** (Lvl 20)\n"
-                "• **Fleet Admiral** (Lvl 25) ➔ **Warlord** (Lvl 30) ➔ **Yonko** (Lvl 35)\n"
-                "• 👑 **The King of The Richmen's** (Lvl 40)\n\n"
-                "🎙️  **Voice Chat Rewards**\n"
-                "Participating in voice channels grants passive XP periodically. Keep your microphone active to speed up your progression!\n\n"
-                "📉  **Inactivity Decay Bylaw**\n"
-                "Citizenship demands presence. Citizens who remain completely silent or inactive for more than **30 days** will receive a **2% weekly XP decay** on their total experience."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(rank_embed)
-
-        # 7. Citizen Social Lobbies Card
-        lobbies_embed = discord.Embed(
-            title="🥂  CITIZEN SOCIAL LOBBIES & CHAT ROOMS",
-            description=(
-                "*The primary community areas where verified Gentlemen gather to talk, laugh, and share media:*\n\n"
-                f"• {get_link('lounge')}\n"
-                "➔ **The Main Lounge.** The general chat hall for socializing and discussing server affairs.\n\n"
-                f"• {get_link('rich-memes')}\n"
-                "➔ **Rich Memes.** Dedicate space for posting and sharing internet memes, comedy, and jokes.\n\n"
-                f"• {get_link('gallery')}\n"
-                "➔ **The Gallery.** Embed your custom photos, graphic art, and visual showcases.\n\n"
-                f"• {get_link('off-the-record')}\n"
-                "➔ **Off The Record.** A casual, off-topic space for random chatter outside general topics.\n\n"
-                f"• {butler_link}\n"
-                "➔ **Butler Commands.** Run commands for the interactive bots, mini-games, and statistics check.\n\n"
-                f"• {get_link('rank-board')}\n"
-                "➔ **Rank Leaderboard.** Compete in the server leaderboard to verify active chat listings.\n\n"
-                f"• {get_link('birthdays')}\n"
-                "➔ **Birthdays Lobby.** Active log displaying citizen anniversary dates and custom birthday wishes."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(lobbies_embed)
-
-        # 8. Creator Hub & Spotlight Card
-        creator_embed = discord.Embed(
-            title="🔴  CREATOR HUB & SPOTLIGHT CHANNELS",
-            description=(
-                "*For broadcasting setups, creators, and community stars:*\n\n"
-                f"• {get_link('spotlight-info')}\n"
-                "➔ **Spotlight Info.** Explains how to enroll in the server live spotlight directory.\n\n"
-                f"• {get_link('manket')} / {get_link('knownasdk')} / {get_link('theonlybaddy')}\n"
-                "➔ **Live Alerts.** Automatic real-time notification cards posted directly when Manket, KnownasDK, or TheOnlyBaddy go live.\n\n"
-                f"• {get_link('on-air-chat')}\n"
-                "➔ **On-Air Chat.** Dedicated public discussion room to communicate with creators during active broadcasts.\n\n"
-                f"• {get_link('production-chat')}\n"
-                "➔ **Production Chat.** Connect with other creators to discuss video editing, streaming setups, and software configuration."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(creator_embed)
-
-        # 9. Giveaways & Bot Gaming Card
-        games_embed = discord.Embed(
-            title="🎰  GIVEAWAYS & INTERACTIVE BOT ZONES",
-            description=(
-                "*Participate in our server rewards or play interactive text minigames:*\n\n"
-                f"• {get_link('giveaway-info')} / {get_link('active-giveaways')} / {get_link('past-winners')}\n"
-                "➔ **Giveaways Section.** Find requirements, participate in active Nitro/hardware draws, and review the history of winners.\n\n"
-                f"• {get_link('casino')}\n"
-                "➔ **Casino Gaming.** Bet points, play slot machines, and check your virtual bank standings.\n\n"
-                f"• {get_link('owo')}\n"
-                "➔ **OwO Bot Lobby.** Casual text games, pet collections, and leaderboard statistics.\n\n"
-                f"• {get_link('ship')}\n"
-                "➔ **Matchmaking Ship.** Run fun affinity reports and matches between server residents.\n\n"
-                f"• {get_link('dank-memer')}\n"
-                "➔ **Dank Memer.** Play visual currency minigames, perform heists, and buy virtual items.\n\n"
-                f"• {get_link('pokemon')}\n"
-                "➔ **Pokémon Catching.** Catch wild monsters, level up your team, and battle other trainers.\n\n"
-                f"• {get_link('truth-or-dare')}\n"
-                "➔ **Truth or Dare.** Interactive party questions to play dynamically with other residents."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(games_embed)
-
-        # 10. Premier Hardware & Setup Showcases Card
-        setup_embed = discord.Embed(
-            title="🖥️  PREMIER HARDWARE & SETUP SHOWCASES",
-            description=(
-                "*For setup enthusiasts, builders, and PC hardware collectors, we host dedicated spaces to share and review workspaces:*\n\n"
-                "📸  **Showcase Channels**\n"
-                f"• {get_link('gaming-setups')} ➔ For neon-lit, battle-ready gaming setups.\n"
-                f"• {get_link('office-setups')} ➔ For clean, minimalist, and productivity workspaces.\n"
-                f"• {get_link('creative-setups')} ➔ For creator studios, streaming rigs, and audio suites.\n"
-                f"• {get_link('battlestations')} ➔ For absolute god-tier custom desk builds.\n"
-                f"• {get_link('potato-setups')} ➔ For budget builds, legacy rigs, and meme setups.\n\n"
-                "💬  **Discussion & Sourcing**\n"
-                f"• {get_link('setup-chat')} ➔ Chat about desk aesthetics, hardware components, and monitor arms.\n"
-                f"• {get_link('setup-advice')} ➔ Get troubleshooting help, cable management advice, and component reviews.\n"
-                f"• {get_link('setup-shopping')} ➔ Real-time deals, hardware recommendations, and product reviews."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(setup_embed)
-
-        # 11. Dedicated Game Floors & Alerts Card
-        game_embed = discord.Embed(
-            title="🎮  DEDICATED GAME FLOORS & ALERTS",
-            description=(
-                "*We track game releases, deals, and announcements across the industry in real-time, delivering them directly to our citizens:*\n\n"
-                "🎮  **Specialized Game Floors**\n"
-                f"• {get_link('game-floor-general')} / {get_link('find-a-squad')} ➔ General gaming floors for looking-for-group (LFG) and team matchmaking lobbies.\n"
-                f"• **GTA Floor:** {get_link('gta-news')}, {get_link('gta-weekly-update')}, and {get_link('gta-chat')}.\n"
-                f"• **Valorant Floor:** {get_link('valorant-news')} and {get_link('valorant-chat')}.\n"
-                f"• **Minecraft Floor:** {get_link('minecraft-news')} and {get_link('minecraft-chat')}.\n\n"
-                "📢  **Public Feeds & Announcements**\n"
-                f"• {get_link('free-loot')} ➔ Real-time alerts for active steam/epic store freebies, in-game rewards, and loot drops.\n"
-                f"• {get_link('deal-alerts')} ➔ Automated monitoring of game bundle deals, hardware sales, and massive discounts.\n"
-                f"• {get_link('new-releases')} ➔ Track upcoming releases, developer diaries, and official game trailers.\n"
-                f"• {get_link('gaming-headlines')} ➔ Live RSS news headlines tracking major publisher updates and gaming industry news."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(game_embed)
-
-        # 12. Events Arena & Support Services Card
-        services_embed = discord.Embed(
-            title="🏟️  EVENT ARENA & SUPPORT SERVICES",
-            description=(
-                "*Participate in server-wide events, vote, or contact the staff team for help:*\n\n"
-                "📅  **Community Events Arena**\n"
-                f"• {get_link('event-calendar')} / {get_link('tournaments')} ➔ Keep track of server-wide tournaments and schedules.\n"
-                f"• {get_link('game-nights')} / {get_link('live-events')} ➔ Gather for multiplayer games, stages, and voice events.\n"
-                f"• {get_link('setup-wars')} / {get_link('competition-results')} ➔ Vote in our setup wars and view competition results.\n"
-                f"• {get_link('polls-and-votes')} ➔ cast your vote on server suggestions, additions, and updates.\n\n"
-                "🎫  **Resident Support & Feedback**\n"
-                f"• {support_link} ➔ Open a private ticket thread to reach staff for help, moderation requests, or reports.\n"
-                f"• {get_link('faq')} ➔ View detailed server guides and answers to frequently asked questions.\n"
-                f"• {get_link('suggestions')} ➔ Propose new features, channels, or ideas to improve the Estate.\n"
-                f"• {get_link('report-a-member')} ➔ Report citizens breaking bylaws or engaging in toxic conduct."
-            ),
-            colour=0xC9A84C,
-        )
-        embeds.append(services_embed)
-
-        # 13. Important Links Card
-        footer_embed = discord.Embed(
-            title="🔗  IMPORTANT LINKS",
-            description=(
-                f"• **Permanent Server Invite:** {config.SERVER_INVITE}\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "📜 *We recommend pinning this message for quick reference at any time. Welcome to the Estate!*"
-            ),
-            colour=0xC9A84C,
-        )
-        footer_embed.set_footer(text="The Richmen's · Est. 2024")
-        if config.RULES_BOTTOM_GIF:
-            footer_embed.set_image(url=config.RULES_BOTTOM_GIF)
-        embeds.append(footer_embed)
-
         try:
-            for embed in embeds:
-                await target.send(embed=embed)
-            # Send raw invite link at the bottom so Discord renders the invite embed card widget
-            await target.send(config.SERVER_INVITE)
+            await post_estate_guide_embeds(target, ctx.guild)
             await ctx.respond(f"✅ Information panel successfully posted to {target.mention}.", ephemeral=True)
             log.info(f"Information panel set up by {ctx.author} in #{target.name}")
+        except discord.Forbidden:
+            await ctx.respond("❌ Missing permissions to send messages in the target channel.", ephemeral=True)
+
+    # ── /setup-entrance ───────────────────────────────────────
+
+    @discord.slash_command(
+        name="setup-entrance",
+        description="Post the luxury Grand Entrance welcome card to #grand-entrance. Staff only."
+    )
+    @is_staff()
+    async def setup_entrance(
+        self,
+        ctx: discord.ApplicationContext,
+        channel: discord.Option(discord.TextChannel, "Channel to post in (default: current)", required=False),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        target = channel or ctx.channel
+        try:
+            await post_grand_entrance_embeds(target, ctx.guild)
+            await ctx.respond(f"✅ Grand Entrance welcome card posted to {target.mention}.", ephemeral=True)
+            log.info(f"Grand Entrance set up by {ctx.author} in #{target.name}")
+        except discord.Forbidden:
+            await ctx.respond("❌ Missing permissions to send messages in the target channel.", ephemeral=True)
+
+    # ── /setup-announcements ──────────────────────────────────
+
+    @discord.slash_command(
+        name="setup-announcements",
+        description="Post the Estate Announcement bulletin card to #announcement. Staff only."
+    )
+    @is_staff()
+    async def setup_announcements(
+        self,
+        ctx: discord.ApplicationContext,
+        channel: discord.Option(discord.TextChannel, "Channel to post in (default: current)", required=False),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        target = channel or ctx.channel
+        try:
+            await post_announcements_bulletin(target, ctx.guild)
+            await ctx.respond(f"✅ Announcement bulletin card posted to {target.mention}.", ephemeral=True)
+            log.info(f"Announcement bulletin set up by {ctx.author} in #{target.name}")
+        except discord.Forbidden:
+            await ctx.respond("❌ Missing permissions to send messages in the target channel.", ephemeral=True)
+
+    # ── /setup-news ───────────────────────────────────────────
+
+    @discord.slash_command(
+        name="setup-news",
+        description="Post the Estate Gazette & News Chronicle card to #estate-news. Staff only."
+    )
+    @is_staff()
+    async def setup_news(
+        self,
+        ctx: discord.ApplicationContext,
+        channel: discord.Option(discord.TextChannel, "Channel to post in (default: current)", required=False),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        target = channel or ctx.channel
+        try:
+            await post_estate_news_bulletin(target, ctx.guild)
+            await ctx.respond(f"✅ Estate News bulletin card posted to {target.mention}.", ephemeral=True)
+            log.info(f"Estate News set up by {ctx.author} in #{target.name}")
         except discord.Forbidden:
             await ctx.respond("❌ Missing permissions to send messages in the target channel.", ephemeral=True)
 

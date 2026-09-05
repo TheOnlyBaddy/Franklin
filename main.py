@@ -555,6 +555,101 @@ class ArchitectBot(discord.Bot):
                 except Exception as s_err:
                     log.error(f"Failed to auto-post Setup Lounge guide: {s_err}")
 
+            # 10. Auto-post Constitution & Rules if #the-constitution is empty
+            const_ch_id = config.Channels.CONSTITUTION
+            const_ch = guild.get_channel(const_ch_id) if const_ch_id else None
+            if not const_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "constitution" in clean_name or "rules" in clean_name:
+                        const_ch = ch
+                        break
+            if const_ch:
+                try:
+                    hist = await const_ch.history(limit=2).flatten()
+                    if not hist:
+                        from utils.estate_posters import post_constitution_embeds
+                        await post_constitution_embeds(const_ch)
+                        log.info(f"Auto-posted Constitution & Rules to #{const_ch.name} ({const_ch.id})")
+                except Exception as c_err:
+                    log.error(f"Failed to auto-post constitution: {c_err}")
+
+            # 11. Auto-post Estate Guide if #estate-guide is empty
+            guide_ch_id = config.Channels.ESTATE_GUIDE
+            guide_ch = guild.get_channel(guide_ch_id) if guide_ch_id else None
+            if not guide_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "estate-guide" in clean_name or "estateguide" in clean_name:
+                        guide_ch = ch
+                        break
+            if guide_ch:
+                try:
+                    hist = await guide_ch.history(limit=2).flatten()
+                    if not hist:
+                        from utils.estate_posters import post_estate_guide_embeds
+                        await post_estate_guide_embeds(guide_ch, guild)
+                        log.info(f"Auto-posted Estate Guide to #{guide_ch.name} ({guide_ch.id})")
+                except Exception as g_err:
+                    log.error(f"Failed to auto-post estate guide: {g_err}")
+
+            # 12. Auto-post Grand Entrance Welcome Card if #grand-entrance is empty
+            entrance_ch_id = config.Channels.GRAND_ENTRANCE
+            entrance_ch = guild.get_channel(entrance_ch_id) if entrance_ch_id else None
+            if not entrance_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "grand-entrance" in clean_name or "grandentrance" in clean_name or "welcome" in clean_name:
+                        entrance_ch = ch
+                        break
+            if entrance_ch:
+                try:
+                    hist = await entrance_ch.history(limit=2).flatten()
+                    if not hist:
+                        from utils.estate_posters import post_grand_entrance_embeds
+                        await post_grand_entrance_embeds(entrance_ch, guild)
+                        log.info(f"Auto-posted Grand Entrance to #{entrance_ch.name} ({entrance_ch.id})")
+                except Exception as e_err:
+                    log.error(f"Failed to auto-post grand entrance: {e_err}")
+
+            # 13. Auto-post Announcements Bulletin if #announcement is empty
+            ann_ch_id = config.Channels.ANNOUNCEMENTS
+            ann_ch = guild.get_channel(ann_ch_id) if ann_ch_id else None
+            if not ann_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "announcement" in clean_name or "announcements" in clean_name:
+                        ann_ch = ch
+                        break
+            if ann_ch:
+                try:
+                    hist = await ann_ch.history(limit=2).flatten()
+                    if not hist:
+                        from utils.estate_posters import post_announcements_bulletin
+                        await post_announcements_bulletin(ann_ch, guild)
+                        log.info(f"Auto-posted Announcements Bulletin to #{ann_ch.name} ({ann_ch.id})")
+                except Exception as a_err:
+                    log.error(f"Failed to auto-post announcements bulletin: {a_err}")
+
+            # 14. Auto-post Estate News Chronicle if #estate-news is empty
+            news_ch_id = config.Channels.ESTATE_NEWS
+            news_ch = guild.get_channel(news_ch_id) if news_ch_id else None
+            if not news_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "estate-news" in clean_name or "estatenews" in clean_name:
+                        news_ch = ch
+                        break
+            if news_ch:
+                try:
+                    hist = await news_ch.history(limit=2).flatten()
+                    if not hist:
+                        from utils.estate_posters import post_estate_news_bulletin
+                        await post_estate_news_bulletin(news_ch, guild)
+                        log.info(f"Auto-posted Estate News Bulletin to #{news_ch.name} ({news_ch.id})")
+                except Exception as n_err:
+                    log.error(f"Failed to auto-post estate news bulletin: {n_err}")
+
 
     async def on_application_command_error(
         self,
@@ -753,7 +848,8 @@ async def main() -> None:
         if cmd_name in [
             "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
             "leave", "tts", "records", "music", "analytics", "estateanalytics",
-            "setup-music-info", "setup-lounge-info"
+            "setup-music-info", "setup-lounge-info", "setup-info", "serverrules",
+            "setup-entrance", "setup-announcements", "setup-news"
         ] or "music" in cmd_name:
             return True
 
