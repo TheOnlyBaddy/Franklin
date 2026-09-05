@@ -304,18 +304,17 @@ XP Formula: `100 × level^1.5` per level threshold
 ### 🎙️ Voice Channel Text-to-Speech (TTS)
 | Command | Access | Description |
 |---------|--------|-------------|
-| `/tts [language]` | In-VC Members | Summon Franklin to join your Voice Channel and read text chat out loud (optional: select narrator voice) |
-| `/ttsvoice language` | In-VC Members | Change your personal narrator voice/language (35+ regional & foreign voices) |
-| `/leave` (or `/ttsleave`) | In-VC Members / Staff | Disconnects Franklin from the Voice Channel and terminates TTS session |
+| `/tts [language]` | In-VC Members | Summon Franklin to join your Voice Channel and read text chat out loud (optional: select narrator voice in one step) |
+| `/leave` | In-VC Members / Staff | Disconnects Franklin from the Voice Channel and terminates TTS session |
 
 ### 🎙️ Franklin Records — Anywhere Music Bot
 *High-fidelity music bot capable of joining any voice channel (except the 3 reserved radio stations).*
-*Commands strictly execute inside the VC's built-in text chat.*
+*Commands strictly execute inside the dedicated **`#music-commands`** (`1545642874358472715`) channel.*
 
 | Command | Access | Description |
 |---------|--------|-------------|
-| `/records` | In-VC Members | Summon Franklin Records to your current Voice Channel |
-| `/music join` | In-VC Members | Summon Franklin Records to your current Voice Channel |
+| `/records` | In-VC Members | Summon Franklin Records to your current Voice Channel (run in `#music-commands`) |
+| `/music join` | In-VC Members | Summon Franklin Records to your current Voice Channel (run in `#music-commands`) |
 | `/music play query` | In-VC Members | Join Voice Channel and stream/queue audio via YouTube, SoundCloud, or URL |
 | `/music pause` | In-VC Members | Pause Franklin Records playback |
 | `/music resume` | In-VC Members | Resume Franklin Records playback |
@@ -325,10 +324,11 @@ XP Formula: `100 × level^1.5` per level threshold
 | `/music nowplaying` | In-VC Members | Display active track dial card with interactive playback controls |
 | `/music loop` | In-VC Members | Toggle repeat loop for the current track |
 | `/music leave` | In-VC Members | Disconnect Franklin Records from the Voice Channel |
+| `/setup-music-info` | Staff | Post or refresh the official music directory guide in `#music-commands-info` |
 
 ### 📻 GTA V 24/7 Radio Station Music Network
 *3 dedicated bots locked to their assigned Voice Channels (`Radio Los Santos`, `West Coast Classics`, `Non-Stop-Pop FM`).*
-*Commands strictly execute inside the VC's built-in text chat.*
+*Commands strictly execute inside each station's Voice Channel built-in text chat only.*
 
 | Command | Access | Description |
 |---------|--------|-------------|

@@ -585,7 +585,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 20 — Voice Channel Text-to-Speech (TTS)
 
-**Commands Tested:** `/tts`, `/ttsvoice`, `/leave`, `/ttsleave`
+**Commands Tested:** `/tts`, `/leave`
 
 1. **Strict Channel Restriction Test:**
    * In a regular text channel (e.g. `#the-lounge`), run `/tts`.
@@ -599,7 +599,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
    * Have a member outside the voice channel send a message in that VC chat.
    * *Expected:* Skipped (only members physically in the VC are vocalized).
 4. **Changing Language / Accent:**
-   * Run `/ttsvoice` (or `/tts language:<name>`).
+   * Run `/tts language:<name>`.
    * Autocomplete search for `Hindi`, `Japanese`, `Spanish`, `British English`, etc.
    * *Expected:* Voice automatically updates to that language's native female AI voice model with a gold confirmation card.
 5. **Auto-Leave on Empty VC:**
@@ -621,7 +621,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
      - Rich presences show: `Listening to 106.1 FM · Modern Hip-Hop & Rap`, `Listening to 95.6 FM · Golden Era 90s West Coast`, `Listening to 100.7 FM · Pop, Dance & Hits`.
 2. **Strict Voice Channel Chat Binding:**
    * Inside a general channel (e.g. `#the-lounge`), run `/play song_title`.
-   * *Expected:* Ephemerally rejects: `❌ Wrong Radio Station Channel! This command only works inside the Radio Los Santos Voice Channel's built-in text chat`.
+   * *Expected:* Ephemerally rejects: `❌ Wrong Radio Station Channel! The /play command is for designated 24/7 Radio Voice Channels...`.
 3. **Playing Music in VC Built-in Chat:**
    * Join `Radio Los Santos` VC (`1503441915096469715`).
    * Open the VC's built-in text chat.
@@ -642,27 +642,28 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 22 — Franklin Records (Anywhere Music Bot)
 
-**Commands Tested:** `/records`, `/music join`, `/music play`, `/music pause`, `/music resume`, `/music skip`, `/music stop`, `/music queue`, `/music nowplaying`, `/music loop`, `/music leave`
+**Commands Tested:** `/records`, `/music join`, `/music play`, `/music pause`, `/music resume`, `/music skip`, `/music stop`, `/music queue`, `/music nowplaying`, `/music loop`, `/music leave`, `/setup-music-info`
 
-1. **VC Chat Constraint & VC Presence:**
-   * Run `/music play query:test` in a regular text channel (e.g. `#the-lounge`).
-   * *Expected:* Ephemerally rejects: `❌ Command Restricted! The /music commands can only be executed inside a Voice Channel's built-in text chat!`.
-   * Run `/music play` inside a VC text chat while NOT connected to that VC.
-   * *Expected:* Ephemerally rejects: `❌ You must be actively connected to [VC Name] to use Franklin Records!`.
+1. **Dedicated Channel Constraint (#music-commands 1545642874358472715):**
+   * Run `/music play query:test` in a regular text channel (e.g. `#the-lounge`) or inside a VC built-in chat.
+   * *Expected:* Ephemerally rejects: `❌ Command Restricted! Franklin Records /music commands can only be executed in <#1545642874358472715>!`.
+   * Run `/music play` inside `#music-commands` (`1545642874358472715`) while NOT connected to any VC.
+   * *Expected:* Ephemerally rejects: `❌ You must be connected to a Voice Channel for Franklin Records to join!`.
 2. **Reserved 24/7 Radio Station Protection:**
    * Connect to one of the 3 designated Radio Voice Channels (e.g. `Radio Los Santos`).
-   * Run `/music play query:test` inside its chat.
-   * *Expected:* Ephemerally rejects: `❌ Reserved Radio Channel! Franklin Records cannot join this Voice Channel because it is permanently reserved for Radio Los Santos. Use /play here instead!`.
-3. **Any-VC Music Playback:**
+   * Run `/music play query:test` in `#music-commands`.
+   * *Expected:* Ephemerally rejects: `❌ Reserved Radio Channel! Franklin Records cannot join Radio Los Santos because it is permanently reserved for GTA V 24/7 Radio. Connect to that channel and use /play in its voice chat!`.
+3. **Any-VC Music Playback via #music-commands:**
    * Join any other Voice Channel (e.g. `🔊 Chill Lounge` or `🔊 Squad 1`).
-   * Open the VC's built-in text chat and run:
+   * In `#music-commands` (`1545642874358472715`), run:
      ```text
      /music play query:The Weeknd - Blinding Lights
      ```
-   * *Expected:* Franklin Records connects, self-deafens (`🎧`), posts the gold-branded vinyl album player card with interactive buttons (`⏯️ Pause/Resume`, `⏭️ Skip`, `🔁 Loop Track`, `📜 Queue`, `⏹️ Stop`), and plays high-fidelity audio.
+   * *Expected:* Franklin Records connects to your active VC, self-deafens (`🎧`), and posts the gold-branded vinyl album player card with interactive buttons (`⏯️ Pause/Resume`, `⏭️ Skip`, `🔁 Loop Track`, `📜 Queue`, `⏹️ Stop`) in `#music-commands`!
 4. **Interactive Controls & Auto-Leave:**
    * Test buttons (`⏯️ Pause/Resume`, `⏭️ Skip`, `🔁 Loop Track`, `📜 Queue`, `⏹️ Stop`).
    * Disconnect all human members from the VC.
+   * *Expected:* Franklin Records automatically leaves the Voice Channel and clears its state after the channel becomes empty.
    * *Expected:* Franklin Records automatically leaves the Voice Channel and clears its state after the channel becomes empty.
 
 ---

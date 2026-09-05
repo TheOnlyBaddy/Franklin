@@ -280,6 +280,22 @@ class ArchitectBot(discord.Bot):
                 except Exception as e:
                     log.error(f"Failed to dynamically create bot-status channel: {e}")
 
+            # 4. Auto-post Music Command Guide if #music-commands-info is empty
+            music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO or 1503441871395881080
+            music_info_ch = guild.get_channel(music_info_ch_id)
+            if not music_info_ch:
+                music_info_ch = discord.utils.get(guild.text_channels, name="music-commands-info")
+            if music_info_ch:
+                try:
+                    hist = await music_info_ch.history(limit=2).flatten()
+                    if not hist:
+                        from cogs.music import build_music_commands_info_embeds
+                        embeds = build_music_commands_info_embeds()
+                        await music_info_ch.send(embeds=embeds)
+                        log.info(f"Auto-posted Music System Guide to #{music_info_ch.name} ({music_info_ch.id})")
+                except Exception as mi_err:
+                    log.error(f"Failed to auto-post music guide: {mi_err}")
+
 
     async def on_application_command_error(
         self,
@@ -461,9 +477,16 @@ async def main() -> None:
         if isinstance(ctx.channel, discord.VoiceChannel):
             return True
 
+        # In #music-commands-info: only setup-music-info is allowed (it's a guide/info channel)
+        music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO or 1503441871395881080
+        if ctx.channel.id == music_info_ch_id or ("music-commands-info" in getattr(ctx.channel, "name", "").lower()):
+            if cmd_name == "setup-music-info":
+                return True
+            raise ChannelRestrictionError()
+
         if cmd_name in [
             "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
-            "leave", "tts", "ttsvoice", "ttsleave", "records", "music", "analytics", "estateanalytics"
+            "leave", "tts", "records", "music", "analytics", "estateanalytics", "setup-music-info"
         ] or "music" in cmd_name:
             return True
 
