@@ -82,8 +82,8 @@ def welcome(member: discord.Member) -> discord.Embed:
     claim_status_ch = member.guild.get_channel(config.Channels.CLAIM_STATUS)
     lounge_ch = member.guild.get_channel(config.Channels.LOUNGE)
 
-    claim_mention = claim_status_ch.mention if claim_status_ch else "<#1488192064763072674>"
-    lounge_mention = lounge_ch.mention if lounge_ch else "<#1488192243121782834>"
+    claim_mention = claim_status_ch.mention if claim_status_ch else "#claim-your-status"
+    lounge_mention = lounge_ch.mention if lounge_ch else "#the-lounge"
 
     e = _base(Colours.GOLD)
     e.title = "⚜️  ESTATE ENTRANCE SECURED  ⚜️"

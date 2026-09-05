@@ -529,8 +529,8 @@ def build_music_commands_info_embed() -> discord.Embed:
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "### 🎙️ 1. FRANKLIN RECORDS — ANYWHERE MUSIC BOT\n"
             "*High-fidelity on-demand audio that can join any general voice channel on the estate.*\n\n"
-            f"📍 **Command Channel:** <#{config.Channels.MUSIC_COMMANDS or 1545642874358472715}>\n"
-            f"*(All Franklin Records commands must be run in <#{config.Channels.MUSIC_COMMANDS or 1545642874358472715}>)*\n\n"
+            f"📍 **Command Channel:** <#{config.Channels.MUSIC_COMMANDS}>\n"
+            f"*(All Franklin Records commands must be run in <#{config.Channels.MUSIC_COMMANDS}>)*\n\n"
             "**Commands:**\n"
             "• `/music play <query>` — Join your VC & play/queue tracks (YouTube, SoundCloud, URLs)\n"
             "• `/music join` or `/records` — Summon Franklin Records to your current Voice Channel\n"
@@ -595,10 +595,10 @@ class MusicCog(commands.Cog):
 
     async def _verify_music_channel(self, ctx: discord.ApplicationContext) -> bool:
         """Enforce strictly that /music commands are run inside #music-commands."""
-        music_ch_id = config.Channels.MUSIC_COMMANDS or 1545642874358472715
+        music_ch_id = config.Channels.MUSIC_COMMANDS
 
         # 1. Must be run in the dedicated #music-commands channel
-        if ctx.channel.id != music_ch_id:
+        if not music_ch_id or ctx.channel.id != music_ch_id:
             await ctx.respond(
                 "❌ **Command Restricted!**\n"
                 f"Franklin Records `/music` commands can **only** be executed in <#{music_ch_id}>!\n"
@@ -848,8 +848,10 @@ class MusicCog(commands.Cog):
     @is_staff()
     async def setup_music_info(self, ctx: discord.ApplicationContext):
         await ctx.defer(ephemeral=True)
-        info_ch_id = config.Channels.MUSIC_COMMANDS_INFO or 1503441871395881080
-        info_ch = ctx.guild.get_channel(info_ch_id)
+        info_ch_id = config.Channels.MUSIC_COMMANDS_INFO
+        if not info_ch_id:
+            await ctx.respond("❌ CHANNEL_MUSIC_COMMANDS_INFO is not configured in `.env`!", ephemeral=True)
+            return
         if not info_ch:
             try:
                 info_ch = await ctx.guild.fetch_channel(info_ch_id)

@@ -281,8 +281,8 @@ class ArchitectBot(discord.Bot):
                     log.error(f"Failed to dynamically create bot-status channel: {e}")
 
             # 4. Auto-post Music Command Guide if #music-commands-info is empty
-            music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO or 1503441871395881080
-            music_info_ch = guild.get_channel(music_info_ch_id)
+            music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO
+            music_info_ch = guild.get_channel(music_info_ch_id) if music_info_ch_id else None
             if not music_info_ch:
                 music_info_ch = discord.utils.get(guild.text_channels, name="music-commands-info")
             if music_info_ch:
@@ -536,8 +536,8 @@ class ArchitectBot(discord.Bot):
                     log.error(f"Failed to auto-post ticket concierge: {t_err}")
 
             # 9. Auto-post Setup Lounge Guide if #setup-lounge-info is empty
-            setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO or 1545662146547810414
-            setup_info_ch = guild.get_channel(setup_info_ch_id)
+            setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO
+            setup_info_ch = guild.get_channel(setup_info_ch_id) if setup_info_ch_id else None
             if not setup_info_ch:
                 for ch in guild.text_channels:
                     clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
@@ -737,15 +737,15 @@ async def main() -> None:
             return True
 
         # In #music-commands-info: only setup-music-info is allowed (it's a guide/info channel)
-        music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO or 1503441871395881080
-        if ctx.channel.id == music_info_ch_id or ("music-commands-info" in getattr(ctx.channel, "name", "").lower()):
+        music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO
+        if (music_info_ch_id and ctx.channel.id == music_info_ch_id) or ("music-commands-info" in getattr(ctx.channel, "name", "").lower()):
             if cmd_name == "setup-music-info":
                 return True
             raise ChannelRestrictionError()
 
         # In #setup-lounge-info: only setup-lounge-info is allowed (it's a guide/info channel)
-        setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO or 1545662146547810414
-        if ctx.channel.id == setup_info_ch_id or ("setup-lounge-info" in getattr(ctx.channel, "name", "").lower()):
+        setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO
+        if (setup_info_ch_id and ctx.channel.id == setup_info_ch_id) or ("setup-lounge-info" in getattr(ctx.channel, "name", "").lower()):
             if cmd_name in ("setup-lounge-info", "setup_lounge_info_cmd"):
                 return True
             raise ChannelRestrictionError()
