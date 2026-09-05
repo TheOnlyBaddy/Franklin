@@ -289,12 +289,251 @@ class ArchitectBot(discord.Bot):
                 try:
                     hist = await music_info_ch.history(limit=2).flatten()
                     if not hist:
-                        from cogs.music import build_music_commands_info_embeds
-                        embeds = build_music_commands_info_embeds()
-                        await music_info_ch.send(embeds=embeds)
+                        from cogs.music import build_music_commands_info_embed
+                        embed = build_music_commands_info_embed()
+                        await music_info_ch.send(embed=embed)
                         log.info(f"Auto-posted Music System Guide to #{music_info_ch.name} ({music_info_ch.id})")
                 except Exception as mi_err:
                     log.error(f"Failed to auto-post music guide: {mi_err}")
+
+            # 5. Auto-post Verification panel if #verify is empty
+            verify_ch_id = config.Channels.VERIFY
+            verify_ch = guild.get_channel(verify_ch_id) if verify_ch_id else None
+            if not verify_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "verify" in clean_name or "verification" in clean_name:
+                        verify_ch = ch
+                        break
+            if verify_ch:
+                try:
+                    hist = await verify_ch.history(limit=2).flatten()
+                    if not hist:
+                        from cogs.verification import VerifyButton
+                        # Top Banner
+                        if config.VERIFY_TOP_GIF:
+                            top_embed = discord.Embed(colour=0xC9A84C)
+                            top_embed.set_image(url=config.VERIFY_TOP_GIF)
+                            await verify_ch.send(embed=top_embed)
+
+                        # Welcome Embed
+                        welcome_embed = discord.Embed(
+                            title="✨  WELCOME TO THE RICHMEN'S ESTATE  ✨",
+                            description=(
+                                "*You stand at the gates of one of Discord's most refined, premier, and luxury communities.*\n\n"
+                                "**The Richmen's Estate** is an exclusive, high-end sanctuary tailored specifically for gamers, broadcasters, content creators, and hardware setup enthusiasts who appreciate class and quality.\n\n"
+                                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                                "⚜️  **WHAT AWAITS YOU INSIDE:**\n\n"
+                                "🎮  `GAMING HUB` — Elite GTA, Valorant, and Minecraft lobbies\n"
+                                "🎙️  `CREATOR INITIATIVE` — Spotlight, broadcasting, & live support\n"
+                                "🖥️  `THE BARONY` — Premium hardware displays & tech showcases\n"
+                                "🏆  `EXCLUSIVE EVENTS` — High-stakes tournaments & epic giveaways\n"
+                                "📈  `XP ASCENSION` — Dynamic ranking system (Castaway ➔ King)\n"
+                                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                                "👇 *Please review the sacred laws below to unlock your entrance.*"
+                            ),
+                            colour=0xC9A84C,
+                        )
+                        welcome_embed.set_footer(text="The Richmen's · Est. 2024")
+
+                        # Rules Embed
+                        rules_embed = discord.Embed(
+                            title="⚜️  THE CONSTITUTION  ⚜️",
+                            description=(
+                                "*Welcome to The Richmen's Estate. Our community operates under a strict code of conduct to preserve class, respect, and luxury. By verifying, you pledge to uphold these laws.*\n\n"
+                                "━━━━━━━━━━━━━━━━━━━━━━"
+                            ),
+                            colour=0xC9A84C,
+                        )
+                        rules = [
+                            ("💎  Ⅰ.  RESPECT ALL MEMBERS", "Treat every gentleman and lady with dignity. Harassment, discrimination, toxic behavior, and targeted abuse of any kind will not be tolerated."),
+                            ("🔇  Ⅱ.  NO SPAM & FLOODING", "Maintain refined conversation. Do not flood chat with repetitive messages, excessive emojis, images, or mass mentions."),
+                            ("🔞  Ⅲ.  NO NSFW / EXPLICIT CONTENT", "The Estate maintains a clean, sophisticated environment. Sharing explicit, graphic, or adult content of any form is strictly forbidden."),
+                            ("📢  Ⅳ.  NO SELF-PROMOTION", "No advertising of other servers, social media, products, or channels without formal approval from the Board of Directors."),
+                            ("📜  Ⅴ.  FOLLOW DISCORD ToS", "All residents must adhere strictly to the Discord Terms of Service and Community Guidelines at all times."),
+                        ]
+                        for name, value in rules:
+                            rules_embed.add_field(name=name, value=value, inline=False)
+                        rules_embed.add_field(
+                            name="━━━━━━━━━━━━━━━━━━━━━━",
+                            value="📜 *Full rules are available in 📜・the-constitution after verification.*",
+                            inline=False,
+                        )
+                        rules_embed.set_footer(text="The Richmen's · Est. 2024")
+
+                        # Passageway & Verify Button Embed
+                        claim_ch = guild.get_channel(config.Channels.CLAIM_STATUS)
+                        claim_mention = claim_ch.mention if claim_ch else "💎・claim-your-status"
+                        verify_embed = discord.Embed(
+                            title="🔐  SECURE PASSAGEWAY",
+                            description=(
+                                "*Click the button below to authenticate your residency and unlock all estate channels.*\n\n"
+                                "⚠️ *By clicking Verify, you formally pledge to uphold The Constitution and its guidelines.*\n\n"
+                                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                                "📌 **IMPORTANT RESIDENT MEMO:**\n"
+                                f"Once verified, make sure to claim your profile interests, platforms, regions, and ranks in {claim_mention} to fully customize your experience!"
+                            ),
+                            colour=0xC9A84C,
+                        )
+                        verify_embed.set_footer(text="The Richmen's · Est. 2024")
+
+                        await verify_ch.send(embed=welcome_embed)
+                        await verify_ch.send(embed=rules_embed)
+                        await verify_ch.send(embed=verify_embed, view=VerifyButton())
+                        log.info(f"Auto-posted Verification Panels to #{verify_ch.name} ({verify_ch.id})")
+                except Exception as v_err:
+                    log.error(f"Failed to auto-post verification panel: {v_err}")
+
+            # 6. Auto-post Role Selection Panels if #claim-your-status is empty
+            roles_ch_id = config.Channels.CLAIM_STATUS
+            roles_ch = guild.get_channel(roles_ch_id) if roles_ch_id else None
+            if not roles_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "claim-status" in clean_name or "claim-your-status" in clean_name or "roles" in clean_name:
+                        roles_ch = ch
+                        break
+            if roles_ch:
+                try:
+                    hist = await roles_ch.history(limit=2).flatten()
+                    if not hist:
+                        from cogs.roles import PANELS
+                        if config.ROLES_TOP_GIF:
+                            top_embed = discord.Embed(colour=0xC9A84C)
+                            top_embed.set_image(url=config.ROLES_TOP_GIF)
+                            await roles_ch.send(embed=top_embed)
+
+                        header = discord.Embed(
+                            title="⚜️  THE RESIDENT REGISTRY  ⚜️",
+                            description=(
+                                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                                "*Welcome to the Estate registry. Define your identity, interests, platforms, regions, and credentials below. Your selections will customize your access, profile tags, and notifications across our luxury lounges.*\n\n"
+                                "📌  **ESSENTIAL GUIDANCE FOR RESIDENTS:**\n"
+                                "• **Interactions:** All buttons act as toggles. Click once to claim a role, click again to remove it.\n"
+                                "• **Exclusivity:** You may only claim **one Region, one Age, and one Gender** role at a time.\n"
+                                "• **Ranks Menu:** Activating any game title will auto-grant you the general `Gamer` role and pop up a temporary rank claim dashboard.\n\n"
+                                "━━━━━━━━━━━━━━━━━━━━━━"
+                            ),
+                            colour=0xC9A84C,
+                        )
+                        header.set_footer(text="The Richmen's · Est. 2024")
+                        await roles_ch.send(embed=header)
+
+                        for p_embed, view_builder in PANELS:
+                            await roles_ch.send(embed=p_embed, view=view_builder())
+
+                        if config.ROLES_BOTTOM_GIF:
+                            bottom_embed = discord.Embed(colour=0xC9A84C)
+                            bottom_embed.set_image(url=config.ROLES_BOTTOM_GIF)
+                            await roles_ch.send(embed=bottom_embed)
+                        log.info(f"Auto-posted Role Selection Panels to #{roles_ch.name} ({roles_ch.id})")
+                except Exception as r_err:
+                    log.error(f"Failed to auto-post role selection panels: {r_err}")
+
+            # 7. Auto-post Spotlight Directory if #spotlight-info is empty
+            spotlight_ch_id = config.Channels.SPOTLIGHT
+            spotlight_ch = guild.get_channel(spotlight_ch_id) if spotlight_ch_id else None
+            if not spotlight_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "spotlight" in clean_name:
+                        spotlight_ch = ch
+                        break
+            if spotlight_ch:
+                try:
+                    hist = await spotlight_ch.history(limit=2).flatten()
+                    if not hist:
+                        from cogs.youtube import CREATORS, CREATOR_SLOGANS, fetch_youtube_channel_stats
+                        import aiohttp
+
+                        if config.SPOTLIGHT_TOP_GIF:
+                            banner_embed = discord.Embed(colour=0xC9A84C)
+                            banner_embed.set_image(url=config.SPOTLIGHT_TOP_GIF)
+                            await spotlight_ch.send(embed=banner_embed)
+
+                        creator_stats = {}
+                        async with aiohttp.ClientSession() as session:
+                            tasks = [fetch_youtube_channel_stats(session, yt_id) for yt_id, _, _ in CREATORS]
+                            results = await asyncio.gather(*tasks, return_exceptions=True)
+                            for (yt_id, name, _), res in zip(CREATORS, results):
+                                if isinstance(res, dict):
+                                    creator_stats[name] = res
+                                else:
+                                    creator_stats[name] = {"avatar": None, "subscribers": "N/A", "videos": "N/A"}
+
+                        embeds = []
+                        dir_embed = discord.Embed(
+                            title="⚜️  THE SPOTLIGHT DIRECTORY  ⚜️",
+                            description=(
+                                "*Welcome to The Richmen's Spotlight. The Estate is proud to feature our premier content "
+                                "creators, broadcasters, and gaming legends. Below is the official directory of our "
+                                "resident creators. Step into their worlds, check out their live stats, and show your support!*\n\n"
+                                "━━━━━━━━━━━━━━━━━━━━━━"
+                            ),
+                            colour=0xC9A84C,
+                        )
+                        embeds.append(dir_embed)
+
+                        for yt_id, name, discord_ch_id in CREATORS:
+                            ch_mention = f"<#{discord_ch_id}>" if discord_ch_id else "Not Configured"
+                            yt_url = f"https://www.youtube.com/channel/{yt_id}"
+                            slogan = CREATOR_SLOGANS.get(name, "A brand new video has landed! Check it out below.")
+                            stats = creator_stats.get(name, {"avatar": None, "subscribers": "N/A", "videos": "N/A"})
+                            subs = stats.get("subscribers", "N/A")
+                            vids = stats.get("videos", "N/A")
+
+                            creator_embed = discord.Embed(
+                                title=f"🎥  {name.upper()}",
+                                description=(
+                                    f"*{slogan}*\n\n"
+                                    f"📊  **CHANNEL STATISTICS**\n"
+                                    f"• **Subscribers:** `{subs}`\n"
+                                    f"• **Total Uploads:** `{vids}`\n\n"
+                                    f"🌐  **ESTATE INTERACTION**\n"
+                                    f"• **Notification Logs:** {ch_mention}\n"
+                                    f"• **Direct Link:** [YouTube Channel]({yt_url})"
+                                ),
+                                colour=0xC9A84C,
+                            )
+                            if stats.get("avatar"):
+                                creator_embed.set_thumbnail(url=stats["avatar"])
+                            embeds.append(creator_embed)
+
+                        await spotlight_ch.send(embeds=embeds)
+                        log.info(f"Auto-posted Spotlight Directory to #{spotlight_ch.name} ({spotlight_ch.id})")
+                except Exception as sp_err:
+                    log.error(f"Failed to auto-post spotlight directory: {sp_err}")
+
+            # 8. Auto-post Ticket Concierge if #support is empty
+            support_ch_id = config.Channels.SUPPORT
+            support_ch = guild.get_channel(support_ch_id) if support_ch_id else None
+            if not support_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "support" in clean_name or "tickets" in clean_name:
+                        support_ch = ch
+                        break
+            if support_ch:
+                try:
+                    hist = await support_ch.history(limit=2).flatten()
+                    if not hist:
+                        from cogs.tickets import OpenTicketButton
+                        ticket_embed = discord.Embed(
+                            title="🎫  Support Concierge",
+                            description=(
+                                "Need assistance from the estate staff?\n\n"
+                                "Click the button below to open a private support ticket.\n"
+                                "A staff member will attend to you shortly.\n\n"
+                                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                                "Please keep one ticket open at a time."
+                            ),
+                            colour=0xC9A84C,
+                        )
+                        ticket_embed.set_footer(text="The Richmen's · Est. 2024")
+                        await support_ch.send(embed=ticket_embed, view=OpenTicketButton())
+                        log.info(f"Auto-posted Ticket Concierge to #{support_ch.name} ({support_ch.id})")
+                except Exception as t_err:
+                    log.error(f"Failed to auto-post ticket concierge: {t_err}")
 
 
     async def on_application_command_error(

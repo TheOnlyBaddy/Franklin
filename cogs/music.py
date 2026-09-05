@@ -519,42 +519,32 @@ def create_franklin_records_bot() -> FranklinRecordsBot | None:
     return None
 
 
-def build_music_commands_info_embeds() -> list[discord.Embed]:
-    """Build the official gold-embellished music directory guide for #music-commands-info."""
-    embed1 = discord.Embed(
-        title="🎵  THE RICHMEN'S MUSIC NETWORK  🎵",
+def build_music_commands_info_embed() -> discord.Embed:
+    """Build the official gold-embellished music directory guide for #music-commands-info as 1 cohesive embed."""
+    embed = discord.Embed(
+        title="🎵  THE RICHMEN'S MUSIC & AUDIO NETWORK  🎵",
         description=(
             "Welcome to **The Richmen's Estate Audio Network**! 🔊\n"
-            "We provide two distinct, high-fidelity music systems tailored for our estate:\n\n"
+            "We provide two distinct music systems tailored for our estate:\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "### 🎙️ 1. FRANKLIN RECORDS — ANYWHERE MUSIC BOT\n"
             "*High-fidelity on-demand audio that can join any general voice channel on the estate.*\n\n"
             f"📍 **Command Channel:** <#{config.Channels.MUSIC_COMMANDS or 1545642874358472715}>\n"
-            f"*(All Franklin Records commands must be executed in <#{config.Channels.MUSIC_COMMANDS or 1545642874358472715}>)*\n\n"
+            f"*(All Franklin Records commands must be run in <#{config.Channels.MUSIC_COMMANDS or 1545642874358472715}>)*\n\n"
             "**Commands:**\n"
             "• `/music play <query>` — Join your VC & play/queue tracks (YouTube, SoundCloud, URLs)\n"
             "• `/music join` or `/records` — Summon Franklin Records to your current Voice Channel\n"
-            "• `/music pause` — Pause active audio playback\n"
-            "• `/music resume` — Resume paused audio\n"
+            "• `/music pause` / `/music resume` — Pause or resume active audio playback\n"
             "• `/music skip` — Skip the current playing track\n"
             "• `/music stop` — Stop playback and purge the queue\n"
-            "• `/music queue` — View all upcoming tracks in the queue\n"
+            "• `/music queue` — View upcoming tracks in the queue\n"
             "• `/music nowplaying` — View track details & interactive control buttons\n"
             "• `/music loop` — Toggle repeat loop on the current song\n"
             "• `/music leave` — Disconnect Franklin Records from the VC\n\n"
-            "💡 **How to Listen:**\n"
-            "1. Connect to any general Voice Channel (e.g. `🔊 Grand Lounge`, `🔊 Squad 1`).\n"
-            f"2. Head to <#{config.Channels.MUSIC_COMMANDS or 1545642874358472715}> and type `/music play <song name>`.\n"
-            "3. Franklin Records joins your voice channel and streams studio-grade audio!"
-        ),
-        colour=ESTATE_GOLD
-    )
-
-    embed2 = discord.Embed(
-        title="📻  2. GTA V 24/7 RADIO STATIONS",
-        description=(
-            "Three dedicated, non-stop radio stations streaming 24 hours a day in reserved lounges!\n\n"
+            "💡 **How to Listen:** Connect to any general VC, head to `#music-commands`, and run `/music play <song>`!\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "### 📻 2. GTA V 24/7 RADIO STATIONS\n"
+            "Three dedicated, non-stop radio stations streaming 24 hours a day in reserved lounges!\n\n"
             "📍 **Designated Radio Lounges:**\n"
             f"• <#{config.RadioStations.RADIO_LOS_SANTOS['channel_id']}> — **Radio Los Santos (106.1 FM)**\n"
             f"• <#{config.RadioStations.WEST_COAST_CLASSICS['channel_id']}> — **West Coast Classics (95.6 FM)**\n"
@@ -562,26 +552,24 @@ def build_music_commands_info_embeds() -> list[discord.Embed]:
             "📍 **How to Control Radio Stations:**\n"
             "1. Connect inside one of the 3 radio Voice Channels above.\n"
             "2. Click the **speech bubble icon** on the Voice Channel to open its built-in text chat.\n"
-            "3. Use the station commands directly inside that VC chat:\n\n"
-            "**Station Commands:**\n"
-            "• `/play <query>` — Search and stream a song on that radio station\n"
-            "• `/pause` — Pause the station stream\n"
-            "• `/resume` — Resume playback\n"
-            "• `/skip` — Skip to the next song\n"
-            "• `/stop` — Stop and purge the station queue\n"
-            "• `/queue` — View upcoming queued tracks\n"
-            "• `/nowplaying` — View the live radio dial card & buttons (`⏯️`, `⏭️`, `⏹️`, `🔁`, `📜`)\n\n"
+            "3. Use `/play <query>` directly inside that VC chat to add songs to the radio queue.\n"
+            "4. Use `/pause`, `/resume`, `/skip`, `/stop`, `/queue`, and `/nowplaying` inside that VC chat.\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "### 🎤 3. VOICE CHANNEL TEXT-TO-SPEECH (Franklin TTS)\n"
             "• Connect to any Voice Channel, click its speech bubble icon, and run `/tts`!\n"
-            "• Text messages sent in that VC chat by active listeners are read aloud in HD natural AI voice.\n"
-            "• Set your preferred voice anytime: `/tts language:<name>` (35+ regional & foreign voices).\n"
+            "• Messages sent in that VC chat are read aloud in HD natural AI voice.\n"
+            "• Set your preferred voice anytime: `/tts language:<name>` (35+ voices).\n"
             "• Disconnect Franklin anytime with `/leave`."
         ),
-        colour=0x2B2D31
+        colour=ESTATE_GOLD
     )
-    embed2.set_footer(text="The Richmen's Estate · Audio Network Guide", icon_url=VINYL_LOGO_URL)
-    return [embed1, embed2]
+    embed.set_footer(text="The Richmen's Estate · Audio Network Guide", icon_url=VINYL_LOGO_URL)
+    return embed
+
+
+def build_music_commands_info_embeds() -> list[discord.Embed]:
+    """Compatibility wrapper returning a list with the single combined embed."""
+    return [build_music_commands_info_embed()]
 
 
 # ── Music Controller Cog ──────────────────────────────────────
