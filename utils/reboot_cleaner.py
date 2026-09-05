@@ -11,9 +11,9 @@ import discord
 
 log = logging.getLogger("architect.reboot")
 
-async def safe_purge_channel(channel: discord.TextChannel) -> int:
+async def safe_purge_channel(channel: discord.abc.Messageable) -> int:
     """
-    Purges messages from a channel safely, respecting Discord's rate limits.
+    Purges messages from a text or voice channel safely, respecting Discord's rate limits.
     Separates messages under 14 days old (bulk deletable) from older messages.
     """
     purged_count = 0
@@ -26,7 +26,7 @@ async def safe_purge_channel(channel: discord.TextChannel) -> int:
         async for msg in channel.history(limit=None):
             messages.append(msg)
     except Exception as e:
-        log.error(f"Error fetching history for #{channel.name}: {e}")
+        log.error(f"Error fetching history for {getattr(channel, 'name', channel)}: {e}")
         return -2
 
     if not messages:
@@ -50,69 +50,74 @@ async def safe_purge_channel(channel: discord.TextChannel) -> int:
         for i in range(0, len(to_bulk), 100):
             chunk = to_bulk[i:i+100]
             try:
-                await channel.delete_messages(chunk)
+                if hasattr(channel, "delete_messages"):
+                    await channel.delete_messages(chunk)
+                else:
+                    for m in chunk:
+                        await m.delete()
+                        await asyncio.sleep(0.3)
                 purged_count += len(chunk)
                 # Sleep briefly between bulk delete requests to avoid rate limits
                 await asyncio.sleep(1.0)
             except discord.HTTPException as e:
-                log.error(f"Error bulk deleting chunk in #{channel.name}: {e}")
+                log.error(f"Error bulk deleting chunk in {getattr(channel, 'name', channel)}: {e}")
                 # Fallback to individual delete if bulk fails
                 to_individual.extend(chunk)
                 
-    # Individual delete messages older than 14 days
+    # Individually delete messages older than 14 days (Discord forbids bulk delete for >14d)
     if to_individual:
         for msg in to_individual:
             try:
                 await msg.delete()
                 purged_count += 1
-                # Discord allows ~1-2 deletes per second per channel.
-                # A 1.2s delay keeps the bot safely below the limit.
-                await asyncio.sleep(1.2)
+                # Discord rate limit for single message delete is ~5/sec per route
+                await asyncio.sleep(0.35)
             except discord.NotFound:
-                pass
+                pass  # Message already gone
             except discord.Forbidden:
-                log.error(f"Permission Denied to delete message in #{channel.name}")
-                break
+                log.warning(f"Forbidden to delete message {msg.id} in {getattr(channel, 'name', channel)}")
             except discord.HTTPException as e:
                 if e.status == 429:
-                    # Dynamically sleep based on retry_after header, default to 5s
-                    retry_after = getattr(e, 'retry_after', 5.0)
-                    log.warning(f"Rate limited in #{channel.name}. Sleeping for {retry_after}s...")
-                    await asyncio.sleep(retry_after + 0.5)
-                    # Retry deleting the message once
+                    # Rate limit hit, back off dynamically
+                    retry_after = getattr(e, 'retry_after', 2.0)
+                    log.warning(f"Rate limited during individual delete, waiting {retry_after:.1f}s...")
+                    await asyncio.sleep(retry_after)
                     try:
                         await msg.delete()
                         purged_count += 1
-                        await asyncio.sleep(1.2)
                     except Exception:
                         pass
                 else:
-                    log.error(f"HTTP error during delete in #{channel.name}: {e}")
+                    log.error(f"HTTP error during delete in {getattr(channel, 'name', channel)}: {e}")
                     
     return purged_count
 
 async def perform_server_reboot(guild: discord.Guild) -> dict[str, int]:
     """
-    Clears the content of all text channels in the guild.
+    Clears the content of all text channels and voice channel text chats in the guild.
     Does not delete or nuke any channel (retains IDs, settings, permissions, etc.).
     Returns a dictionary of purged channel names and count of messages removed.
     """
     results = {}
     log.warning(f"⚠️ Starting full server reboot clear in: {guild.name}")
     
-    # We iterate over text channels and purge them
-    for channel in guild.text_channels:
+    # Combine text channels and voice channels (which have built-in text chat)
+    all_channels = list(guild.text_channels) + list(guild.voice_channels)
+    
+    for channel in all_channels:
+        prefix = "🔊 " if isinstance(channel, discord.VoiceChannel) else "#"
+        label = f"{prefix}{channel.name}"
         try:
-            log.info(f"Reboot Purging: #{channel.name} ({channel.id})")
+            log.info(f"Reboot Purging: {label} ({channel.id})")
             purged = await safe_purge_channel(channel)
-            results[channel.name] = purged
+            results[label] = purged
             if purged >= 0:
-                log.info(f"✅ Purged {purged} messages from #{channel.name}")
+                log.info(f"✅ Purged {purged} messages from {label}")
         except discord.Forbidden:
-            results[channel.name] = -1
-            log.error(f"❌ Permission Denied: Cannot purge #{channel.name}")
+            results[label] = -1
+            log.error(f"❌ Permission Denied: Cannot purge {label}")
         except Exception as e:
-            results[channel.name] = -2
-            log.error(f"❌ Error purging #{channel.name}: {e}")
+            results[label] = -2
+            log.error(f"❌ Error purging {label}: {e}")
             
     return results

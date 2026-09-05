@@ -531,11 +531,16 @@ class ModerationCog(commands.Cog):
 
     # ── /purge ────────────────────────────────────────────────
 
-    @discord.slash_command(name="purge", description="Delete messages in bulk. Soldier+ only.")
+    @discord.slash_command(name="purge", description="Delete messages in bulk from text or voice channel chats. Soldier+ only.")
     async def purge(
         self,
         ctx: discord.ApplicationContext,
         amount: discord.Option(int, "Number of messages to delete (1–100)", required=True),
+        channel: discord.Option(
+            discord.abc.GuildChannel,
+            "Target channel to purge (text or voice channel, defaults to current)",
+            required=False
+        ) = None,
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -543,16 +548,29 @@ class ModerationCog(commands.Cog):
             await ctx.respond("❌ Soldier or above only.", ephemeral=True)
             return
 
-        amount = max(1, min(amount, 100))
-        deleted = await ctx.channel.purge(limit=amount)
+        target = channel or ctx.channel
+        if not hasattr(target, "purge"):
+            await ctx.respond("❌ The selected channel does not support message purging.", ephemeral=True)
+            return
 
+        amount = max(1, min(amount, 100))
+        try:
+            deleted = await target.purge(limit=amount)
+        except discord.Forbidden:
+            await ctx.respond(f"❌ Permission Denied: I lack permission to manage messages in {target.mention}.", ephemeral=True)
+            return
+        except discord.HTTPException as e:
+            await ctx.respond(f"❌ Failed to purge messages in {target.mention}: {e}", ephemeral=True)
+            return
+
+        ch_type = "Voice Channel chat" if isinstance(target, discord.VoiceChannel) else "channel"
         log_embed = server_log(
             "Messages Purged",
-            f"**{len(deleted)}** messages deleted in {ctx.channel.mention} by {ctx.author.mention}.",
+            f"**{len(deleted)}** messages deleted in {ch_type} {target.mention} by {ctx.author.mention}.",
             0xE74C3C,
         )
         await post_to_incident_log(ctx.guild, log_embed)
-        await ctx.respond(f"✅ Deleted **{len(deleted)}** messages.", ephemeral=True)
+        await ctx.respond(f"✅ Deleted **{len(deleted)}** messages in {target.mention}.", ephemeral=True)
 
     # ── /report ───────────────────────────────────────────────
 
