@@ -441,13 +441,3 @@ def create_radio_bots() -> list[RadioStationBot]:
     return bots
 
 
-# Re-export Franklin Records utilities
-from radio.franklin_records import (
-    FranklinRecordsBot,
-    FranklinRecordsPlayer,
-    FranklinRecordsControlView,
-    get_franklin_records_player,
-    get_franklin_records_bot,
-    create_franklin_records_bot,
-)
-

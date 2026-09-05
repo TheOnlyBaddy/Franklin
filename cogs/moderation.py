@@ -638,31 +638,25 @@ class ModerationCog(commands.Cog):
         humans = member.guild.member_count - bots
         total = member.guild.member_count
 
-        if member.bot:
-            event_title = "🤖  Bot Integrated"
-            subject_label = f"**Bot:** {member.mention} (`{member.id}`)"
-            colour = 0x3498DB
-        else:
-            event_title = "📋  Member Joined"
-            subject_label = f"**Member:** {member.mention} (`{member.id}`)"
-            colour = 0x2ECC71
+        title = "Bot Added" if member.bot else "Member Joined"
+        target_label = "**Bot:**" if member.bot else "**Member:**"
 
         embed = server_log(
-            event_title,
+            title,
             (
-                f"{subject_label}\n"
+                f"{target_label} {member.mention} (`{member.id}`)\n"
                 f"**Account Created:** {member.created_at.strftime('%Y-%m-%d')}\n"
-                f"**Total Population:** {total}\n"
-                f"**Human Members:** {humans}\n"
-                f"**Bot Residents:** {bots}"
+                f"**Members:** {humans}\n"
+                f"**Bots:** {bots}\n"
+                f"**Total:** {total}"
             ),
-            colour,
+            0x2ECC71,
         )
         await channel.send(embed=embed)
 
         # Update estate-analytics channel topic with live census
         try:
-            new_topic = f"📊 Estate Population: {humans} Humans | {bots} Bots | {total} Total"
+            new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
             if channel.topic != new_topic:
                 await channel.edit(topic=new_topic, reason="Automated: Updated live estate analytics census")
         except Exception:
@@ -680,30 +674,24 @@ class ModerationCog(commands.Cog):
         humans = member.guild.member_count - bots
         total = member.guild.member_count
 
-        if member.bot:
-            event_title = "🤖  Bot Removed"
-            subject_label = f"**Bot:** {member.name} (`{member.id}`)"
-            colour = 0xE67E22
-        else:
-            event_title = "📋  Member Left"
-            subject_label = f"**Member:** {member.name} (`{member.id}`)"
-            colour = 0xE74C3C
+        title = "Bot Removed" if member.bot else "Member Left"
+        target_label = "**Bot:**" if member.bot else "**Member:**"
 
         embed = server_log(
-            event_title,
+            title,
             (
-                f"{subject_label}\n"
-                f"**Total Population:** {total}\n"
-                f"**Human Members:** {humans}\n"
-                f"**Bot Residents:** {bots}"
+                f"{target_label} {member.name} (`{member.id}`)\n"
+                f"**Members:** {humans}\n"
+                f"**Bots:** {bots}\n"
+                f"**Total:** {total}"
             ),
-            colour,
+            0xE74C3C,
         )
         await channel.send(embed=embed)
 
         # Update estate-analytics channel topic with live census
         try:
-            new_topic = f"📊 Estate Population: {humans} Humans | {bots} Bots | {total} Total"
+            new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
             if channel.topic != new_topic:
                 await channel.edit(topic=new_topic, reason="Automated: Updated live estate analytics census")
         except Exception:

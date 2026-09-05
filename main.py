@@ -547,8 +547,9 @@ async def main() -> None:
 
     # Initialize GTA V 24/7 Radio Station Bots & Franklin Records Bot
     import radio.manager as radio_mgr
+    from cogs.music import create_franklin_records_bot
     radio_bots = radio_mgr.create_radio_bots()
-    fr_bot = radio_mgr.create_franklin_records_bot()
+    fr_bot = create_franklin_records_bot()
     if fr_bot:
         radio_bots.append(fr_bot)
     radio_tasks = []

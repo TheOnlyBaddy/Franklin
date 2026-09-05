@@ -250,7 +250,8 @@ class StatsCog(commands.Cog):
         import config
         import database.failover as failover
         from database.models import BotLeaderLock
-        from radio.manager import get_radio_bot_by_channel, get_franklin_records_player, get_franklin_records_bot
+        from radio.manager import get_radio_bot_by_channel
+        from cogs.music import get_franklin_records_player, get_franklin_records_bot
 
         host_emoji, host_name = failover.get_instance_display()
         instance_name, priority = failover.get_instance_info()
