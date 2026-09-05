@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  THE ARCHITECT BOT — cogs/auto_poster.py
 #  Autonomous Auto-Poster & Self-Healing Channel Manager
 #  Monitors permanent estate channels and automatically posts

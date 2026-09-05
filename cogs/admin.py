@@ -16,6 +16,7 @@
 #  /shutdown       — Cleanly shut down the bot (Godfather only)
 # ============================================================
 
+import asyncio
 import logging
 import platform
 from datetime import datetime, timezone
