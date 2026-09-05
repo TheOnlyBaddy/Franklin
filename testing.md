@@ -585,13 +585,13 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 20 — Voice Channel Text-to-Speech (TTS)
 
-**Commands Tested:** `/join`, `/leave`, `/tts language`, `/tts lan`
+**Commands Tested:** `/tts`, `/ttsvoice`, `/leave`, `/ttsleave`
 
 1. **Strict Channel Restriction Test:**
-   * In a regular text channel (e.g. `#the-lounge`), run `/join`.
-   * *Expected:* The command ephemerally rejects with `❌ /join must be executed inside your Voice Channel's built-in text chat, not in regular text channels!`.
+   * In a regular text channel (e.g. `#the-lounge`), run `/tts`.
+   * *Expected:* The command ephemerally rejects with `❌ /tts must be executed inside your Voice Channel's built-in text chat, not in regular text channels!`.
 2. **Joining Voice & Binding Chat:**
-   * Join a Voice Channel (e.g. `🔊 Grand Lounge`), click the speech bubble icon to open its built-in chat, and run `/join`.
+   * Join a Voice Channel (e.g. `🔊 Grand Lounge`), click the speech bubble icon to open its built-in chat, and run `/tts`.
    * *Expected:* Franklin joins the Voice Channel, self-deafens, and replies with `🎤 TTS System Active (Bound to built-in VC Chat)`.
 3. **Speech Playback & Active Member Filter:**
    * Send a text message inside the VC chat while inside the VC.
@@ -599,7 +599,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
    * Have a member outside the voice channel send a message in that VC chat.
    * *Expected:* Skipped (only members physically in the VC are vocalized).
 4. **Changing Language / Accent:**
-   * Run `/tts language` (or `/tts lan`).
+   * Run `/ttsvoice` (or `/tts language:<name>`).
    * Autocomplete search for `Hindi`, `Japanese`, `Spanish`, `British English`, etc.
    * *Expected:* Voice automatically updates to that language's native female AI voice model with a gold confirmation card.
 5. **Auto-Leave on Empty VC:**
@@ -642,7 +642,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 22 — Franklin Records (Anywhere Music Bot)
 
-**Commands Tested:** `/music play`, `/music pause`, `/music resume`, `/music skip`, `/music stop`, `/music queue`, `/music nowplaying`, `/music loop`, `/music leave`
+**Commands Tested:** `/records`, `/music join`, `/music play`, `/music pause`, `/music resume`, `/music skip`, `/music stop`, `/music queue`, `/music nowplaying`, `/music loop`, `/music leave`
 
 1. **VC Chat Constraint & VC Presence:**
    * Run `/music play query:test` in a regular text channel (e.g. `#the-lounge`).

@@ -463,7 +463,7 @@ async def main() -> None:
 
         if cmd_name in [
             "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
-            "join", "leave", "tts", "music", "analytics", "estateanalytics"
+            "leave", "tts", "ttsvoice", "ttsleave", "records", "music", "analytics", "estateanalytics"
         ] or "music" in cmd_name:
             return True
 

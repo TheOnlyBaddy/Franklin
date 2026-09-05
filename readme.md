@@ -304,11 +304,27 @@ XP Formula: `100 × level^1.5` per level threshold
 ### 🎙️ Voice Channel Text-to-Speech (TTS)
 | Command | Access | Description |
 |---------|--------|-------------|
-| `/join` | In-VC Members | Bot joins your current Voice Channel and binds strictly to its built-in chat |
-| `/leave` | In-VC Members / Staff | Disconnects the bot from the Voice Channel and terminates TTS session |
-| `/tts language [language]` | In-VC Members | Change narrator language (auto-switches to matching native female AI model) |
-| `/tts lan [language]` | In-VC Members | Short alias for `/tts language` |
-| `/tts voice [language]` | In-VC Members | Backward-compatible alias for `/tts language` |
+| `/tts [language]` | In-VC Members | Summon Franklin to join your Voice Channel and read text chat out loud (optional: select narrator voice) |
+| `/ttsvoice language` | In-VC Members | Change your personal narrator voice/language (35+ regional & foreign voices) |
+| `/leave` (or `/ttsleave`) | In-VC Members / Staff | Disconnects Franklin from the Voice Channel and terminates TTS session |
+
+### 🎙️ Franklin Records — Anywhere Music Bot
+*High-fidelity music bot capable of joining any voice channel (except the 3 reserved radio stations).*
+*Commands strictly execute inside the VC's built-in text chat.*
+
+| Command | Access | Description |
+|---------|--------|-------------|
+| `/records` | In-VC Members | Summon Franklin Records to your current Voice Channel |
+| `/music join` | In-VC Members | Summon Franklin Records to your current Voice Channel |
+| `/music play query` | In-VC Members | Join Voice Channel and stream/queue audio via YouTube, SoundCloud, or URL |
+| `/music pause` | In-VC Members | Pause Franklin Records playback |
+| `/music resume` | In-VC Members | Resume Franklin Records playback |
+| `/music skip` | In-VC Members | Skip the currently playing track |
+| `/music stop` | In-VC Members | Stop playback and clear the Franklin Records queue |
+| `/music queue` | In-VC Members | View upcoming tracks in the Franklin Records queue |
+| `/music nowplaying` | In-VC Members | Display active track dial card with interactive playback controls |
+| `/music loop` | In-VC Members | Toggle repeat loop for the current track |
+| `/music leave` | In-VC Members | Disconnect Franklin Records from the Voice Channel |
 
 ### 📻 GTA V 24/7 Radio Station Music Network
 *3 dedicated bots locked to their assigned Voice Channels (`Radio Los Santos`, `West Coast Classics`, `Non-Stop-Pop FM`).*
@@ -316,7 +332,7 @@ XP Formula: `100 × level^1.5` per level threshold
 
 | Command | Access | Description |
 |---------|--------|-------------|
-| `/play query` | Connected VC Members | Search and queue/play audio via YouTube, SoundCloud, or URL |
+| `/play query` | Connected VC Members | Search and queue/play audio via YouTube, SoundCloud, or URL on this radio station |
 | `/pause` | Connected VC Members | Pause current station audio stream |
 | `/resume` | Connected VC Members | Resume paused audio stream |
 | `/skip` | Connected VC Members | Skip the currently playing track |

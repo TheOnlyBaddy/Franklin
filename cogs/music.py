@@ -702,7 +702,12 @@ class MusicCog(commands.Cog):
         else:
             await ctx.respond("❌ Franklin Records failed to connect to your Voice Channel.", ephemeral=True)
 
-    @music_group.command(name="play", description="Play or queue a song with Franklin Records in your current Voice Channel")
+    @discord.slash_command(name="records", description="Summon Franklin Records to your current Voice Channel")
+    async def records_join_cmd(self, ctx: discord.ApplicationContext):
+        """Top-level shortcut to summon Franklin Records."""
+        await self.music_join(ctx)
+
+    @music_group.command(name="play", description="Join Voice Channel and play or queue a song with Franklin Records")
     async def music_play(
         self,
         ctx: discord.ApplicationContext,

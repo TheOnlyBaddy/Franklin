@@ -11,6 +11,7 @@ import tempfile
 import uuid
 import discord
 from discord.ext import commands
+import config
 from utils.checks import is_staff
 
 log = logging.getLogger("architect.tts")
@@ -86,6 +87,13 @@ TTS_LANGUAGES = {
 }
 
 DEFAULT_VOICE = "en-IN-NeerjaExpressiveNeural"
+
+# Allotted GTA V Radio voice channels — TTS is blocked here to avoid conflicts with 24/7 radio bots
+ALLOTTED_RADIO_VCS = {
+    config.RadioStations.RADIO_LOS_SANTOS.get("channel_id"): config.RadioStations.RADIO_LOS_SANTOS.get("name"),
+    config.RadioStations.WEST_COAST_CLASSICS.get("channel_id"): config.RadioStations.WEST_COAST_CLASSICS.get("name"),
+    config.RadioStations.NON_STOP_POP_FM.get("channel_id"): config.RadioStations.NON_STOP_POP_FM.get("name"),
+}
 
 
 class TTSSession:
@@ -280,52 +288,136 @@ class TTSCog(commands.Cog):
 
     # ── Slash Commands ────────────────────────────────────────────
 
-    tts_group = discord.SlashCommandGroup(
-        name="tts",
-        description="Text-to-Speech controls for Voice Channels"
-    )
+    async def _language_autocomplete(self, ctx: discord.AutocompleteContext) -> list[str]:
+        """Provide autocomplete search for all 35+ Indian and foreign languages."""
+        query = ctx.value.lower() if ctx.value else ""
+        matches = [name for name in TTS_LANGUAGES.keys() if query in name.lower()]
+        return matches[:25]
+
+    async def _change_language_impl(self, ctx: discord.ApplicationContext, language: str) -> None:
+        """Change the personal TTS language/voice for the user."""
+        await ctx.defer(ephemeral=True)
+
+        # Lookup either exact display name or code
+        voice_code = TTS_LANGUAGES.get(language)
+        if not voice_code:
+            # Fallback search if partial match
+            match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
+            if match:
+                voice_code = match
+            else:
+                await ctx.respond(
+                    f"❌ Unknown language `{language}`. Use `/ttsvoice` and pick from the list.",
+                    ephemeral=True
+                )
+                return
+
+        display_name = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
+
+        # Save this user's personal voice preference (per-user, not session-wide)
+        self.user_voices[ctx.author.id] = voice_code
+
+        embed = discord.Embed(
+            title="🌐  Personal TTS Voice Set",
+            description=(
+                f"Your narrator voice is now set to **{display_name}**! 🎙️\n\n"
+                f"• Whenever **you** type in VC chat, everyone will hear your words spoken in **{display_name}**.\n"
+                f"• Other members will continue speaking in their own chosen languages."
+            ),
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
+        await ctx.respond(embed=embed, ephemeral=True)
 
     @discord.slash_command(
-        name="join",
-        description="Join your current Voice Channel and start reading text messages from VC chat out loud."
+        name="tts",
+        description="Summon Franklin to join your Voice Channel and read text chat out loud."
     )
-    @tts_group.command(
-        name="join",
-        description="Join your current Voice Channel and start reading text messages from VC chat out loud."
-    )
-    async def tts_join(self, ctx: discord.ApplicationContext) -> None:
+    async def tts_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        language: discord.Option(
+            str,
+            "Narrator voice/language (optional, e.g. Hindi, Japanese, French, Indian English)",
+            autocomplete=_language_autocomplete,
+            required=False,
+            default=None
+        ) = None
+    ) -> None:
         await ctx.defer(ephemeral=True)
 
         if not ctx.author.voice or not ctx.author.voice.channel:
-            await ctx.respond("❌ You must be connected to a Voice Channel to use `/join`.", ephemeral=True)
+            await ctx.respond("❌ You must be connected to a Voice Channel to use `/tts`.", ephemeral=True)
             return
 
         target_vc = ctx.author.voice.channel
         guild_id = ctx.guild.id
 
-        # Enforce that /join can ONLY be run from inside the Voice Channel's built-in text chat
+        # Enforce that /tts can ONLY be run from inside the Voice Channel's built-in text chat
         if ctx.channel.id != target_vc.id:
             await ctx.respond(
-                f"❌ `/join` must be executed inside **{target_vc.name}**'s built-in text chat, not in regular text channels!\n"
+                f"❌ `/tts` must be executed inside **{target_vc.name}**'s built-in text chat, not in regular text channels!\n"
                 f"*(Click the speech bubble icon on **{target_vc.name}** to open its chat)*",
                 ephemeral=True
             )
             return
 
+        # Check if allotted 24/7 GTA V radio channel
+        if ctx.channel.id in ALLOTTED_RADIO_VCS:
+            station_name = ALLOTTED_RADIO_VCS[ctx.channel.id]
+            await ctx.respond(
+                f"❌ **Reserved Radio Channel!**\n"
+                f"Franklin TTS cannot join this Voice Channel because it is permanently reserved for **{station_name}**.\n"
+                f"• Use `/tts` in any other Voice Channel's built-in text chat!",
+                ephemeral=True
+            )
+            return
+
+        # If user passed a language, update personal preference
+        voice_desc = None
+        if language:
+            voice_code = TTS_LANGUAGES.get(language)
+            if not voice_code:
+                match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
+                if match:
+                    voice_code = match
+            if voice_code:
+                self.user_voices[ctx.author.id] = voice_code
+                voice_desc = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
+
         # Check if bot is already connected to voice in this guild
         vc = ctx.guild.voice_client
-        if vc and vc.is_connected():
-            try:
-                if vc.channel.id != target_vc.id:
-                    await vc.move_to(target_vc)
-            except Exception as e:
-                log.warning(f"Failed to move voice client, reconnecting: {e}")
+        if vc and vc.is_connected() and guild_id in self.sessions:
+            if vc.channel.id == target_vc.id:
+                desc = f"Franklin is already active in **{target_vc.name}**! 🔊\n\n"
+                desc += f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat)*\n"
+                if voice_desc:
+                    desc += f"**Your Voice:** {voice_desc} 🎙️\n"
+                desc += (
+                    "**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
+                    "• Send messages in this chat to hear them spoken\n"
+                    "• Change your voice anytime with `/ttsvoice` or `/tts language:<name>`\n"
+                    "• Disconnect Franklin with `/leave`"
+                )
+                embed = discord.Embed(
+                    title="🎤  TTS System Active",
+                    description=desc,
+                    colour=0xC9A84C,
+                )
+                embed.set_footer(text="The Richmen's Estate · TTS System")
+                await ctx.respond(embed=embed, ephemeral=True)
+                return
+            else:
                 try:
-                    await vc.disconnect(force=True)
-                except Exception:
-                    pass
-                await asyncio.sleep(1.0)
-                vc = None
+                    await vc.move_to(target_vc)
+                except Exception as e:
+                    log.warning(f"Failed to move voice client, reconnecting: {e}")
+                    try:
+                        await vc.disconnect(force=True)
+                    except Exception:
+                        pass
+                    await asyncio.sleep(1.0)
+                    vc = None
 
         if not vc or not vc.is_connected():
             try:
@@ -346,12 +438,16 @@ class TTSCog(commands.Cog):
         session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
         self.sessions[guild_id] = session
 
+        user_voice_display = voice_desc or next((k for k, v in TTS_LANGUAGES.items() if v == self.user_voices.get(ctx.author.id, DEFAULT_VOICE)), "🇮🇳 Indian English")
         embed = discord.Embed(
             title="🎤  TTS System Active",
             description=(
                 f"Franklin has joined **{target_vc.name}**! 🔊\n\n"
                 f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat Only)*\n"
-                f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*"
+                f"**Your Voice:** {user_voice_display} 🎙️\n"
+                f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
+                f"• Change your voice anytime with `/ttsvoice` or `/tts language:<name>`\n"
+                f"• Disconnect Franklin with `/leave`"
             ),
             colour=0xC9A84C,
         )
@@ -360,10 +456,22 @@ class TTSCog(commands.Cog):
         log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound strictly to VC chat")
 
     @discord.slash_command(
-        name="leave",
-        description="Disconnect Franklin from the Voice Channel and stop TTS."
+        name="ttsvoice",
+        description="Change your personal narrator voice/language for Franklin TTS."
     )
-    @tts_group.command(
+    async def tts_voice(
+        self,
+        ctx: discord.ApplicationContext,
+        language: discord.Option(
+            str,
+            "Type or select the language (e.g. Hindi, Japanese, French, Indian English)",
+            autocomplete=_language_autocomplete,
+            required=True
+        )
+    ) -> None:
+        await self._change_language_impl(ctx, language)
+
+    @discord.slash_command(
         name="leave",
         description="Disconnect Franklin from the Voice Channel and stop TTS."
     )
@@ -387,98 +495,13 @@ class TTSCog(commands.Cog):
         await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"{ctx.author} stopped TTS in guild {ctx.guild.name}")
 
-    async def _language_autocomplete(self, ctx: discord.AutocompleteContext) -> list[str]:
-        """Provide autocomplete search for all 35+ Indian and foreign languages."""
-        query = ctx.value.lower() if ctx.value else ""
-        matches = [name for name in TTS_LANGUAGES.keys() if query in name.lower()]
-        return matches[:25]
-
-    async def _change_language_impl(self, ctx: discord.ApplicationContext, language: str) -> None:
-        """Change the personal TTS language/voice for the user."""
-        await ctx.defer(ephemeral=True)
-
-        # Lookup either exact display name or code
-        voice_code = TTS_LANGUAGES.get(language)
-        if not voice_code:
-            # Fallback search if partial match
-            match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
-            if match:
-                voice_code = match
-            else:
-                await ctx.respond(
-                    f"❌ Unknown language `{language}`. Use `/tts language` or `/tts lan` and pick from the list.",
-                    ephemeral=True
-                )
-                return
-
-        display_name = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
-
-        # Save this user's personal voice preference (per-user, not session-wide)
-        self.user_voices[ctx.author.id] = voice_code
-
-        # NOTE: We intentionally do NOT update session.voice here — that is the global
-        # fallback for users who haven't set a personal preference yet.  Changing one
-        # person's voice must not override the default for everyone else.
-
-        embed = discord.Embed(
-            title="🌐  Personal TTS Voice Set",
-            description=(
-                f"Your narrator voice is now set to **{display_name}**! 🎙️\n\n"
-                f"• Whenever **you** type, everyone in the voice channel will hear your words spoken in **{display_name}**.\n"
-                f"• Other members will continue speaking in their own chosen languages."
-            ),
-            colour=0xC9A84C,
-        )
-        embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
-        await ctx.respond(embed=embed, ephemeral=True)
-
-    @tts_group.command(
-        name="language",
-        description="Change the AI narrator language (Indian regional & top foreign languages)."
+    @discord.slash_command(
+        name="ttsleave",
+        description="Disconnect Franklin from the Voice Channel and stop TTS."
     )
-    async def tts_language(
-        self,
-        ctx: discord.ApplicationContext,
-        language: discord.Option(
-            str,
-            "Type or select the language (e.g. Hindi, Japanese, French, Indian English)",
-            autocomplete=_language_autocomplete,
-            required=True
-        )
-    ) -> None:
-        await self._change_language_impl(ctx, language)
+    async def tts_leave_alias(self, ctx: discord.ApplicationContext) -> None:
+        await self.tts_leave(ctx)
 
-    @tts_group.command(
-        name="lan",
-        description="Shortcut for /tts language to change the narrator language."
-    )
-    async def tts_lan(
-        self,
-        ctx: discord.ApplicationContext,
-        language: discord.Option(
-            str,
-            "Type or select the language (e.g. Hindi, Japanese, French, Indian English)",
-            autocomplete=_language_autocomplete,
-            required=True
-        )
-    ) -> None:
-        await self._change_language_impl(ctx, language)
-
-    @tts_group.command(
-        name="voice",
-        description="Alias for /tts language."
-    )
-    async def tts_voice(
-        self,
-        ctx: discord.ApplicationContext,
-        language: discord.Option(
-            str,
-            "Type or select the language",
-            autocomplete=_language_autocomplete,
-            required=True
-        )
-    ) -> None:
-        await self._change_language_impl(ctx, language)
 
 
 def setup(bot: discord.Bot) -> None:
