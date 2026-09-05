@@ -180,8 +180,11 @@ def mod_action(
     }
     e = _base(colour_map.get(action, Colours.INFO))
     e.title = f"{icon_map.get(action, '⚙️')}  {action.upper()}"
-    e.add_field(name="Member", value=f"{target.mention} (`{target.id}`)", inline=False)
-    e.add_field(name="Moderator", value=moderator.mention, inline=True)
+    target_mention = getattr(target, "mention", str(target))
+    target_id = getattr(target, "id", "Unknown")
+    mod_mention = getattr(moderator, "mention", str(moderator) if moderator else "Estate Staff")
+    e.add_field(name="Member", value=f"{target_mention} (`{target_id}`)", inline=False)
+    e.add_field(name="Moderator", value=mod_mention, inline=True)
     if duration:
         e.add_field(name="Duration", value=duration, inline=True)
     e.add_field(name="Reason", value=reason or "No reason provided.", inline=False)

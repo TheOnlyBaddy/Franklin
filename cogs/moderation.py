@@ -114,10 +114,16 @@ async def send_punishment_dm(
         log.info(f"📨 Successfully delivered {action} DM to {member} ({member.id})")
         return True
     except discord.Forbidden as e:
-        if getattr(e, "code", None) == 50278:
+        code = getattr(e, "code", None)
+        if code == 50278:
             log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — user no longer shares a mutual guild with bot (Discord Error 50278).")
+        elif code == 50007:
+            log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — direct messages cannot be delivered (Discord Error 50007 / Privacy settings).")
         else:
-            log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — user has direct messages disabled or blocked.")
+            log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — user has direct messages disabled or blocked (Code {code}).")
+        return False
+    except discord.HTTPException as e:
+        log.warning(f"⚠️ Discord HTTP exception while DMing {member} ({member.id}) for {action}: {e}")
         return False
     except Exception as e:
         log.warning(f"⚠️ Failed sending {action} DM to {member} ({member.id}): {e}")
@@ -222,6 +228,17 @@ class ModerationCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
+        self._handled_actions: dict[tuple[int, str], float] = {}
+
+    def _is_already_handled(self, user_id: int, action: str) -> bool:
+        now = datetime.now(timezone.utc).timestamp()
+        # Evict entries older than 600s
+        self._handled_actions = {k: ts for k, ts in self._handled_actions.items() if now - ts < 600}
+        return (user_id, action) in self._handled_actions
+
+    def _mark_handled(self, user_id: int, action: str) -> None:
+        now = datetime.now(timezone.utc).timestamp()
+        self._handled_actions[(user_id, action)] = now
 
     # ── /warn ─────────────────────────────────────────────────
 
@@ -503,11 +520,30 @@ class ModerationCog(commands.Cog):
             extra_details="You have been removed from the server. You may rejoin with an active invite link.",
         )
 
+        # Mark as handled so on_member_remove doesn't duplicate incident log
+        self._mark_handled(member.id, "kick")
+
         try:
             await member.kick(reason=reason)
         except discord.Forbidden:
             await ctx.respond("❌ Missing permissions to kick this member.", ephemeral=True)
             return
+
+        # Record to database
+        try:
+            async with await get_session() as session:
+                session.add(ModerationAction(
+                    guild_id=ctx.guild.id,
+                    user_id=member.id,
+                    moderator_id=ctx.author.id,
+                    action="kick",
+                    reason=reason,
+                    created_at=datetime.now(timezone.utc),
+                    active=True,
+                ))
+                await session.commit()
+        except Exception as db_err:
+            log.error(f"Failed to record /kick to DB: {db_err}")
 
         dm_note = "📨 DM notification delivered to user." if dm_sent else "⚠️ Could not DM user (their direct messages are closed or disabled)."
         log_embed = mod_embed("kick", member, ctx.author, reason)
@@ -541,11 +577,30 @@ class ModerationCog(commands.Cog):
             extra_details="This ban is permanent. You cannot rejoin unless appealed to Estate Command.",
         )
 
+        # Mark as handled so on_member_remove/on_member_ban don't duplicate incident log
+        self._mark_handled(member.id, "ban")
+
         try:
             await member.ban(reason=reason, delete_message_days=delete_days)
         except discord.Forbidden:
             await ctx.respond("❌ Missing permissions to ban this member.", ephemeral=True)
             return
+
+        # Record to database
+        try:
+            async with await get_session() as session:
+                session.add(ModerationAction(
+                    guild_id=ctx.guild.id,
+                    user_id=member.id,
+                    moderator_id=ctx.author.id,
+                    action="ban",
+                    reason=reason,
+                    created_at=datetime.now(timezone.utc),
+                    active=True,
+                ))
+                await session.commit()
+        except Exception as db_err:
+            log.error(f"Failed to record /ban to DB: {db_err}")
 
         dm_note = "📨 DM notification delivered to user." if dm_sent else "⚠️ Could not DM user (their direct messages are closed or disabled)."
         log_embed = mod_embed("ban", member, ctx.author, reason)
@@ -572,6 +627,7 @@ class ModerationCog(commands.Cog):
         try:
             uid = int(user_id)
             user = await self.bot.fetch_user(uid)
+            self._mark_handled(user.id, "unban")
             await ctx.guild.unban(user, reason=reason)
         except ValueError:
             await ctx.respond("❌ Invalid user ID.", ephemeral=True)
@@ -582,6 +638,22 @@ class ModerationCog(commands.Cog):
         except discord.Forbidden:
             await ctx.respond("❌ Missing permissions to unban.", ephemeral=True)
             return
+
+        # Record to database
+        try:
+            async with await get_session() as session:
+                session.add(ModerationAction(
+                    guild_id=ctx.guild.id,
+                    user_id=user.id,
+                    moderator_id=ctx.author.id,
+                    action="unban",
+                    reason=reason,
+                    created_at=datetime.now(timezone.utc),
+                    active=False,
+                ))
+                await session.commit()
+        except Exception as db_err:
+            log.error(f"Failed to record /unban to DB: {db_err}")
 
         log_embed = mod_embed("unban", user, ctx.author, reason)
         await post_to_incident_log(ctx.guild, log_embed)
@@ -736,29 +808,211 @@ class ModerationCog(commands.Cog):
         except Exception:
             pass
 
-    # ── Auto-Log: Member Leave & Manual Kick Detection ────────
+    # ── Auto-Log: Member Leave, Manual Kick & Ban Detection ────
+
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member) -> None:
-        channel = member.guild.get_channel(CH_ESTATE_ANALYTICS)
+        guild = member.guild
+        bots = sum(1 for m in guild.members if m.bot)
+        humans = guild.member_count - bots
+        total = guild.member_count
+
+        # If a bot was removed, log immediately to estate-analytics and return
+        if member.bot:
+            channel = guild.get_channel(CH_ESTATE_ANALYTICS)
+            if channel:
+                embed = server_log(
+                    "Bot Removed",
+                    (
+                        f"**Bot:** {member.name} (`{member.id}`)\n"
+                        f"**Members:** {humans}\n"
+                        f"**Bots:** {bots}\n"
+                        f"**Total:** {total}"
+                    ),
+                    0xE74C3C,
+                )
+                try:
+                    await channel.send(embed=embed)
+                except Exception:
+                    pass
+            return
+
+        departure_type = "left"  # "left" | "kick" | "ban"
+        audit_user = None
+        audit_reason = "No reason specified"
+
+        already_handled_kick = self._is_already_handled(member.id, "kick")
+        already_handled_ban = self._is_already_handled(member.id, "ban")
+
+        if already_handled_ban:
+            departure_type = "ban"
+        elif already_handled_kick:
+            departure_type = "kick"
+        else:
+            # Poll audit logs with backoff (up to 3 attempts) to account for Discord eventual consistency
+            for attempt in range(3):
+                await asyncio.sleep(0.8 if attempt == 0 else 1.5)
+
+                # 1. Check for recent Ban
+                try:
+                    async for entry in guild.audit_logs(limit=10, action=discord.AuditLogAction.ban):
+                        target_id = getattr(entry.target, "id", None) or getattr(entry, "_target_id", None)
+                        time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
+                        if target_id == member.id and abs(time_diff) < 300:
+                            departure_type = "ban"
+                            audit_user = entry.user
+                            audit_reason = entry.reason or "No reason specified"
+                            break
+                except Exception as e:
+                    log.warning(f"Audit log ban check notice: {e}")
+
+                if departure_type == "ban":
+                    break
+
+                # 2. Check for recent Kick
+                try:
+                    async for entry in guild.audit_logs(limit=10, action=discord.AuditLogAction.kick):
+                        target_id = getattr(entry.target, "id", None) or getattr(entry, "_target_id", None)
+                        time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
+                        if target_id == member.id and abs(time_diff) < 300:
+                            departure_type = "kick"
+                            audit_user = entry.user
+                            audit_reason = entry.reason or "No reason specified"
+                            break
+                except Exception as e:
+                    log.warning(f"Audit log kick check notice: {e}")
+
+                if departure_type == "kick":
+                    break
+
+        # Process manual kick if detected and not already recorded by slash command
+        if departure_type == "kick" and not already_handled_kick:
+            self._mark_handled(member.id, "kick")
+            mod_user = audit_user or "Estate Staff"
+            is_bot_action = getattr(audit_user, "id", None) == self.bot.user.id
+            if not is_bot_action:
+                log.info(f"🚨 [ESTATE AUDIT] {mod_user} kicked {member} (Direct Action) — {audit_reason}")
+
+                # Attempt to DM the member
+                dm_sent = await send_punishment_dm(
+                    member=member,
+                    guild=guild,
+                    action="Kick",
+                    reason=audit_reason,
+                    extra_details="You were kicked directly via Discord. You may rejoin with an active invite link.",
+                )
+
+                dm_status_str = (
+                    "📨 DM notification delivered to user."
+                    if dm_sent
+                    else "⚠️ Blocked by Discord Privacy (User removed natively prior to DM — use `/kick` to DM before removal)."
+                )
+
+                log_embed = mod_embed("kick", member, mod_user, f"[Direct Discord Action] {audit_reason}")
+                log_embed.add_field(name="DM Delivery", value=dm_status_str, inline=False)
+                await post_to_incident_log(guild, log_embed)
+
+                # Persist to database
+                try:
+                    async with await get_session() as session:
+                        session.add(ModerationAction(
+                            guild_id=guild.id,
+                            user_id=member.id,
+                            moderator_id=getattr(audit_user, "id", 0),
+                            action="kick",
+                            reason=audit_reason,
+                            created_at=datetime.now(timezone.utc),
+                            active=True,
+                        ))
+                        await session.commit()
+                except Exception as db_err:
+                    log.error(f"Failed to record manual kick to DB: {db_err}")
+
+        # Process manual ban if detected and not already recorded
+        elif departure_type == "ban" and not already_handled_ban:
+            self._mark_handled(member.id, "ban")
+            mod_user = audit_user or "Estate Staff"
+            is_bot_action = getattr(audit_user, "id", None) == self.bot.user.id
+            if not is_bot_action:
+                log.info(f"🚨 [ESTATE AUDIT] {mod_user} banned {member} (Direct Action) — {audit_reason}")
+
+                # Attempt to DM the member
+                dm_sent = await send_punishment_dm(
+                    member=member,
+                    guild=guild,
+                    action="Permanent Ban",
+                    reason=audit_reason,
+                    extra_details="You were banned directly via Discord. You cannot rejoin unless appealed to Estate Command.",
+                )
+
+                dm_status_str = (
+                    "📨 DM notification delivered to user."
+                    if dm_sent
+                    else "⚠️ Blocked by Discord Privacy (User removed natively prior to DM — use `/ban` to DM before removal)."
+                )
+
+                log_embed = mod_embed("ban", member, mod_user, f"[Direct Discord Action] {audit_reason}")
+                log_embed.add_field(name="DM Delivery", value=dm_status_str, inline=False)
+                await post_to_incident_log(guild, log_embed)
+
+                # Persist to database
+                try:
+                    async with await get_session() as session:
+                        session.add(ModerationAction(
+                            guild_id=guild.id,
+                            user_id=member.id,
+                            moderator_id=getattr(audit_user, "id", 0),
+                            action="ban",
+                            reason=audit_reason,
+                            created_at=datetime.now(timezone.utc),
+                            active=True,
+                        ))
+                        await session.commit()
+                except Exception as db_err:
+                    log.error(f"Failed to record manual ban to DB: {db_err}")
+
+        # Post accurate live census embed to estate-analytics
+        channel = guild.get_channel(CH_ESTATE_ANALYTICS)
         if channel:
-            bots = sum(1 for m in member.guild.members if m.bot)
-            humans = member.guild.member_count - bots
-            total = member.guild.member_count
-
-            title = "Bot Removed" if member.bot else "Member Left"
-            target_label = "**Bot:**" if member.bot else "**Member:**"
-
-            embed = server_log(
-                title,
-                (
-                    f"{target_label} {member.name} (`{member.id}`)\n"
+            if departure_type == "kick":
+                title = "Member Kicked"
+                color = 0xE67E22
+                mod_mention = getattr(audit_user, "mention", "Estate Staff")
+                desc = (
+                    f"**Member:** {member.name} (`{member.id}`)\n"
+                    f"**Enforced By:** {mod_mention}\n"
+                    f"**Reason:** {audit_reason}\n"
                     f"**Members:** {humans}\n"
                     f"**Bots:** {bots}\n"
                     f"**Total:** {total}"
-                ),
-                0xE74C3C,
-            )
-            await channel.send(embed=embed)
+                )
+            elif departure_type == "ban":
+                title = "Member Banned"
+                color = 0x992D22
+                mod_mention = getattr(audit_user, "mention", "Estate Staff")
+                desc = (
+                    f"**Member:** {member.name} (`{member.id}`)\n"
+                    f"**Enforced By:** {mod_mention}\n"
+                    f"**Reason:** {audit_reason}\n"
+                    f"**Members:** {humans}\n"
+                    f"**Bots:** {bots}\n"
+                    f"**Total:** {total}"
+                )
+            else:
+                title = "Member Left"
+                color = 0xE74C3C
+                desc = (
+                    f"**Member:** {member.name} (`{member.id}`)\n"
+                    f"**Members:** {humans}\n"
+                    f"**Bots:** {bots}\n"
+                    f"**Total:** {total}"
+                )
+
+            embed = server_log(title, desc, color)
+            try:
+                await channel.send(embed=embed)
+            except Exception as e:
+                log.error(f"Failed to send departure embed to estate-analytics: {e}")
 
             # Update estate-analytics channel topic with live census
             try:
@@ -768,84 +1022,129 @@ class ModerationCog(commands.Cog):
             except Exception:
                 pass
 
-        # Check audit log to detect if this removal was a manual Discord kick
-        try:
-            await asyncio.sleep(1.0)
-            async for entry in member.guild.audit_logs(limit=5, action=discord.AuditLogAction.kick):
-                time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
-                if entry.target and entry.target.id == member.id and abs(time_diff) < 90:
-                    if entry.user and entry.user.id != self.bot.user.id:
-                        reason = entry.reason or "No reason specified"
-                        log.info(f"🚨 [ESTATE AUDIT] {entry.user} kicked {member} (Direct Action) — {reason}")
-
-                        # Attempt to DM the member
-                        dm_sent = await send_punishment_dm(
-                            member=member,
-                            guild=member.guild,
-                            action="Kick",
-                            reason=reason,
-                            extra_details="You were kicked directly via Discord. You may rejoin with an active invite link.",
-                        )
-
-                        dm_status_str = "📨 DM notification delivered to user." if dm_sent else "⚠️ Blocked by Discord (User has no mutual guild with bot after native kick — use `/kick` to DM before removal)."
-                        log_embed = mod_embed("kick", member, entry.user, f"[Manual Discord Kick] {reason}")
-                        log_embed.add_field(name="DM Delivery", value=dm_status_str, inline=False)
-                        await post_to_incident_log(member.guild, log_embed)
-                    break
-        except Exception as e:
-            log.warning(f"Audit log kick check notice: {e}")
-
     # ── Auto-Log: Manual Discord Ban & Unban Detection ─────────
 
     @commands.Cog.listener()
     async def on_member_ban(self, guild: discord.Guild, user: discord.User | discord.Member) -> None:
         """Detects bans executed directly via Discord client UI, attempts DM, and logs to incident logs."""
+        if self._is_already_handled(user.id, "ban"):
+            return
+
+        ban_entry = None
+        for attempt in range(3):
+            await asyncio.sleep(0.8 if attempt == 0 else 1.5)
+            try:
+                async for entry in guild.audit_logs(limit=10, action=discord.AuditLogAction.ban):
+                    target_id = getattr(entry.target, "id", None) or getattr(entry, "_target_id", None)
+                    time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
+                    if target_id == user.id and abs(time_diff) < 300:
+                        ban_entry = entry
+                        break
+            except Exception as e:
+                log.warning(f"Audit log ban check notice: {e}")
+
+            if ban_entry:
+                break
+
+        if not ban_entry:
+            return
+
+        self._mark_handled(user.id, "ban")
+
+        # Skip if action was performed by the bot itself
+        if ban_entry.user and ban_entry.user.id == self.bot.user.id:
+            return
+
+        moderator = ban_entry.user or "Estate Staff"
+        reason = ban_entry.reason or "No reason specified"
+        log.info(f"🚨 [ESTATE AUDIT] {moderator} banned {user} (Direct Action) — {reason}")
+
+        # Attempt to DM the banned user
+        dm_sent = await send_punishment_dm(
+            member=user,
+            guild=guild,
+            action="Permanent Ban",
+            reason=reason,
+            extra_details="You were banned directly via Discord. You cannot rejoin unless appealed to Estate Command.",
+        )
+
+        dm_status_str = (
+            "📨 DM notification delivered to user."
+            if dm_sent
+            else "⚠️ Blocked by Discord Privacy (User removed natively prior to DM — use `/ban` to DM before removal)."
+        )
+        log_embed = mod_embed("ban", user, moderator, f"[Direct Discord Action] {reason}")
+        log_embed.add_field(name="DM Delivery", value=dm_status_str, inline=False)
+        await post_to_incident_log(guild, log_embed)
+
+        # Record to database
         try:
-            await asyncio.sleep(1.0)
-            async for entry in guild.audit_logs(limit=5, action=discord.AuditLogAction.ban):
-                time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
-                if entry.target and entry.target.id == user.id and abs(time_diff) < 90:
-                    if entry.user and entry.user.id != self.bot.user.id:
-                        reason = entry.reason or "No reason specified"
-                        log.info(f"🚨 [ESTATE AUDIT] {entry.user} banned {user} (Direct Action) — {reason}")
-
-                        # Attempt to DM the banned user
-                        dm_sent = await send_punishment_dm(
-                            member=user,
-                            guild=guild,
-                            action="Permanent Ban",
-                            reason=reason,
-                            extra_details="You were banned directly via Discord. You cannot rejoin unless appealed to Estate Command.",
-                        )
-
-                        dm_status_str = (
-                            "📨 DM notification delivered to user."
-                            if dm_sent
-                            else "⚠️ Blocked by Discord (User has no mutual guild with bot after native ban — use `/ban` to DM before removal)."
-                        )
-                        log_embed = mod_embed("ban", user, entry.user, f"[Manual Discord Ban] {reason}")
-                        log_embed.add_field(name="DM Delivery", value=dm_status_str, inline=False)
-                        await post_to_incident_log(guild, log_embed)
-                    break
-        except Exception as e:
-            log.warning(f"Audit log ban check notice: {e}")
+            async with await get_session() as session:
+                session.add(ModerationAction(
+                    guild_id=guild.id,
+                    user_id=user.id,
+                    moderator_id=getattr(ban_entry.user, "id", 0),
+                    action="ban",
+                    reason=reason,
+                    created_at=datetime.now(timezone.utc),
+                    active=True,
+                ))
+                await session.commit()
+        except Exception as db_err:
+            log.error(f"Failed to record manual ban to DB: {db_err}")
 
     @commands.Cog.listener()
     async def on_member_unban(self, guild: discord.Guild, user: discord.User) -> None:
         """Detects unbans executed directly via Discord client UI and logs to incident logs."""
+        if self._is_already_handled(user.id, "unban"):
+            return
+
+        unban_entry = None
+        for attempt in range(3):
+            await asyncio.sleep(0.8 if attempt == 0 else 1.5)
+            try:
+                async for entry in guild.audit_logs(limit=10, action=discord.AuditLogAction.unban):
+                    target_id = getattr(entry.target, "id", None) or getattr(entry, "_target_id", None)
+                    time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
+                    if target_id == user.id and abs(time_diff) < 300:
+                        unban_entry = entry
+                        break
+            except Exception as e:
+                log.warning(f"Audit log unban check notice: {e}")
+
+            if unban_entry:
+                break
+
+        if not unban_entry:
+            return
+
+        self._mark_handled(user.id, "unban")
+
+        # Skip if action was performed by the bot itself
+        if unban_entry.user and unban_entry.user.id == self.bot.user.id:
+            return
+
+        moderator = unban_entry.user or "Estate Staff"
+        reason = unban_entry.reason or "No reason specified"
+        log.info(f"⚖️ [ESTATE AUDIT] {moderator} unbanned {user} (Direct Action) — {reason}")
+        log_embed = mod_embed("unban", user, moderator, f"[Direct Discord Action] {reason}")
+        await post_to_incident_log(guild, log_embed)
+
+        # Record to database
         try:
-            await asyncio.sleep(1.0)
-            async for entry in guild.audit_logs(limit=5, action=discord.AuditLogAction.unban):
-                time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
-                if entry.target and entry.target.id == user.id and abs(time_diff) < 90:
-                    if entry.user and entry.user.id != self.bot.user.id:
-                        reason = entry.reason or "No reason specified"
-                        log.info(f"⚖️ [ESTATE AUDIT] {entry.user} unbanned {user} (Direct Action) — {reason}")
-                        log_embed = mod_embed("unban", user, entry.user, f"[Manual Discord Unban] {reason}")
-                        await post_to_incident_log(guild, log_embed)
-                    break
-        except Exception as e:
-            log.warning(f"Audit log unban check notice: {e}")
+            async with await get_session() as session:
+                session.add(ModerationAction(
+                    guild_id=guild.id,
+                    user_id=user.id,
+                    moderator_id=getattr(unban_entry.user, "id", 0),
+                    action="unban",
+                    reason=reason,
+                    created_at=datetime.now(timezone.utc),
+                    active=False,
+                ))
+                await session.commit()
+        except Exception as db_err:
+            log.error(f"Failed to record manual unban to DB: {db_err}")
 
     # ── /tempban ──────────────────────────────────────────────
 
@@ -890,11 +1189,29 @@ class ModerationCog(commands.Cog):
             extra_details=f"Your temporary ban expires on <t:{int(unban_at.timestamp())}:F> (<t:{int(unban_at.timestamp())}:R>).",
         )
 
+        self._mark_handled(member.id, "ban")
         try:
             await member.ban(reason=f"Temp-ban ({duration}) | {reason}", delete_message_days=0)
         except discord.Forbidden:
             await ctx.respond("❌ Missing permissions to ban.", ephemeral=True)
             return
+
+        # Record to database
+        try:
+            async with await get_session() as session:
+                session.add(ModerationAction(
+                    guild_id=ctx.guild.id,
+                    user_id=member.id,
+                    moderator_id=ctx.author.id,
+                    action="ban",
+                    reason=f"[Temp-ban {duration}] {reason}",
+                    duration=duration,
+                    created_at=datetime.now(timezone.utc),
+                    active=True,
+                ))
+                await session.commit()
+        except Exception as db_err:
+            log.error(f"Failed to record /tempban to DB: {db_err}")
 
         dm_note = "📨 DM notification delivered to user." if dm_sent else "⚠️ Could not DM user (their direct messages are closed or disabled)."
         log_embed = mod_embed("tempban", member, ctx.author, reason, duration)
@@ -918,6 +1235,7 @@ class ModerationCog(commands.Cog):
         await asyncio.sleep(delta.total_seconds())
         try:
             user = await self.bot.fetch_user(user_id)
+            self._mark_handled(user.id, "unban")
             await guild.unban(user, reason=f"Temp-ban expired | {reason}")
             log_embed = server_log(
                 "Temp-Ban Expired",
