@@ -624,6 +624,8 @@ async def main() -> None:
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Shutdown signal received")
     finally:
+        log.info("  🛑  Beginning graceful shutdown sequence...")
+
         # Step 1: Stop watchdog loops and player workers on every radio bot FIRST,
         # so they do not race to reconnect voice while the gateway is closing.
         for r_bot in radio_bots:
@@ -644,20 +646,36 @@ async def main() -> None:
             if not r_task.done():
                 r_task.cancel()
 
-        # Step 3: Disconnect any connected voice clients cleanly before closing bot
+        # Step 3: Wait for all cancelled tasks to fully finish before we touch voice
+        tasks_to_await = [t for t in radio_tasks if not t.done()]
+        for r_bot in radio_bots:
+            pw = getattr(r_bot, "_player_worker_task", None)
+            if pw and not pw.done():
+                tasks_to_await.append(pw)
+        if tasks_to_await:
+            await asyncio.gather(*tasks_to_await, return_exceptions=True)
+
+        # Step 4: Disconnect every voice client and wait for each to finish
+        log.info("  🔇  Disconnecting all voice clients...")
+        disconnect_tasks = []
         for vc in list(bot.voice_clients):
-            try:
-                await vc.disconnect(force=True)
-            except Exception:
-                pass
+            disconnect_tasks.append(asyncio.ensure_future(vc.disconnect(force=True)))
         for r_bot in radio_bots:
             for vc in list(r_bot.voice_clients):
+                disconnect_tasks.append(asyncio.ensure_future(vc.disconnect(force=True)))
+        if disconnect_tasks:
+            await asyncio.gather(*disconnect_tasks, return_exceptions=True)
+        log.info("  🔇  All voice clients disconnected.")
+
+        # Step 5: Close each radio bot cleanly (their close() cancels any remaining loops)
+        for r_bot in radio_bots:
+            if not r_bot.is_closed():
                 try:
-                    await vc.disconnect(force=True)
+                    await r_bot.close()
                 except Exception:
                     pass
-            if not r_bot.is_closed():
-                await r_bot.close()
+
+        # Step 6: Close DB and main bot last
         await db.close()
         if not bot.is_closed():
             await bot.close()
