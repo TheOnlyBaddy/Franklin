@@ -567,6 +567,11 @@ class ModerationCog(commands.Cog):
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ Deleted **{len(deleted)}** messages in {target.mention}.", ephemeral=True)
 
+        # If this channel is managed by AutoPoster and now empty, populate it immediately
+        auto_cog = self.bot.get_cog("AutoPosterCog")
+        if auto_cog and isinstance(target, discord.TextChannel):
+            asyncio.create_task(auto_cog.check_and_post_channel(target, ctx.guild, force=False))
+
     # ── /report ───────────────────────────────────────────────
 
     @discord.slash_command(name="report", description="Report a member to staff.")

@@ -10,6 +10,8 @@
 # ============================================================
 
 import logging
+import asyncio
+import aiohttp
 import discord
 import config
 
@@ -856,3 +858,329 @@ async def post_server_boosts_embeds(target: discord.abc.Messageable, guild: disc
     )
     investors_embed.set_footer(text="The Richmen's · Server Boosters")
     await target.send(embed=investors_embed)
+
+
+# ── Additional Estate Panels & Guides ─────────────────────────────
+
+async def post_verification_panels(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send luxury verification entrance panel with interactive authentication button."""
+    from cogs.verification import VerifyButton
+
+    if config.VERIFY_TOP_GIF:
+        top_embed = discord.Embed(colour=0xC9A84C)
+        top_embed.set_image(url=config.VERIFY_TOP_GIF)
+        await target.send(embed=top_embed)
+
+    welcome_embed = discord.Embed(
+        title="✨  WELCOME TO THE RICHMEN'S ESTATE  ✨",
+        description=(
+            "*You stand at the gates of one of Discord's most refined, premier, and luxury communities.*\n\n"
+            "**The Richmen's Estate** is an exclusive, high-end sanctuary tailored specifically for gamers, broadcasters, content creators, and hardware setup enthusiasts who appreciate class and quality.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "⚜️  **WHAT AWAITS YOU INSIDE:**\n\n"
+            "🎮  `GAMING HUB` — Elite GTA, Valorant, and Minecraft lobbies\n"
+            "🎙️  `CREATOR INITIATIVE` — Spotlight, broadcasting, & live support\n"
+            "🖥️  `THE BARONY` — Premium hardware displays & tech showcases\n"
+            "🏆  `EXCLUSIVE EVENTS` — High-stakes tournaments & epic giveaways\n"
+            "📈  `XP ASCENSION` — Dynamic ranking system (Castaway ➔ King)\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            "👇 *Please review the sacred laws below to unlock your entrance.*"
+        ),
+        colour=0xC9A84C,
+    )
+    welcome_embed.set_footer(text="The Richmen's · Est. 2024")
+
+    rules_embed = discord.Embed(
+        title="⚜️  THE CONSTITUTION  ⚜️",
+        description=(
+            "*Welcome to The Richmen's Estate. Our community operates under a strict code of conduct to preserve class, respect, and luxury. By verifying, you pledge to uphold these laws.*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+    rules = [
+        ("💎  Ⅰ.  RESPECT ALL MEMBERS", "Treat every gentleman and lady with dignity. Harassment, discrimination, toxic behavior, and targeted abuse of any kind will not be tolerated."),
+        ("🔇  Ⅱ.  NO SPAM & FLOODING", "Maintain refined conversation. Do not flood chat with repetitive messages, excessive emojis, images, or mass mentions."),
+        ("🔞  Ⅲ.  NO NSFW / EXPLICIT CONTENT", "The Estate maintains a clean, sophisticated environment. Sharing explicit, graphic, or adult content of any form is strictly forbidden."),
+        ("📢  Ⅳ.  NO SELF-PROMOTION", "No advertising of other servers, social media, products, or channels without formal approval from the Board of Directors."),
+        ("📜  Ⅴ.  FOLLOW DISCORD ToS", "All residents must adhere strictly to the Discord Terms of Service and Community Guidelines at all times."),
+    ]
+    for name, value in rules:
+        rules_embed.add_field(name=name, value=value, inline=False)
+    rules_embed.add_field(
+        name="━━━━━━━━━━━━━━━━━━━━━━",
+        value="📜 *Full rules are available in 📜・the-constitution after verification.*",
+        inline=False,
+    )
+    rules_embed.set_footer(text="The Richmen's · Est. 2024")
+
+    claim_ch = guild.get_channel(config.Channels.CLAIM_STATUS)
+    claim_mention = claim_ch.mention if claim_ch else "💎・claim-your-status"
+    verify_embed = discord.Embed(
+        title="🔐  SECURE PASSAGEWAY",
+        description=(
+            "*Click the button below to authenticate your residency and unlock all estate channels.*\n\n"
+            "⚠️ *By clicking Verify, you formally pledge to uphold The Constitution and its guidelines.*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "📌 **IMPORTANT RESIDENT MEMO:**\n"
+            f"Once verified, make sure to claim your profile interests, platforms, regions, and ranks in {claim_mention} to fully customize your experience!"
+        ),
+        colour=0xC9A84C,
+    )
+    verify_embed.set_footer(text="The Richmen's · Est. 2024")
+
+    await target.send(embed=welcome_embed)
+    await target.send(embed=rules_embed)
+    await target.send(embed=verify_embed, view=VerifyButton())
+
+
+async def post_role_selection_panels(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send luxury role registration hub and interactive toggle views."""
+    from cogs.roles import PANELS
+
+    if config.ROLES_TOP_GIF:
+        top_embed = discord.Embed(colour=0xC9A84C)
+        top_embed.set_image(url=config.ROLES_TOP_GIF)
+        await target.send(embed=top_embed)
+
+    header = discord.Embed(
+        title="⚜️  THE RESIDENT REGISTRY  ⚜️",
+        description=(
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "*Welcome to the Estate registry. Define your identity, interests, platforms, regions, and credentials below. Your selections will customize your access, profile tags, and notifications across our luxury lounges.*\n\n"
+            "📌  **ESSENTIAL GUIDANCE FOR RESIDENTS:**\n"
+            "• **Interactions:** All buttons act as toggles. Click once to claim a role, click again to remove it.\n"
+            "• **Exclusivity:** You may only claim **one Region, one Age, and one Gender** role at a time.\n"
+            "• **Ranks Menu:** Activating any game title will auto-grant you the general `Gamer` role and pop up a temporary rank claim dashboard.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+    header.set_footer(text="The Richmen's · Est. 2024")
+    await target.send(embed=header)
+
+    for p_embed, view_builder in PANELS:
+        await target.send(embed=p_embed, view=view_builder())
+        await asyncio.sleep(0.5)
+
+    if config.ROLES_BOTTOM_GIF:
+        bottom_embed = discord.Embed(colour=0xC9A84C)
+        bottom_embed.set_image(url=config.ROLES_BOTTOM_GIF)
+        await target.send(embed=bottom_embed)
+
+
+async def post_spotlight_directory(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send live creator spotlight directory with telemetry stats and profiles."""
+    from cogs.youtube import CREATORS, CREATOR_SLOGANS, fetch_youtube_channel_stats
+
+    if config.SPOTLIGHT_TOP_GIF:
+        banner_embed = discord.Embed(colour=0xC9A84C)
+        banner_embed.set_image(url=config.SPOTLIGHT_TOP_GIF)
+        await target.send(embed=banner_embed)
+
+    creator_stats = {}
+    async with aiohttp.ClientSession() as session:
+        tasks = [fetch_youtube_channel_stats(session, yt_id) for yt_id, _, _ in CREATORS]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for (yt_id, name, _), res in zip(CREATORS, results):
+            if isinstance(res, dict):
+                creator_stats[name] = res
+            else:
+                creator_stats[name] = {"avatar": None, "subscribers": "N/A", "videos": "N/A"}
+
+    embeds = []
+    dir_embed = discord.Embed(
+        title="⚜️  THE SPOTLIGHT DIRECTORY  ⚜️",
+        description=(
+            "*Welcome to The Richmen's Spotlight. The Estate is proud to feature our premier content "
+            "creators, broadcasters, and gaming legends. Below is the official directory of our "
+            "resident creators. Step into their worlds, check out their live stats, and show your support!*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+    embeds.append(dir_embed)
+
+    for yt_id, name, discord_ch_id in CREATORS:
+        ch_mention = f"<#{discord_ch_id}>" if discord_ch_id else "Not Configured"
+        yt_url = f"https://www.youtube.com/channel/{yt_id}"
+        slogan = CREATOR_SLOGANS.get(name, "A brand new video has landed! Check it out below.")
+        stats = creator_stats.get(name, {"avatar": None, "subscribers": "N/A", "videos": "N/A"})
+        subs = stats.get("subscribers", "N/A")
+        vids = stats.get("videos", "N/A")
+
+        creator_embed = discord.Embed(
+            title=f"🎥  {name.upper()}",
+            description=(
+                f"*{slogan}*\n\n"
+                f"📊  **CHANNEL STATISTICS**\n"
+                f"• **Subscribers:** `{subs}`\n"
+                f"• **Total Uploads:** `{vids}`\n\n"
+                f"🌐  **ESTATE INTERACTION**\n"
+                f"• **Notification Logs:** {ch_mention}\n"
+                f"• **Direct Link:** [YouTube Channel]({yt_url})"
+            ),
+            colour=0xC9A84C,
+        )
+        if stats.get("avatar"):
+            creator_embed.set_thumbnail(url=stats["avatar"])
+        embeds.append(creator_embed)
+
+    await target.send(embeds=embeds)
+
+
+async def post_support_concierge(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send ticket concierge panel with interactive ticket creation button."""
+    from cogs.tickets import OpenTicketButton
+
+    ticket_embed = discord.Embed(
+        title="🎫  Support Concierge",
+        description=(
+            "Need assistance from the estate staff?\n\n"
+            "Click the button below to open a private support ticket.\n"
+            "A staff member will attend to you shortly.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "Please keep one ticket open at a time."
+        ),
+        colour=0xC9A84C,
+    )
+    ticket_embed.set_footer(text="The Richmen's · Est. 2024")
+    await target.send(embed=ticket_embed, view=OpenTicketButton())
+
+
+async def post_setup_lounge_guide(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send the Setup Lounge directory and submission guidelines."""
+    from cogs.setups import build_setup_lounge_info_embed
+    lounge_embed = build_setup_lounge_info_embed()
+    await target.send(embed=lounge_embed)
+
+
+async def post_music_commands_guide(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send Franklin Records & 24/7 radio command documentation."""
+    from cogs.music import build_music_commands_info_embed
+    music_embed = build_music_commands_info_embed()
+    await target.send(embed=music_embed)
+
+
+async def post_faq_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send comprehensive estate FAQ knowledgebase embeds."""
+    if config.RULES_TOP_GIF:
+        top_embed = discord.Embed(colour=0xC9A84C)
+        top_embed.set_image(url=config.RULES_TOP_GIF)
+        await target.send(embed=top_embed)
+
+    verify_ch = guild.get_channel(config.Channels.VERIFY)
+    roles_ch = guild.get_channel(config.Channels.CLAIM_STATUS)
+    tickets_ch = guild.get_channel(config.Channels.SUPPORT)
+    boosts_ch = guild.get_channel(config.Channels.SERVER_BOOSTS)
+    music_ch = guild.get_channel(config.Channels.MUSIC_COMMANDS)
+    alerts_ch = guild.get_channel(config.Channels.BROADCAST_ALERTS)
+
+    v_mention = verify_ch.mention if verify_ch else "#verify"
+    r_mention = roles_ch.mention if roles_ch else "#claim-your-status"
+    t_mention = tickets_ch.mention if tickets_ch else "#open-a-request"
+    b_mention = boosts_ch.mention if boosts_ch else "#server-boosts"
+    m_mention = music_ch.mention if music_ch else "#music-commands"
+    a_mention = alerts_ch.mention if alerts_ch else "#broadcast-alerts"
+
+    faq_embed = discord.Embed(
+        title="❓  𝐓𝐇𝐄 𝐄𝐒𝐓𝐀𝐓𝐄 𝐅𝐑𝐄𝐐𝐔𝐄𝐍𝐓𝐋𝐘 𝐀𝐒𝐊𝐄𝐃 𝐐𝐔𝐄𝐒𝐓𝐈𝐎𝐍𝐒  ❓",
+        description=(
+            "*Welcome to the official Knowledgebase & FAQ directory of The Richmen's Estate. Before submitting an inquiry to the staff concierge, please review the common inquiries below.* \n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+    faq_embed.add_field(
+        name="🔐 How do I gain full access to all estate channels?",
+        value=f"Head directly to {v_mention} and click the **Verify** button. Once authenticated, your initial resident access is activated immediately.",
+        inline=False,
+    )
+    faq_embed.add_field(
+        name="💎 Where do I select my game roles, platforms, and regions?",
+        value=f"Visit {r_mention}. Click any button to claim or toggle roles for games (GTA, Valorant, Minecraft), hardware platforms, regions, ping alerts, and identity credentials.",
+        inline=False,
+    )
+    faq_embed.add_field(
+        name="⚔️ How does the XP & Leveling progression system work?",
+        value="Earn XP naturally by participating in text discussions within our primary halls. You start as a **Castaway (Lvl 0)** and climb through Deckhand, Rookie, Supernova, Vice Admiral, Fleet Admiral, Warlord, Yonko, and finally **The King of The Richmen's (Lvl 40)**.",
+        inline=False,
+    )
+    faq_embed.add_field(
+        name="🚀 What exclusive privileges do Server Boosters receive?",
+        value=f"Estate boosters receive the prestigious **Patron** role, a 2x leveling XP boost, access to the exclusive `#💎・vault-chat`, custom nickname colors, and recognition on our Wall of Investors. See {b_mention} for details.",
+        inline=False,
+    )
+    faq_embed.add_field(
+        name="🎥 How do content creators get featured in Spotlight?",
+        value=f"Active YouTubers and streamers can apply through {t_mention}. Verified creators receive live stream alerts in {a_mention}, dedicated directory cards, and Green Room access.",
+        inline=False,
+    )
+    faq_embed.add_field(
+        name="🎫 How do I contact the Estate Board or Moderation Staff?",
+        value=f"If you encounter an issue or have a private matter, navigate to {t_mention} and click **Open Ticket**. A private desk will be created with our executive team.",
+        inline=False,
+    )
+    faq_embed.add_field(
+        name="📻 How do I control music and 24/7 radio streams?",
+        value=f"Join any voice channel and send commands in {m_mention}. Our high-fidelity radio bots and audio controllers operate 24/7.",
+        inline=False,
+    )
+    faq_embed.set_footer(text="The Richmen's Estate · Concierge Desk")
+    await target.send(embed=faq_embed)
+
+    if config.RULES_BOTTOM_GIF:
+        bot_embed = discord.Embed(colour=0xC9A84C)
+        bot_embed.set_image(url=config.RULES_BOTTOM_GIF)
+        await target.send(embed=bot_embed)
+
+
+async def post_giveaway_info_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send official Estate Giveaway codex, rules, and claiming guidelines."""
+    top_gif = config.BOOST_PERKS_GIF or config.RULES_TOP_GIF
+    if top_gif:
+        top_embed = discord.Embed(colour=0xC9A84C)
+        top_embed.set_image(url=top_gif)
+        await target.send(embed=top_embed)
+
+    active_gw_ch = guild.get_channel(config.Channels.ACTIVE_GIVEAWAYS)
+    winners_ch = guild.get_channel(config.Channels.PAST_WINNERS)
+    active_mention = active_gw_ch.mention if active_gw_ch else "#active-giveaways"
+    winners_mention = winners_ch.mention if winners_ch else "#past-winners"
+
+    gw_embed = discord.Embed(
+        title="🎁  𝐓𝐇𝐄 𝐄𝐒𝐓𝐀𝐓𝐄 𝐆𝐈𝐕𝐄𝐀𝐖𝐀𝐘 𝐂𝐎𝐃𝐄𝐗  🎁",
+        description=(
+            "*Welcome to The Prize Room. The Richmen's Estate regularly hosts exclusive giveaways, game keys, hardware drops, Discord Nitro, and luxury perks for our active community members.*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+    gw_embed.add_field(
+        name="📜  Ⅰ. ELIGIBILITY & RESIDENCY",
+        value="All verified residents who adhere to The Constitution are eligible to enter community giveaways. Certain high-tier events may require specific leveling ranks (e.g. Deckhand+) or active Server Booster credentials.",
+        inline=False,
+    )
+    gw_embed.add_field(
+        name="🎉  Ⅱ. WHERE TO PARTICIPATE",
+        value=f"All active giveaways are hosted exclusively in {active_mention}. Simply click the entry button or reaction on the active giveaway bulletin before the countdown timer expires.",
+        inline=False,
+    )
+    gw_embed.add_field(
+        name="⏳  Ⅲ. CLAIMING YOUR PRIZE",
+        value="Winners have exactly **48 hours** from the moment the winner is announced to claim their prize via our staff concierge. If unclaimed within 48 hours, a re-roll will be conducted.",
+        inline=False,
+    )
+    gw_embed.add_field(
+        name="🛡️  Ⅳ. FAIR PLAY & MULTI-ACCOUNT POLICY",
+        value="The use of alternate accounts, automated giveaway bots, or unfair advantage methods is strictly forbidden and results in an immediate permanent server ban.",
+        inline=False,
+    )
+    gw_embed.add_field(
+        name="🏆  Ⅴ. HALL OF RECIPIENTS",
+        value=f"Every verified winner and completed prize distribution is transparently documented in {winners_mention}.",
+        inline=False,
+    )
+    gw_embed.set_footer(text="The Richmen's Estate · The Prize Room")
+    await target.send(embed=gw_embed)
+
