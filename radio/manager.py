@@ -202,6 +202,8 @@ class RadioStationBot(discord.Bot):
                         log.info(f"[{self.station_name}] Successfully self-deafened.")
                     except Exception as deaf_err:
                         log.warning(f"[{self.station_name}] Could not self-deafen: {deaf_err}")
+            except (asyncio.TimeoutError, discord.errors.ConnectionClosed) as e:
+                log.info(f"[{self.station_name}] Voice connection momentarily paused ({type(e).__name__}); reconnecting...")
             except discord.ClientException as e:
                 if "already connected" in str(e).lower():
                     self.voice_client = channel.guild.voice_client
@@ -211,9 +213,9 @@ class RadioStationBot(discord.Bot):
                         except Exception:
                             pass
                 else:
-                    log.error(f"[{self.station_name}] Connection error: {e}")
+                    log.warning(f"[{self.station_name}] Voice client notice: {e}")
             except Exception as e:
-                log.error(f"[{self.station_name}] Failed to join voice channel: {e}")
+                log.warning(f"[{self.station_name}] Voice connection retry notice: {e}")
 
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):

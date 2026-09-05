@@ -395,11 +395,13 @@ class YouTubeCog(commands.Cog):
                         if videos:
                             return videos
                     else:
-                        log.warning(f"YouTube Data API returned status {resp.status} for {yt_channel_id}. Falling back to RSS feed.")
+                        log.info(f"YouTube Data API returned status {resp.status} for {yt_channel_id}; falling back to RSS feed.")
             except (aiohttp.ClientConnectorError, aiohttp.ServerConnectionError, socket.gaierror, asyncio.TimeoutError) as e:
-                log.warning(f"YouTube Data API network error for {yt_channel_id}: {e}. Falling back to RSS feed.")
+                err_detail = str(e).strip() or type(e).__name__
+                log.info(f"YouTube Data API temporary network blip ({err_detail}). Using RSS fallback.")
             except Exception as e:
-                log.warning(f"YouTube Data API request failed for {yt_channel_id}: {e}. Falling back to RSS feed.")
+                err_detail = str(e).strip() or type(e).__name__
+                log.info(f"YouTube Data API request notice for {yt_channel_id} ({err_detail}). Using RSS fallback.")
         
         # Fallback to RSS feed
         url = RSS_BASE.format(yt_channel_id)
@@ -423,9 +425,11 @@ class YouTubeCog(commands.Cog):
                 else:
                     log.warning(f"RSS feed returned status {resp.status} for {yt_channel_id}")
         except (aiohttp.ClientConnectorError, aiohttp.ServerConnectionError, socket.gaierror, asyncio.TimeoutError) as e:
-            log.warning(f"RSS feed network error for {yt_channel_id}: {e}")
+            err_detail = str(e).strip() or type(e).__name__
+            log.info(f"RSS feed network notice for {yt_channel_id} ({err_detail}), will retry next cycle.")
         except Exception as e:
-            log.warning(f"RSS feed request failed for {yt_channel_id}: {e}")
+            err_detail = str(e).strip() or type(e).__name__
+            log.warning(f"RSS feed notice for {yt_channel_id}: {err_detail}")
             
         return []
 

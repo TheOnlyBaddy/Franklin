@@ -47,14 +47,46 @@ def setup_logging() -> None:
         }
     ))
 
-    # Filter out transient / noisy Py-Cord warnings
-    class VoiceStateFilter(logging.Filter):
-        def filter(self, record):
+    # Comprehensive error handling filter to sanitize transient network & voice disconnects
+    class VoiceAndNetworkFilter(logging.Filter):
+        def filter(self, record: logging.LogRecord) -> bool:
             msg = record.getMessage()
-            if "is waiting to be set as running" in msg:
+
+            # 1. Suppress verbose Py-Cord voice state & gateway handshake debug clutter
+            if (
+                "is waiting to be set as running" in msg
+                or "PyNaCl" in msg
+                or "Identifying ourselves:" in msg
+                or "Socket reader voice-socket-event-reader" in msg
+                or "Terminating voice handshake" in msg
+            ):
                 return False
-            if "PyNaCl" in msg:
-                return False
+
+            # 2. Handle voice socket disconnects (Code 1006 / 1000 / network packet loss)
+            # Instead of a scary multi-line traceback, log a clean single-line status message
+            if "Disconnected from voice" in msg or (
+                record.exc_info and any(err in str(record.exc_info[0]) for err in ("ConnectionClosed", "ClientOSError", "ServerDisconnectedError"))
+            ):
+                record.levelno = logging.INFO
+                record.levelname = "INFO"
+                record.exc_info = None
+                record.exc_text = None
+                record.stack_info = None
+                record.msg = "🔄 Voice connection momentarily interrupted (network blip). Auto-reconnecting..."
+                record.args = ()
+                return True
+
+            # 3. Clean up WebSocket connection closes in Gateway
+            if "WebSocket closed with" in msg or "Gateway is closing" in msg:
+                record.levelno = logging.INFO
+                record.levelname = "INFO"
+                record.exc_info = None
+                record.exc_text = None
+                record.stack_info = None
+                record.msg = "🔄 Gateway connection resetting. Reconnecting session..."
+                record.args = ()
+                return True
+
             return True
 
     logging.basicConfig(
@@ -64,13 +96,15 @@ def setup_logging() -> None:
             logging.FileHandler("architect.log", encoding="utf-8"),
         ]
     )
+
+    clean_filter = VoiceAndNetworkFilter()
     for _noisy_logger in (
         "discord.client",
         "discord.voice.state",
         "discord.voice_client",
         "discord.gateway",
     ):
-        logging.getLogger(_noisy_logger).addFilter(VoiceStateFilter())
+        logging.getLogger(_noisy_logger).addFilter(clean_filter)
 
 
 log = logging.getLogger("architect")
