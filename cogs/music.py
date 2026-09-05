@@ -138,20 +138,47 @@ class FranklinRecordsPlayer:
             return False
 
         async with self._voice_lock:
-            self.current_channel = target_vc
-            self.bound_text_channel = text_channel or target_vc
+            # Crucial: Resolve the voice channel object belonging to FranklinRecordsBot instance
+            bot_client = self.bot
+            target_channel = bot_client.get_channel(target_vc.id)
+            if not target_channel or not isinstance(target_channel, discord.VoiceChannel):
+                try:
+                    target_channel = await bot_client.fetch_channel(target_vc.id)
+                except Exception as e:
+                    log.warning(f"Franklin Records could not fetch VC {target_vc.id}: {e}")
+                    target_channel = target_vc
+
+            self.current_channel = target_channel
+            self.bound_text_channel = text_channel or target_channel
 
             # Already connected to the right channel
-            if self.voice_client and self.voice_client.is_connected() and self.voice_client.channel.id == target_vc.id:
+            if self.voice_client and self.voice_client.is_connected() and self.voice_client.channel and self.voice_client.channel.id == target_vc.id:
                 return True
+
+            # Check if bot_client already has an active voice client in this channel
+            for vc in list(bot_client.voice_clients):
+                if vc.channel and vc.channel.id == target_vc.id and vc.is_connected():
+                    self.voice_client = vc
+                    if target_channel.guild:
+                        try:
+                            await target_channel.guild.change_voice_state(channel=target_channel, self_mute=False, self_deaf=True)
+                        except Exception:
+                            pass
+                    return True
+                else:
+                    try:
+                        await vc.disconnect(force=True)
+                    except Exception:
+                        pass
 
             # If connected elsewhere, move
             if self.voice_client and self.voice_client.is_connected():
                 try:
-                    await self.voice_client.move_to(target_vc)
+                    await self.voice_client.move_to(target_channel)
                     await asyncio.sleep(0.5)
-                    await target_vc.guild.change_voice_state(channel=target_vc, self_mute=False, self_deaf=True)
-                    log.info(f"Franklin Records moved to VC '{target_vc.name}' and self-deafened.")
+                    if target_channel.guild:
+                        await target_channel.guild.change_voice_state(channel=target_channel, self_mute=False, self_deaf=True)
+                    log.info(f"Franklin Records moved to VC '{target_channel.name}' and self-deafened.")
                     return True
                 except Exception as e:
                     log.warning(f"Could not move Franklin Records, reconnecting: {e}")
@@ -161,14 +188,18 @@ class FranklinRecordsPlayer:
                         pass
                     self.voice_client = None
 
-            # Connect cleanly
+            # Connect cleanly using target_channel on FranklinRecordsBot
             try:
-                self.voice_client = await target_vc.connect(reconnect=True, timeout=20.0)
-                await target_vc.guild.change_voice_state(channel=target_vc, self_mute=False, self_deaf=True)
-                log.info(f"Franklin Records connected to VC '{target_vc.name}' and self-deafened.")
+                self.voice_client = await target_channel.connect(reconnect=True, timeout=20.0)
+                if target_channel.guild:
+                    try:
+                        await target_channel.guild.change_voice_state(channel=target_channel, self_mute=False, self_deaf=True)
+                    except Exception:
+                        pass
+                log.info(f"Franklin Records connected to VC '{target_channel.name}' and self-deafened.")
                 return True
             except Exception as e:
-                log.error(f"Franklin Records failed to connect to VC '{target_vc.name}': {e}")
+                log.error(f"Franklin Records failed to connect to VC '{target_channel.name}': {e}")
                 return False
 
     async def _cancel_idle_disconnect(self):
@@ -648,6 +679,28 @@ class MusicCog(commands.Cog):
         name="music",
         description="Franklin Records — High-Fidelity Music in any Voice Channel"
     )
+
+    @music_group.command(name="join", description="Summon Franklin Records to your current Voice Channel")
+    async def music_join(self, ctx: discord.ApplicationContext):
+        if not await self._verify_vc_chat(ctx):
+            return
+        player = self._get_franklin_player()
+        await ctx.defer(ephemeral=True)
+        connected = await player.ensure_voice(ctx.author.voice.channel, ctx.channel)
+        if connected:
+            embed = discord.Embed(
+                title="🎙️  Franklin Records Connected",
+                description=(
+                    f"**Franklin Records** has joined **{ctx.author.voice.channel.name}** and is self-deafened! 🎧\n\n"
+                    "• Use `/music play <query>` to stream tracks\n"
+                    "• Use `/music leave` to disconnect"
+                ),
+                colour=ESTATE_GOLD
+            )
+            embed.set_footer(text="Franklin Records · The Richmen's Estate")
+            await ctx.respond(embed=embed, ephemeral=True)
+        else:
+            await ctx.respond("❌ Franklin Records failed to connect to your Voice Channel.", ephemeral=True)
 
     @music_group.command(name="play", description="Play or queue a song with Franklin Records in your current Voice Channel")
     async def music_play(
