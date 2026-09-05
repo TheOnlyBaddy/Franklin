@@ -137,7 +137,6 @@ class RadioStationBot(discord.Bot):
         return member.voice is not None and member.voice.channel is not None and member.voice.channel.id == self.channel_id
 
     async def on_ready(self):
-        log.info(f"📻 [{self.station_name} · {self.freq}] Online as {self.user} (ID: {self.user.id})")
         # Set dynamic GTA radio presence
         await self.change_presence(
             activity=discord.Activity(
@@ -192,16 +191,14 @@ class RadioStationBot(discord.Bot):
                         pass
 
             try:
-                log.info(f"[{self.station_name}] Connecting to voice channel '{channel.name}' (24/7 Radio)...")
                 self.voice_client = await channel.connect(reconnect=True, timeout=20.0)
-                log.info(f"[{self.station_name}] Successfully connected to '{channel.name}'.")
                 # Deafen radio bot in voice channel to save bandwidth and prevent audio capture
                 if channel.guild:
                     try:
                         await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
-                        log.info(f"[{self.station_name}] Successfully self-deafened.")
                     except Exception as deaf_err:
                         log.warning(f"[{self.station_name}] Could not self-deafen: {deaf_err}")
+                log.info(f"  📻  Station Ready  : {self.station_name} ({self.freq}) ── Joined #{channel.name}")
             except (asyncio.TimeoutError, discord.errors.ConnectionClosed) as e:
                 log.info(f"[{self.station_name}] Voice connection momentarily paused ({type(e).__name__}); reconnecting...")
             except discord.ClientException as e:

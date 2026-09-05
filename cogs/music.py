@@ -458,7 +458,7 @@ class FranklinRecordsBot(discord.Bot):
         self.player = FranklinRecordsPlayer(self)
 
     async def on_ready(self):
-        log.info(f"🎙️ [Franklin Records] Online as {self.user} (ID: {self.user.id})")
+        log.info("  🎙️   Music Player   : Franklin Records ── Ready for /music anywhere")
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.listening,

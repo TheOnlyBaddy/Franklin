@@ -52,14 +52,25 @@ def setup_logging() -> None:
         def filter(self, record: logging.LogRecord) -> bool:
             msg = record.getMessage()
 
-            # 1. Suppress verbose Py-Cord voice state & gateway handshake debug clutter
-            if (
-                "is waiting to be set as running" in msg
-                or "PyNaCl" in msg
-                or "Identifying ourselves:" in msg
-                or "Socket reader voice-socket-event-reader" in msg
-                or "Terminating voice handshake" in msg
-            ):
+            # 1. Suppress verbose Py-Cord gateway and voice debug/RPC dumps
+            if any(term in msg for term in (
+                "is waiting to be set as running",
+                "PyNaCl",
+                "Identifying ourselves:",
+                "Socket reader voice-socket-event-reader",
+                "Terminating voice handshake",
+                "has connected to Gateway",
+                "connected to Gateway:",
+                "logging in using static token",
+                "has sent the IDENTIFY payload",
+                "Voice handshake complete",
+                "Shard ID None has",
+                "Session ID:",
+                "Resuming session",
+                "Heartbeat latency",
+                "Sending RESUME",
+                "Sending IDENTIFY",
+            )):
                 return False
 
             # 2. Handle voice socket disconnects (Code 1006 / 1000 / network packet loss)
@@ -89,22 +100,35 @@ def setup_logging() -> None:
 
             return True
 
+    clean_filter = VoiceAndNetworkFilter()
+    handler.addFilter(clean_filter)
+
+    file_handler = logging.FileHandler("architect.log", encoding="utf-8")
+    file_handler.addFilter(clean_filter)
+
     logging.basicConfig(
         level=logging.INFO,
         handlers=[
             handler,
-            logging.FileHandler("architect.log", encoding="utf-8"),
+            file_handler,
         ]
     )
 
-    clean_filter = VoiceAndNetworkFilter()
+    # Set internal external chatty discord loggers to WARNING to keep terminal clean
     for _noisy_logger in (
+        "discord",
         "discord.client",
-        "discord.voice.state",
-        "discord.voice_client",
         "discord.gateway",
+        "discord.voice.gateway",
+        "discord.voice_client",
+        "discord.voice.state",
+        "discord.http",
+        "aiohttp",
+        "aiohttp.access",
     ):
-        logging.getLogger(_noisy_logger).addFilter(clean_filter)
+        l = logging.getLogger(_noisy_logger)
+        l.setLevel(logging.WARNING)
+        l.addFilter(clean_filter)
 
 
 log = logging.getLogger("architect")
@@ -190,16 +214,20 @@ class ArchitectBot(discord.Bot):
     async def on_ready(self) -> None:
         ist_tz = timezone(timedelta(hours=5, minutes=30))
         now = datetime.now(ist_tz).strftime("%Y-%m-%d %I:%M %p IST")
-        log.info("╔════════════════════════════════════════════════╗")
-        log.info("║           THE ARCHITECT BOT  ⚙️                ║")
-        log.info("║         The Richmen's Estate — Online          ║")
-        log.info("╠════════════════════════════════════════════════╣")
-        log.info(f"║  🤖  {str(self.user):<42}║")
-        log.info(f"║  🆔  {str(self.user.id):<42}║")
-        log.info(f"║  🏛️   Guilds Connected : {len(self.guilds):<24}║")
-        log.info(f"║  🧩  Cogs Loaded      : {len(self.cogs):<24}║")
-        log.info(f"║  🕐  Started          : {now:<24}║")
-        log.info("╚════════════════════════════════════════════════╝")
+        import database.failover as failover
+        host_emoji, display_name = failover.get_instance_display()
+
+        bot_identity = f"{self.user} ({self.user.id})"
+        log.info("╔══════════════════════════════════════════════════════════════╗")
+        log.info("║             🟢  ESTATE MASTER CONTROLLER ONLINE  🟢          ║")
+        log.info("╠══════════════════════════════════════════════════════════════╣")
+        log.info(f"║  🤖  Identity   : {bot_identity:<43}║")
+        log.info(f"║  🏛️   Guild      : The Richmen's Estate                         ║")
+        log.info(f"║  🖥️   Host Node  : {f'{host_emoji} {display_name}':<43}║")
+        log.info(f"║  🧩  Cogs Active: {f'{len(self.cogs)} loaded successfully':<43}║")
+        log.info(f"║  🕐  Online At  : {now:<43}║")
+        log.info(f"║  📊  Audit Log  : Live Terminal Command & Action Tracking On  ║")
+        log.info("╚══════════════════════════════════════════════════════════════╝")
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.watching,
@@ -262,7 +290,7 @@ class ArchitectBot(discord.Bot):
                     )
                     log_embed.set_footer(text="The Richmen's System Logs · Est. 2024")
                     await bot_logs_ch.send(embed=log_embed)
-                    log.info(f"Posted system boot log to #{bot_logs_ch.name}")
+                    log.info(f"  📋  Records Room   : Boot announcement posted to #{bot_logs_ch.name}")
                 except Exception as e:
                     log.error(f"Failed to send bot-logs online announcement: {e}")
 
@@ -445,20 +473,18 @@ async def main() -> None:
         log.critical("❌  GUILD_ID is not set in .env")
         sys.exit(1)
 
-    log.info("╔════════════════════════════════════════════════╗")
-    log.info("║                                                ║")
-    log.info("║        ⚙️   THE ARCHITECT BOT   ⚙️             ║")
-    log.info("║         Master Controller — Booting Up        ║")
-    log.info("║                                                ║")
-    log.info("╚════════════════════════════════════════════════╝")
-    log.info(f"  🏛️   Guild ID  : {config.GUILD_ID}")
+    log.info("╔══════════════════════════════════════════════════════════════╗")
+    log.info("║               🏛️   THE RICHMEN'S ESTATE   🏛️                 ║")
+    log.info("║             THE ARCHITECT BOT — SYSTEM CONSOLE               ║")
+    log.info("╚══════════════════════════════════════════════════════════════╝")
+    log.info(f"  🏛️   Guild ID       : {config.GUILD_ID}")
 
-    log.info("  🗄️   Connecting to database...")
+    log.info("  🗄️   Database       : Connecting to Supabase...")
     try:
         await db.setup()
-        log.info("  ✅  Database connected and tables verified")
+        log.info("  ✅  Database       : Connected & Synchronized")
     except Exception as e:
-        log.critical(f"  ❌  Database connection failed: {e}")
+        log.critical(f"  ❌  Database       : Connection failed — {e}")
         sys.exit(1)
 
     bot = ArchitectBot()
@@ -528,44 +554,34 @@ async def main() -> None:
         # If it doesn't match, raise the restriction error
         raise ChannelRestrictionError()
 
-    log.info("  🧩  Loading cogs...")
-    log.info("  ┌─────────────────────────────────────────────")
     failed = []
     loaded = []
 
     for cog_path in COGS:
-        emoji, label = COG_LABELS.get(cog_path, ("📦", cog_path))
-        # Skip if already loaded (handles server_tools double-load)
-        if any(cog_path.split(".")[-1].replace("_", "").lower() in
-               name.lower() for name in bot.cogs):
-            log.info(f"  │  ✅  {emoji}  {label}")
+        if any(cog_path.split(".")[-1].replace("_", "").lower() in name.lower() for name in bot.cogs):
             loaded.append(cog_path)
             continue
         try:
             module = importlib.import_module(cog_path)
             module.setup(bot)
             loaded.append(cog_path)
-            log.info(f"  │  ✅  {emoji}  {label}")
         except discord.ClientException as e:
             if "already loaded" in str(e):
                 loaded.append(cog_path)
-                log.info(f"  │  ✅  {emoji}  {label}")
             else:
-                log.error(f"  │  ❌  {emoji}  {label} — {e}")
+                log.error(f"  ❌  Module Failed  : {cog_path} — {e}")
                 failed.append(cog_path)
         except Exception as e:
-            log.error(f"  │  ❌  {emoji}  {label} — {e}")
+            log.error(f"  ❌  Module Failed  : {cog_path} — {e}")
             traceback.print_exc()
             failed.append(cog_path)
 
-    log.info("  └─────────────────────────────────────────────")
-
     if failed:
-        log.warning(f"  ⚠️   {len(failed)} cog(s) failed: {failed}")
+        log.warning(f"  ⚠️   Modules        : {len(failed)} cog(s) failed to load: {failed}")
     else:
-        log.info(f"  🎉  All {len(loaded)} cogs loaded successfully!")
+        log.info(f"  🧩  Modules        : All {len(loaded)} cogs loaded successfully")
 
-    log.info("  🚀  Connecting to Discord...")
+    log.info("  🚀  Gateway        : Connecting to Discord Gateway...")
 
     # Start optional web server for cloud hosting environments (e.g. Render, Koyeb)
     import os
@@ -585,9 +601,9 @@ async def main() -> None:
             await runner.setup()
             site = web.TCPSite(runner, "0.0.0.0", int(port_env))
             await site.start()
-            log.info(f"  🌐  Web server running on port {port_env} (for hosting compatibility)")
+            log.info(f"  🌐  Web Server     : Running on port {port_env}")
         except Exception as web_err:
-            log.error(f"  ⚠️  Failed to start web server compatibility layer: {web_err}")
+            log.error(f"  ⚠️   Web Server     : Failed to start: {web_err}")
 
     # Check multi-host failover leadership before connecting to Discord
     import database.failover as failover
@@ -616,7 +632,7 @@ async def main() -> None:
         await asyncio.sleep(35)
 
     if radio_bots:
-        log.info(f"  📻  Starting {len(radio_bots)} music/radio bot(s)...")
+        log.info(f"  📻  Music Fleet    : Launching {len(radio_bots)} station & player bot(s)...")
         for r_bot in radio_bots:
             async def _run_radio(r):
                 try:
@@ -706,9 +722,9 @@ async def main() -> None:
         await db.close()
         if not bot.is_closed():
             await bot.close()
-        log.info("╔════════════════════════════════════════════════╗")
-        log.info("║        The Architect Bot has shut down         ║")
-        log.info("╚════════════════════════════════════════════════╝")
+        log.info("╔══════════════════════════════════════════════════════════════╗")
+        log.info("║        🛑  THE ARCHITECT BOT HAS SHUT DOWN CLEANLY  🛑       ║")
+        log.info("╚══════════════════════════════════════════════════════════════╝")
 
 
 if __name__ == "__main__":

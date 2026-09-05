@@ -110,7 +110,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
         log.info("Multi-host failover disabled in env. Operating as single instance.")
         return True, False
 
-    log.info(f"Checking multi-host leader status for instance '{instance_name}' (Priority {priority})...")
+    log.info(f"  🔍  Cluster Check  : Verifying leader node for '{instance_name}' (Priority {priority})...")
 
     while True:
         try:
@@ -131,7 +131,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                     )
                     session.add(new_lock)
                     await session.commit()
-                    log.info(f"👑 Initialised leader lock. '{instance_name}' (Priority {priority}) is now ACTIVE.")
+                    log.info(f"  👑  Cluster Leader : '{instance_name}' (Priority {priority}) is ACTIVE")
                     await record_host_telemetry("ACTIVE")
                     return True, False  # first boot, no previous host to collide with
 
@@ -141,7 +141,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                 if lock.leader_name == instance_name:
                     lock.last_heartbeat = now_utc
                     await session.commit()
-                    log.info(f"👑 Leadership confirmed for '{instance_name}'. Bot starting...")
+                    log.info(f"  👑  Cluster Leader : '{instance_name}' (Priority {priority}) is ACTIVE")
                     await record_host_telemetry("ACTIVE")
                     return True, False  # resuming our own previous session — no collision
 
