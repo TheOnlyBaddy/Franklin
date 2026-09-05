@@ -194,26 +194,6 @@ class TicketsCog(commands.Cog):
         self.bot.add_view(TicketControlView())
         log.info("Ticket views registered.")
 
-    @discord.slash_command(name="setup-tickets", description="Post the ticket panel. Staff only.")
-    @is_staff()
-    async def setup_tickets(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-
-        embed = discord.Embed(
-            title="🎫  Support Concierge",
-            description=(
-                "Need assistance from the estate staff?\n\n"
-                "Click the button below to open a private support ticket.\n"
-                "A staff member will attend to you shortly.\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "Please keep one ticket open at a time."
-            ),
-            colour=0xC9A84C,
-        )
-        embed.set_footer(text="The Richmen's · Est. 2024")
-        await ctx.channel.send(embed=embed, view=OpenTicketButton())
-        await ctx.respond("✅ Ticket panel posted.", ephemeral=True)
-
 
 def setup(bot: discord.Bot):
     bot.add_cog(TicketsCog(bot))

@@ -8,7 +8,7 @@
 #  - Ping Roles
 #  - Age Roles (exclusive — only one at a time)
 #
-#  Staff command: /setup-roles  (posts all panels fresh)
+#  Managed automatically by AutoPosterCog
 # ============================================================
 
 import logging
@@ -677,56 +677,6 @@ class RolesCog(commands.Cog):
         self.bot.add_view(build_age_view())
         self.bot.add_view(build_gender_view())
         log.info("Persistent role menu views registered.")
-
-    @discord.slash_command(
-        name="setup-roles",
-        description="Post all role selection panels to #claim-your-status. Staff only.",
-    )
-    @is_staff()
-    async def setup_roles(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-
-        channel = ctx.guild.get_channel(CHANNEL_CLAIM_STATUS)
-        if not channel:
-            await ctx.respond("❌ Could not find #claim-your-status channel.", ephemeral=True)
-            return
-
-        import config
-
-        # Section 0: Top GIF Banner
-        if config.ROLES_TOP_GIF:
-            top_embed = discord.Embed(colour=0xC9A84C)
-            top_embed.set_image(url=config.ROLES_TOP_GIF)
-            await channel.send(embed=top_embed)
-
-        # Header embed
-        header = discord.Embed(
-            title="⚜️  THE RESIDENT REGISTRY  ⚜️",
-            description=(
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "*Welcome to the Estate registry. Define your identity, interests, platforms, regions, and credentials below. Your selections will customize your access, profile tags, and notifications across our luxury lounges.*\n\n"
-                "📌  **ESSENTIAL GUIDANCE FOR RESIDENTS:**\n"
-                "• **Interactions:** All buttons act as toggles. Click once to claim a role, click again to remove it.\n"
-                "• **Exclusivity:** You may only claim **one Region, one Age, and one Gender** role at a time.\n"
-                "• **Ranks Menu:** Activating any game title will auto-grant you the general `Gamer` role and pop up a temporary rank claim dashboard.\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━"
-            ),
-            colour=0xC9A84C,
-        )
-        header.set_footer(text="The Richmen's · Est. 2024")
-        await channel.send(embed=header)
-
-        for embed, view_builder in PANELS:
-            await channel.send(embed=embed, view=view_builder())
-
-        # Section 8: Bottom GIF Banner
-        if config.ROLES_BOTTOM_GIF:
-            bottom_embed = discord.Embed(colour=0xC9A84C)
-            bottom_embed.set_image(url=config.ROLES_BOTTOM_GIF)
-            await channel.send(embed=bottom_embed)
-
-        await ctx.respond("✅ All role panels posted to #claim-your-status.", ephemeral=True)
-        log.info(f"Role panels posted by {ctx.author}")
 
     @discord.slash_command(name="myroles", description="See which roles you currently have selected.")
     async def myroles(self, ctx: discord.ApplicationContext) -> None:

@@ -841,30 +841,6 @@ class MusicCog(commands.Cog):
         player = self._get_franklin_player()
         await player.handle_leave(ctx)
 
-    @discord.slash_command(
-        name="setup-music-info",
-        description="[Staff] Post or refresh the official music system guide in #music-commands-info"
-    )
-    @is_staff()
-    async def setup_music_info(self, ctx: discord.ApplicationContext):
-        await ctx.defer(ephemeral=True)
-        info_ch_id = config.Channels.MUSIC_COMMANDS_INFO
-        if not info_ch_id:
-            await ctx.respond("❌ CHANNEL_MUSIC_COMMANDS_INFO is not configured in `.env`!", ephemeral=True)
-            return
-        if not info_ch:
-            try:
-                info_ch = await ctx.guild.fetch_channel(info_ch_id)
-            except Exception:
-                info_ch = None
-        if not info_ch:
-            await ctx.respond(f"❌ Channel `<#{info_ch_id}>` not found in this guild!", ephemeral=True)
-            return
-
-        embeds = build_music_commands_info_embeds()
-        await info_ch.send(embeds=embeds)
-        await ctx.respond(f"✅ Successfully posted music directory & commands guide to <#{info_ch_id}>!", ephemeral=True)
-
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
         """Auto-leave VC when empty for Franklin Records."""

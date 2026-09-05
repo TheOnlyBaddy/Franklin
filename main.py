@@ -443,26 +443,20 @@ async def main() -> None:
         if isinstance(ctx.channel, discord.VoiceChannel):
             return True
 
-        # In #music-commands-info: only setup-music-info is allowed (it's a guide/info channel)
+        # In #music-commands-info: pure guide channel (no member commands allowed)
         music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO
         if (music_info_ch_id and ctx.channel.id == music_info_ch_id) or ("music-commands-info" in getattr(ctx.channel, "name", "").lower()):
-            if cmd_name == "setup-music-info":
-                return True
             raise ChannelRestrictionError()
 
-        # In #setup-lounge-info: only setup-lounge-info is allowed (it's a guide/info channel)
+        # In #setup-lounge-info: pure guide channel (no member commands allowed)
         setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO
         if (setup_info_ch_id and ctx.channel.id == setup_info_ch_id) or ("setup-lounge-info" in getattr(ctx.channel, "name", "").lower()):
-            if cmd_name in ("setup-lounge-info", "setup_lounge_info_cmd"):
-                return True
             raise ChannelRestrictionError()
 
         if cmd_name in [
             "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
             "leave", "tts", "records", "music", "analytics", "estateanalytics",
-            "setup-music-info", "setup-lounge-info", "setup-info", "serverrules",
-            "setup-entrance", "setup-announcements", "setup-news",
-            "setup-boost-perks", "setup-server-boosts"
+            "autopost"
         ] or "music" in cmd_name:
             return True
 

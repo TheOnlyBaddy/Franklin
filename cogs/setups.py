@@ -1433,22 +1433,6 @@ class SetupsCog(commands.Cog):
         removed_str = f" (removed from: {', '.join(removed_members)})" if removed_members else ""
         await ctx.respond(f"👑 Successfully awarded {winner.mention} as Setup Champion{removed_str}!")
 
-    @discord.slash_command(
-        name="setup-lounge-info",
-        description="[Staff] Post or refresh the official Setup Lounge directory guide."
-    )
-    @is_staff()
-    async def setup_lounge_info_cmd(
-        self,
-        ctx: discord.ApplicationContext,
-        channel: discord.Option(discord.TextChannel, "Target channel (default: #setup-lounge-info)", required=False)
-    ):
-        await ctx.defer(ephemeral=True)
-        target = channel or ctx.guild.get_channel(config.Channels.SETUP_LOUNGE_INFO) or ctx.channel
-        embed = build_setup_lounge_info_embed()
-        await target.send(embed=embed)
-        await ctx.respond(f"✅ Successfully posted Setup Lounge guide to {target.mention}!", ephemeral=True)
-
 
 def build_setup_lounge_info_embed() -> discord.Embed:
     """Build the official gold-embellished directory guide for the Setup Lounge category."""
