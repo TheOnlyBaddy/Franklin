@@ -10,7 +10,7 @@ import os
 from datetime import datetime, timezone
 from sqlalchemy import select
 from database.db import get_session
-from database.models import BotLeaderLock
+from database.models import BotLeaderLock, HostTelemetry
 
 log = logging.getLogger("architect.failover")
 
@@ -45,6 +45,51 @@ def get_instance_display() -> tuple[str, str]:
     """Return (emoji, formatted_display_name) for boot and logging messages."""
     raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
     return HOST_DISPLAY_NAMES.get(raw_name, ("☁️", raw_name.capitalize()))
+
+
+async def record_host_telemetry(status: str) -> None:
+    """
+    Tracks runtime seconds and health status for this host in the database.
+    Accumulates runtime seconds per calendar month (matching Render's monthly 750h limit).
+    """
+    instance_name, priority = get_instance_info()
+    emoji, display_name = get_instance_display()
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    current_month = now_utc.strftime("%Y-%m")
+
+    try:
+        async with await get_session() as session:
+            res = await session.execute(
+                select(HostTelemetry).where(HostTelemetry.instance_name == instance_name)
+            )
+            host = res.scalar_one_or_none()
+
+            if not host:
+                host = HostTelemetry(
+                    instance_name=instance_name,
+                    display_name=f"{emoji} {display_name}",
+                    status=status,
+                    seconds_this_month=0,
+                    month_key=current_month,
+                    last_heartbeat=now_utc,
+                )
+                session.add(host)
+            else:
+                # Check if month rolled over -> reset usage to 0 on 1st of month
+                if host.month_key != current_month:
+                    host.month_key = current_month
+                    host.seconds_this_month = 0
+
+                diff = (now_utc - host.last_heartbeat).total_seconds()
+                if 0 < diff <= 90:
+                    host.seconds_this_month += int(diff)
+
+                host.status = status
+                host.last_heartbeat = now_utc
+
+            await session.commit()
+    except Exception as e:
+        log.debug(f"Host telemetry update notice for {instance_name}: {e}")
 
 
 async def wait_for_leadership() -> tuple[bool, bool]:
@@ -87,6 +132,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                     session.add(new_lock)
                     await session.commit()
                     log.info(f"👑 Initialised leader lock. '{instance_name}' (Priority {priority}) is now ACTIVE.")
+                    await record_host_telemetry("ACTIVE")
                     return True, False  # first boot, no previous host to collide with
 
                 time_diff = (now_utc - lock.last_heartbeat).total_seconds()
@@ -96,6 +142,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                     lock.last_heartbeat = now_utc
                     await session.commit()
                     log.info(f"👑 Leadership confirmed for '{instance_name}'. Bot starting...")
+                    await record_host_telemetry("ACTIVE")
                     return True, False  # resuming our own previous session — no collision
 
                 # Case 2: Higher priority host is currently active — stand by
@@ -104,6 +151,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                         f"⏳ [Standby] Leader '{lock.leader_name}' (Priority {lock.priority}) is active "
                         f"(heartbeat {int(time_diff)}s ago). '{instance_name}' standing by..."
                     )
+                    await record_host_telemetry("STANDBY")
                     await asyncio.sleep(15)
                     continue
 
@@ -125,6 +173,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                         f"👑 [Priority Preemption] '{instance_name}' (Priority {priority}) took over from "
                         f"lower-priority leader '{old_leader}' (Priority {old_priority})."
                     )
+                await record_host_telemetry("ACTIVE")
                 # Signal to main.py that radio bots must delay voice connection
                 return True, True
 
@@ -158,7 +207,9 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                 if lock and lock.leader_name == instance_name:
                     lock.last_heartbeat = now_utc
                     await session.commit()
+                    await record_host_telemetry("ACTIVE")
                 elif lock and lock.leader_name != instance_name:
+                    await record_host_telemetry("STANDBY")
                     log.warning(
                         f"⚠️ [Leadership Lost] Host '{lock.leader_name}' claimed leadership. "
                         f"Closing Discord connection for '{instance_name}' to prevent duplicate voice/message conflicts..."

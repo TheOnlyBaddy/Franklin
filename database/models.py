@@ -285,3 +285,15 @@ class BotLeaderLock(Base):
     leader_name: Mapped[str]        = mapped_column(String(64), nullable=False)
     priority: Mapped[int]           = mapped_column(Integer, nullable=False)
     last_heartbeat: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+
+# ── Host Telemetry & Monthly Runtime Usage Tracking ─────────
+class HostTelemetry(Base):
+    __tablename__ = "host_telemetry"
+
+    instance_name: Mapped[str]       = mapped_column(String(64), primary_key=True)
+    display_name: Mapped[str]        = mapped_column(String(64), nullable=False)
+    status: Mapped[str]              = mapped_column(String(32), default="OFFLINE", nullable=False)  # "ACTIVE" | "STANDBY" | "OFFLINE"
+    seconds_this_month: Mapped[int]  = mapped_column(BigInteger, default=0, nullable=False)
+    month_key: Mapped[str]           = mapped_column(String(16), nullable=False)  # e.g. "2026-09"
+    last_heartbeat: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)

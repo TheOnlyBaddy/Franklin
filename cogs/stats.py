@@ -249,7 +249,7 @@ class StatsCog(commands.Cog):
 
         import config
         import database.failover as failover
-        from database.models import BotLeaderLock
+        from database.models import BotLeaderLock, HostTelemetry
         from radio.manager import get_radio_bot_by_channel
         from cogs.music import get_franklin_records_player, get_franklin_records_bot
 
@@ -334,6 +334,70 @@ class StatsCog(commands.Cog):
         embed.add_field(
             name="🎙️  Franklin Records (Anywhere Music)",
             value=fr_status,
+            inline=False,
+        )
+
+        # 4. Render Hosts Runtime & Usage (Monthly 750h Quota Tracker)
+        try:
+            async with await get_session() as session:
+                h_res = await session.execute(select(HostTelemetry))
+                all_hosts = {h.instance_name: h for h in h_res.scalars().all()}
+        except Exception:
+            all_hosts = {}
+
+        host_lines = []
+        known_nodes = [
+            ("render-main", "🟣 Render (Main)", 750),
+            ("render-secondary", "🟣 Render (Secondary)", 750),
+            ("render-baddy", "🟣 Render (Baddy)", 750),
+            ("render-micheal", "🟣 Render (Micheal)", 750),
+            ("local", "🖥️ Local PC", None),
+        ]
+
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        current_month_name = now_utc.strftime("%B %Y")
+
+        for key, default_label, limit_hours in known_nodes:
+            rec = all_hosts.get(key)
+            if rec:
+                time_since = (now_utc - rec.last_heartbeat).total_seconds()
+                if time_since <= 45:
+                    status_badge = "🟢 Active Leader" if rec.status == "ACTIVE" else "🟡 Standby"
+                else:
+                    status_badge = "🔴 Offline"
+
+                secs = rec.seconds_this_month
+                hrs = secs // 3600
+                mins = (secs % 3600) // 60
+                time_str = f"{hrs}h {mins:02d}m"
+
+                if limit_hours:
+                    pct = min(100.0, (secs / (limit_hours * 3600)) * 100)
+                    rem_hrs = max(0, limit_hours - hrs)
+                    host_lines.append(
+                        f"• **{default_label}**: {status_badge}\n"
+                        f"  ⏱️ Running: `{time_str}` / `{limit_hours}h` ({pct:.1f}% used · `{rem_hrs}h` left)"
+                    )
+                else:
+                    host_lines.append(
+                        f"• **{default_label}**: {status_badge}\n"
+                        f"  ⏱️ Running: `{time_str}` (Unlimited PC)"
+                    )
+            else:
+                if limit_hours:
+                    host_lines.append(
+                        f"• **{default_label}**: 🔴 Offline\n"
+                        f"  ⏱️ Running: `0h 00m` / `{limit_hours}h` (0.0% used · `{limit_hours}h` left)"
+                    )
+                else:
+                    host_lines.append(
+                        f"• **{default_label}**: 🔴 Offline\n"
+                        f"  ⏱️ Running: `0h 00m` (Unlimited PC)"
+                    )
+
+        embed.add_field(
+            name=f"☁️  Render Hosts Runtime — {current_month_name} (750h Limit)",
+            value="\n".join(host_lines),
             inline=False,
         )
 
