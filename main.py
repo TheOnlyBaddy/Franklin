@@ -257,10 +257,7 @@ class ArchitectBot(discord.Bot):
                 except Exception as e:
                     log.error(f"Failed to dynamically create bot-status channel: {e}")
 
-            # 3. Trigger Auto-Poster initial check for all managed estate channels
-            auto_poster_cog = self.get_cog("AutoPosterCog")
-            if auto_poster_cog:
-                asyncio.create_task(auto_poster_cog.ensure_all_channels(guild, force=False))
+
 
 
     async def on_application_command_error(

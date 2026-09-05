@@ -501,12 +501,7 @@ class AdminCog(commands.Cog):
                 )
                 await post_incident(ctx.guild, log_embed)
                 
-                await interaction.followup.send("✅ **Server Reboot Complete!** All chat logs cleared. Auto-populating official estate panels now...", ephemeral=True)
-                
-                # Automatically re-populate all static estate panels and guides
-                auto_cog = self.cog.bot.get_cog("AutoPosterCog")
-                if auto_cog:
-                    asyncio.create_task(auto_cog.ensure_all_channels(interaction.guild, force=True))
+                await interaction.followup.send("✅ **Server Reboot Complete!** All channels have been purged and cleared.", ephemeral=True)
                 self.stop()
                 
             @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)

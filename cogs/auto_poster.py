@@ -9,7 +9,7 @@ import logging
 import asyncio
 from datetime import datetime, timezone
 import discord
-from discord.ext import commands, tasks
+from discord.ext import commands
 import config
 from utils.checks import is_staff
 from utils.estate_posters import (
@@ -171,10 +171,6 @@ class AutoPosterCog(commands.Cog):
         self.bot = bot
         self._in_progress: set[int] = set()
         self._loop_lock = asyncio.Lock()
-        self.auto_post_watcher.start()
-
-    def cog_unload(self):
-        self.auto_post_watcher.cancel()
 
     async def is_channel_empty(self, channel: discord.TextChannel) -> bool:
         """Check if a text channel has 0 messages."""
@@ -246,82 +242,17 @@ class AutoPosterCog(commands.Cog):
                     await asyncio.sleep(1.2)  # Generous rate-limit buffer
             return results
 
-    # ── Continuous Runtime Background Watcher ──────────────────────────
-
-    @tasks.loop(minutes=2)
-    async def auto_post_watcher(self):
-        """Background task running every 2 minutes while bot is active."""
-        await self.bot.wait_until_ready()
-        guild = self.bot.get_guild(config.GUILD_ID) if config.GUILD_ID else None
-        if not guild:
-            for g in self.bot.guilds:
-                guild = g
-                break
-
-        if not guild:
-            return
-
-        for entry in MANAGED_CHANNELS:
-            channel = resolve_channel(guild, entry)
-            if not channel:
-                continue
-
-            if channel.id in self._in_progress:
-                continue
-
-            try:
-                empty = await self.is_channel_empty(channel)
-                if empty:
-                    await self.check_and_post_channel(channel, guild, force=False)
-                    await asyncio.sleep(1.0)
-            except Exception as e:
-                log.debug(f"Watcher error on #{channel.name}: {e}")
-
-    @auto_post_watcher.before_loop
-    async def before_auto_post_watcher(self):
-        await self.bot.wait_until_ready()
-
-    # ── Discord Event Listeners ────────────────────────────────────────
+    # ── Startup Trigger (Only on Bot Boot) ─────────────────────────────
 
     @commands.Cog.listener()
     async def on_ready(self):
-        """Perform initial scan on boot."""
+        """Perform scan and auto-post only when the bot starts up."""
         guild = self.bot.get_guild(config.GUILD_ID) if config.GUILD_ID else None
         if not guild and self.bot.guilds:
             guild = self.bot.guilds[0]
         if guild:
-            log.info("📢 [Auto-Poster] Running initial startup check for all managed channels...")
+            log.info("📢 [Auto-Poster] Running bot startup check for all managed channels...")
             await self.ensure_all_channels(guild, force=False)
-
-    @commands.Cog.listener()
-    async def on_message_delete(self, message: discord.Message):
-        """Trigger auto-post if a message deletion leaves a managed channel empty."""
-        if not message.guild or not isinstance(message.channel, discord.TextChannel):
-            return
-
-        # Check if the channel is one of the managed channels
-        for entry in MANAGED_CHANNELS:
-            ch_id = entry.get("channel_id")
-            if ch_id and ch_id == message.channel.id:
-                await self.check_and_post_channel(message.channel, message.guild, force=False)
-                return
-
-    @commands.Cog.listener()
-    async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent):
-        """Trigger auto-post if bulk purge leaves a managed channel empty."""
-        guild = self.bot.get_guild(payload.guild_id) if payload.guild_id else None
-        if not guild:
-            return
-        channel = guild.get_channel(payload.channel_id)
-        if not channel or not isinstance(channel, discord.TextChannel):
-            return
-
-        for entry in MANAGED_CHANNELS:
-            ch_id = entry.get("channel_id")
-            if ch_id and ch_id == channel.id:
-                await asyncio.sleep(0.5)  # Brief pause for purge to settle
-                await self.check_and_post_channel(channel, guild, force=False)
-                return
 
     # ── Slash Commands ────────────────────────────────────────────────
 
