@@ -653,26 +653,27 @@ class YouTubeCog(commands.Cog):
             await discord_channel.send(content=content, embed=embed)
             log.info(f"📢  Posted {video_type} from {name}: {title}")
 
-            # Also dispatch to Broadcast Alerts channel in Broadcast House
-            broadcast_ch_id = getattr(Channels, "BROADCAST_ALERTS", 1545717561122103397)
-            if broadcast_ch_id:
-                broadcast_ch = self.bot.get_channel(broadcast_ch_id)
-                if broadcast_ch:
-                    try:
-                        b_embed = build_broadcast_alert_embed(name, video_type, title, video_url, video_id, thumbnail_url)
-                        pings = []
-                        creator_role_id = getattr(Roles, "CREATOR", None)
-                        if creator_role_id:
-                            pings.append(f"<@&{creator_role_id}>")
-                        ping_role_id = getattr(Roles, "PING_CREATORS", None)
-                        if ping_role_id and ping_role_id != creator_role_id:
-                            pings.append(f"<@&{ping_role_id}>")
-                        b_content = " ".join(pings) if pings else None
+            # Also dispatch to Broadcast Alerts channel in Broadcast House ONLY for live streams
+            if video_type == "live":
+                broadcast_ch_id = getattr(Channels, "BROADCAST_ALERTS", 1545717561122103397)
+                if broadcast_ch_id:
+                    broadcast_ch = self.bot.get_channel(broadcast_ch_id)
+                    if broadcast_ch:
+                        try:
+                            b_embed = build_broadcast_alert_embed(name, video_type, title, video_url, video_id, thumbnail_url)
+                            pings = []
+                            creator_role_id = getattr(Roles, "CREATOR", None)
+                            if creator_role_id:
+                                pings.append(f"<@&{creator_role_id}>")
+                            ping_role_id = getattr(Roles, "PING_CREATORS", None)
+                            if ping_role_id and ping_role_id != creator_role_id:
+                                pings.append(f"<@&{ping_role_id}>")
+                            b_content = " ".join(pings) if pings else None
 
-                        await broadcast_ch.send(content=b_content, embed=b_embed)
-                        log.info(f"📡  Broadcast alert sent for {name} to #{broadcast_ch.name}")
-                    except Exception as b_err:
-                        log.error(f"Failed to post broadcast alert for {name}: {b_err}")
+                            await broadcast_ch.send(content=b_content, embed=b_embed)
+                            log.info(f"📡  Live broadcast alert sent for {name} to #{broadcast_ch.name}")
+                        except Exception as b_err:
+                            log.error(f"Failed to post broadcast alert for {name}: {b_err}")
             
             # Save to database
             try:
