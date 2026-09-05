@@ -113,8 +113,11 @@ async def send_punishment_dm(
         await member.send(embed=embed)
         log.info(f"📨 Successfully delivered {action} DM to {member} ({member.id})")
         return True
-    except discord.Forbidden:
-        log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — user has direct messages disabled or blocked.")
+    except discord.Forbidden as e:
+        if getattr(e, "code", None) == 50278:
+            log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — user no longer shares a mutual guild with bot (Discord Error 50278).")
+        else:
+            log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — user has direct messages disabled or blocked.")
         return False
     except Exception as e:
         log.warning(f"⚠️ Failed sending {action} DM to {member} ({member.id}): {e}")
@@ -767,27 +770,30 @@ class ModerationCog(commands.Cog):
 
         # Check audit log to detect if this removal was a manual Discord kick
         try:
-            await asyncio.sleep(0.6)
-            async for entry in member.guild.audit_logs(limit=2, action=discord.AuditLogAction.kick):
+            await asyncio.sleep(1.0)
+            async for entry in member.guild.audit_logs(limit=5, action=discord.AuditLogAction.kick):
                 time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
-                if entry.target and entry.target.id == member.id and time_diff < 15:
+                if entry.target and entry.target.id == member.id and abs(time_diff) < 90:
                     if entry.user and entry.user.id != self.bot.user.id:
                         reason = entry.reason or "No reason specified"
-                        log_embed = mod_embed("kick", member, entry.user, f"[Manual Discord Kick] {reason}")
-                        await post_to_incident_log(member.guild, log_embed)
                         log.info(f"🚨 [Manual Kick Detected] {entry.user} kicked {member} via Discord UI — {reason}")
 
                         # Attempt to DM the member
-                        await send_punishment_dm(
+                        dm_sent = await send_punishment_dm(
                             member=member,
                             guild=member.guild,
                             action="Kick",
                             reason=reason,
                             extra_details="You were kicked directly via Discord. You may rejoin with an active invite link.",
                         )
+
+                        dm_status_str = "📨 DM notification delivered to user." if dm_sent else "⚠️ Blocked by Discord (User has no mutual guild with bot after native kick — use `/kick` to DM before removal)."
+                        log_embed = mod_embed("kick", member, entry.user, f"[Manual Discord Kick] {reason}")
+                        log_embed.add_field(name="DM Delivery", value=dm_status_str, inline=False)
+                        await post_to_incident_log(member.guild, log_embed)
                     break
         except Exception as e:
-            log.debug(f"Audit log kick check notice: {e}")
+            log.warning(f"Audit log kick check notice: {e}")
 
     # ── /tempban ──────────────────────────────────────────────
 
