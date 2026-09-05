@@ -79,7 +79,7 @@ def top_staff_role(member: discord.Member) -> str:
 
 
 async def send_punishment_dm(
-    member: discord.Member,
+    member: discord.Member | discord.User,
     guild: discord.Guild,
     action: str,
     reason: str,
@@ -794,6 +794,58 @@ class ModerationCog(commands.Cog):
                     break
         except Exception as e:
             log.warning(f"Audit log kick check notice: {e}")
+
+    # ── Auto-Log: Manual Discord Ban & Unban Detection ─────────
+
+    @commands.Cog.listener()
+    async def on_member_ban(self, guild: discord.Guild, user: discord.User | discord.Member) -> None:
+        """Detects bans executed directly via Discord client UI, attempts DM, and logs to incident logs."""
+        try:
+            await asyncio.sleep(1.0)
+            async for entry in guild.audit_logs(limit=5, action=discord.AuditLogAction.ban):
+                time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
+                if entry.target and entry.target.id == user.id and abs(time_diff) < 90:
+                    if entry.user and entry.user.id != self.bot.user.id:
+                        reason = entry.reason or "No reason specified"
+                        log.info(f"🚨 [Manual Ban Detected] {entry.user} banned {user} via Discord UI — {reason}")
+
+                        # Attempt to DM the banned user
+                        dm_sent = await send_punishment_dm(
+                            member=user,
+                            guild=guild,
+                            action="Permanent Ban",
+                            reason=reason,
+                            extra_details="You were banned directly via Discord. You cannot rejoin unless appealed to Estate Command.",
+                        )
+
+                        dm_status_str = (
+                            "📨 DM notification delivered to user."
+                            if dm_sent
+                            else "⚠️ Blocked by Discord (User has no mutual guild with bot after native ban — use `/ban` to DM before removal)."
+                        )
+                        log_embed = mod_embed("ban", user, entry.user, f"[Manual Discord Ban] {reason}")
+                        log_embed.add_field(name="DM Delivery", value=dm_status_str, inline=False)
+                        await post_to_incident_log(guild, log_embed)
+                    break
+        except Exception as e:
+            log.warning(f"Audit log ban check notice: {e}")
+
+    @commands.Cog.listener()
+    async def on_member_unban(self, guild: discord.Guild, user: discord.User) -> None:
+        """Detects unbans executed directly via Discord client UI and logs to incident logs."""
+        try:
+            await asyncio.sleep(1.0)
+            async for entry in guild.audit_logs(limit=5, action=discord.AuditLogAction.unban):
+                time_diff = (datetime.now(timezone.utc) - entry.created_at).total_seconds()
+                if entry.target and entry.target.id == user.id and abs(time_diff) < 90:
+                    if entry.user and entry.user.id != self.bot.user.id:
+                        reason = entry.reason or "No reason specified"
+                        log.info(f"⚖️ [Manual Unban Detected] {entry.user} unbanned {user} via Discord UI — {reason}")
+                        log_embed = mod_embed("unban", user, entry.user, f"[Manual Discord Unban] {reason}")
+                        await post_to_incident_log(guild, log_embed)
+                    break
+        except Exception as e:
+            log.warning(f"Audit log unban check notice: {e}")
 
     # ── /tempban ──────────────────────────────────────────────
 
