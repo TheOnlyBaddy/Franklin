@@ -650,6 +650,44 @@ class ArchitectBot(discord.Bot):
                 except Exception as n_err:
                     log.error(f"Failed to auto-post estate news bulletin: {n_err}")
 
+            # 15. Auto-post Vault Perks if #vault-perks is empty
+            perks_ch_id = config.Channels.VAULT_PERKS
+            perks_ch = guild.get_channel(perks_ch_id) if perks_ch_id else None
+            if not perks_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "vault-perks" in clean_name or "vaultperks" in clean_name:
+                        perks_ch = ch
+                        break
+            if perks_ch:
+                try:
+                    hist = await perks_ch.history(limit=2).flatten()
+                    if not hist:
+                        from utils.estate_posters import post_vault_perks_embeds
+                        await post_vault_perks_embeds(perks_ch, guild)
+                        log.info(f"Auto-posted Vault Perks to #{perks_ch.name} ({perks_ch.id})")
+                except Exception as p_err:
+                    log.error(f"Failed to auto-post vault perks: {p_err}")
+
+            # 16. Auto-post Server Boosts Hub if #server-boosts is empty
+            boosts_ch_id = config.Channels.SERVER_BOOSTS
+            boosts_ch = guild.get_channel(boosts_ch_id) if boosts_ch_id else None
+            if not boosts_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "server-boost" in clean_name or "serverboost" in clean_name:
+                        boosts_ch = ch
+                        break
+            if boosts_ch:
+                try:
+                    hist = await boosts_ch.history(limit=2).flatten()
+                    if not hist:
+                        from utils.estate_posters import post_server_boosts_embeds
+                        await post_server_boosts_embeds(boosts_ch, guild)
+                        log.info(f"Auto-posted Server Boosts Hub to #{boosts_ch.name} ({boosts_ch.id})")
+                except Exception as b_err:
+                    log.error(f"Failed to auto-post server boosts: {b_err}")
+
 
     async def on_application_command_error(
         self,
@@ -849,7 +887,8 @@ async def main() -> None:
             "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
             "leave", "tts", "records", "music", "analytics", "estateanalytics",
             "setup-music-info", "setup-lounge-info", "setup-info", "serverrules",
-            "setup-entrance", "setup-announcements", "setup-news"
+            "setup-entrance", "setup-announcements", "setup-news",
+            "setup-boost-perks", "setup-server-boosts"
         ] or "music" in cmd_name:
             return True
 

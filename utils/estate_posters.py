@@ -621,3 +621,238 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
     # Send raw invite link at the bottom so Discord renders the invite embed card widget
     if config.SERVER_INVITE:
         await target.send(config.SERVER_INVITE)
+
+
+async def post_vault_perks_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send the luxury Server Booster Perks panel to #vault-perks."""
+    guild_id = guild.id
+
+    def get_link(ch_id: int | None, fallback_name: str) -> str:
+        if ch_id:
+            ch = guild.get_channel(ch_id)
+            if ch:
+                return f"[#{ch.name}](https://discord.com/channels/{guild_id}/{ch.id})"
+        for c in guild.text_channels:
+            clean = "".join(x for x in c.name if x.isalnum() or x in ("-", "_")).lower()
+            if fallback_name.replace("-", "").replace("_", "") in clean:
+                return f"[#{c.name}](https://discord.com/channels/{guild_id}/{c.id})"
+        return f"`#{fallback_name}`"
+
+    vault_chat_mention = get_link(config.Channels.VAULT_CHAT, "vault-chat")
+    server_boosts_mention = get_link(config.Channels.SERVER_BOOSTS, "server-boosts")
+    
+    vault_voice_mention = "`💎 The Inner Sanctum`"
+    for vc in guild.voice_channels:
+        if "inner sanctum" in vc.name.lower():
+            vault_voice_mention = f"**{vc.name}**"
+            break
+
+    # Section 1: Top GIF Banner
+    if config.BOOST_PERKS_GIF:
+        top_embed = discord.Embed(colour=0xC9A84C)
+        top_embed.set_image(url=config.BOOST_PERKS_GIF)
+        await target.send(embed=top_embed)
+
+    # Section 2: Header Embed
+    header_embed = discord.Embed(
+        title="💎  𝐓𝐇𝐄 𝐕𝐀𝐔𝐋𝐓 𝐈𝐍𝐕𝐄𝐒𝐓𝐎𝐑𝐒  💎",
+        description=(
+            "*Welcome to The Vault of The Richmen's Estate. When you boost the server, you become a valued server investor, "
+            "unlocking prestigious status, bespoke profile enhancements, and exclusive access.*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "⚜️  **WHAT IS A SERVER INVESTOR?**\n"
+            "By boosting the server, you direct Discord's premium resources to support the growth, features, and visual standing "
+            "of our community. In appreciation, you are granted elite standing across all halls."
+        ),
+        colour=0xC9A84C,
+    )
+    if guild.icon:
+        header_embed.set_thumbnail(url=guild.icon.url)
+    header_embed.set_footer(text="The Richmen's · Est. 2024")
+    await target.send(embed=header_embed)
+
+    # Section 3: Detailed Perks Embed
+    perks_embed = discord.Embed(
+        title="👑  𝐄𝐋𝐈𝐓𝐄 𝐒𝐄𝐑𝐕𝐄𝐑 𝐁𝐎𝐎𝐒𝐓 𝐏𝐄𝐑𝐊𝐒",
+        description=(
+            "*Every boost directly unlocks the following premium privileges inside the Estate:*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            "🏆  **Ⅰ. THE BOOSTER EMBLEM (ROLE & HOIST)**\n"
+            "Unlock the exclusive **Patron** role, hoisting your profile above the general citizenry in the member directory, clad in our royal gold branding role.\n\n"
+            f"🔑  **Ⅱ. PRIVATE PASSAGE TO THE VAULT CHAT**\n"
+            f"Gain exclusive access to {vault_chat_mention}, an elite private text suite reserved strictly for our boosters, VIPs, and the Board of Directors.\n\n"
+            f"🔊  **Ⅲ. THE INNER SANCTUM VOICE SUITE**\n"
+            f"Unlock exclusive entry to {vault_voice_mention}, equipped with crystal-clear 384 Kbps high-fidelity audio, ultra HD screen-sharing (up to 1080p 60FPS), and private room bypass.\n\n"
+            "🎭  **Ⅳ. EXCLUSIVE PROFILE PERSONALIZATION**\n"
+            "• **Custom Nickname:** Change your nickname at will to show off your style.\n"
+            "• **External Stickers & Emojis:** Express yourself using custom emojis and animated stickers from any Discord server.\n\n"
+            "🖼️  **Ⅴ. BESPOKE EMBEDDED MEDIA RIGHTS**\n"
+            "Unlock direct permissions to attach files, embed rich links, and share high-resolution media in channels normally restricted to text-only communication.\n\n"
+            "🎟️  **Ⅵ. VAULT RAFFLES & CURATED GIVEAWAYS**\n"
+            "Automatic entry into exclusive VIP-only giveaways, including Discord Nitro, high-tier gift cards, and prestigious custom server badges.\n\n"
+            "📈  **Ⅶ. 2x EXPONENTIAL ASCENSION (XP MULTIPLIER)**\n"
+            "Earn double experience points (**2x XP multiplier**) for all active chats in our primary halls, speeding up your level progression to unlock high-tier rank badges!\n\n"
+            f"🚀  **Ⅷ. GRAND HALL OF CELEBRATION & THANKS**\n"
+            f"Receive formal public recognition, praise, and custom gold-embed congratulatory announcements inside {server_boosts_mention} as soon as you boost, celebrating your investment!"
+        ),
+        colour=0xC9A84C,
+    )
+    perks_embed.set_footer(text="The Richmen's · Est. 2024")
+    await target.send(embed=perks_embed)
+
+    # Section 4: Footer CTA Callout Embed
+    footer_embed = discord.Embed(
+        title="💖  𝐒𝐔𝐏𝐏𝐎𝐑𝐓 𝐓𝐇𝐄 𝐄𝐒𝐓𝐀𝐓𝐄",
+        description=(
+            "*Ready to ascend to elite citizenship?*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "🚀  **HOW TO BOOST:**\n"
+            "1. Click the Server Name at the top left (`The Richmen's`).\n"
+            "2. Select **Server Boost** from the drop-down menu.\n"
+            "3. Choose your boost quantity and confirm.\n"
+            "4. Your **Patron** role and all Vault perks will be granted automatically!\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "💎  *Every boost directly elevates audio fidelity and custom asset capacity for all members.*"
+        ),
+        colour=0xC9A84C,
+    )
+    footer_embed.set_footer(text="The Richmen's · Est. 2024")
+    await target.send(embed=footer_embed)
+
+
+async def post_server_boosts_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send the live Server Boost Status & Tier Tracker board to #server-boosts."""
+    guild_id = guild.id
+
+    def get_link(ch_id: int | None, fallback_name: str) -> str:
+        if ch_id:
+            ch = guild.get_channel(ch_id)
+            if ch:
+                return f"[#{ch.name}](https://discord.com/channels/{guild_id}/{ch.id})"
+        for c in guild.text_channels:
+            clean = "".join(x for x in c.name if x.isalnum() or x in ("-", "_")).lower()
+            if fallback_name.replace("-", "").replace("_", "") in clean:
+                return f"[#{c.name}](https://discord.com/channels/{guild_id}/{c.id})"
+        return f"`#{fallback_name}`"
+
+    vault_perks_mention = get_link(config.Channels.VAULT_PERKS, "vault-perks")
+
+    tier = guild.premium_tier
+    boost_count = guild.premium_subscription_count or 0
+    subscribers = guild.premium_subscribers or []
+
+    # Calculate next tier requirement
+    if tier == 0:
+        needed = 2 - boost_count
+        next_target = f"Level 1 ({needed} more boost{'s' if needed != 1 else ''} needed)"
+    elif tier == 1:
+        needed = 7 - boost_count
+        next_target = f"Level 2 ({needed} more boost{'s' if needed != 1 else ''} needed)"
+    elif tier == 2:
+        needed = 14 - boost_count
+        next_target = f"Level 3 ({needed} more boost{'s' if needed != 1 else ''} needed)"
+    else:
+        next_target = "🎉 Maximum Level 3 Reached!"
+
+    # Header GIF
+    if config.BOOST_PERKS_GIF:
+        top_embed = discord.Embed(colour=0xFF73FA)
+        top_embed.set_image(url=config.BOOST_PERKS_GIF)
+        await target.send(embed=top_embed)
+
+    # Header Embed
+    header_embed = discord.Embed(
+        title="🚀  𝐄𝐒𝐓𝐀𝐓𝐄 𝐒𝐄𝐑𝐕𝐄𝐑 𝐁𝐎𝐎𝐒𝐓 𝐇𝐔𝐁  🚀",
+        description=(
+            "*Welcome to the official Server Boost Dispatches & Progression Hub of The Richmen's Estate.*\n\n"
+            "This channel serves as our community milestone ledger: celebrating newly arrived server investors, "
+            "tracking tier unlocks, and documenting our collective ascent.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📋  *Check out {vault_perks_mention} for a complete breakdown of every exclusive privilege unlocked with a boost.*"
+        ),
+        colour=0xFF73FA,
+    )
+    if guild.icon:
+        header_embed.set_thumbnail(url=guild.icon.url)
+    await target.send(embed=header_embed)
+
+    # Status Board
+    status_embed = discord.Embed(
+        title="📊  𝐋𝐈𝐕𝐄 𝐁𝐎𝐎𝐒𝐓 𝐓𝐄𝐋𝐄𝐌𝐄𝐓𝐑𝐘",
+        description="Current server boost standing and milestone targets:",
+        colour=0xC9A84C,
+    )
+    status_embed.add_field(
+        name="💎  Current Tier",
+        value=f"**Level {tier}**",
+        inline=True,
+    )
+    status_embed.add_field(
+        name="🚀  Active Boosts",
+        value=f"**{boost_count} Boosts**",
+        inline=True,
+    )
+    status_embed.add_field(
+        name="🎯  Next Milestone",
+        value=f"**{next_target}**",
+        inline=True,
+    )
+    await target.send(embed=status_embed)
+
+    # Roadmap Embed
+    roadmap_embed = discord.Embed(
+        title="🏆  𝐄𝐒𝐓𝐀𝐓𝐄 𝐓𝐈𝐄𝐑 𝐔𝐍𝐋𝐎𝐂𝐊 𝐑𝐎𝐀𝐃𝐌𝐀𝐏",
+        description="Features unlocked across the entire server as our boost count grows:\n\n━━━━━━━━━━━━━━━━━━━━━━",
+        colour=0xC9A84C,
+    )
+    roadmap_embed.add_field(
+        name=f"{'✅' if tier >= 1 else '🔒'}  LEVEL 1 (2 BOOSTS)",
+        value=(
+            "• **128 Kbps Voice Audio** — Enhanced speech clarity.\n"
+            "• **+50 Custom Emojis** — (100 total slots).\n"
+            "• **720p 60fps Go Live Streams**.\n"
+            "• **Custom Server Invite Background**."
+        ),
+        inline=False,
+    )
+    roadmap_embed.add_field(
+        name=f"{'✅' if tier >= 2 else '🔒'}  LEVEL 2 (7 BOOSTS)",
+        value=(
+            "• **256 Kbps High-Fidelity Audio** — Studio-grade quality.\n"
+            "• **+50 Custom Server Stickers** — (30 total slots).\n"
+            "• **50 MB File Upload Limit** for all members.\n"
+            "• **1080p 60fps HD Go Live Streams**.\n"
+            "• **Custom Server Banner**."
+        ),
+        inline=False,
+    )
+    roadmap_embed.add_field(
+        name=f"{'✅' if tier >= 3 else '🔒'}  LEVEL 3 (14 BOOSTS)",
+        value=(
+            "• **384 Kbps Maximum Audio Bitrate**.\n"
+            "• **100 MB File Upload Limit** for all members.\n"
+            "• **Custom Vanity Invite URL** (`discord.gg/richmens`).\n"
+            "• **Animated Server Banner & Icon**."
+        ),
+        inline=False,
+    )
+    await target.send(embed=roadmap_embed)
+
+    # Active Investors / Hall of Fame
+    if subscribers:
+        investor_list = "\n".join(f"• {m.mention} (`{m.display_name}`)" for m in subscribers)
+    else:
+        investor_list = "*No active boosters recorded yet. Be the very first investor to claim your place in the Hall of Fame!*"
+
+    investors_embed = discord.Embed(
+        title="👑  𝐓𝐇𝐄 𝐄𝐒𝐓𝐀𝐓𝐄 𝐈𝐍𝐕𝐄𝐒𝐓𝐎𝐑𝐒 𝐑𝐎𝐋𝐋",
+        description=(
+            "Distinguished citizens currently empowering the Estate with active server boosts:\n\n"
+            f"{investor_list}\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "💎  *Every booster receives the hoisted **Patron** role, 2x XP, VIP lounge access, and permanent honor.*"
+        ),
+        colour=0xFF73FA,
+    )
+    investors_embed.set_footer(text="The Richmen's · Server Boosters")
+    await target.send(embed=investors_embed)

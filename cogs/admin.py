@@ -564,118 +564,65 @@ class AdminCog(commands.Cog):
         
         # If no channel is specified, dynamically search text channels for name "vault-perks"
         if not target:
-            for ch in ctx.guild.text_channels:
-                clean_ch_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
-                if "vault-perks" in clean_ch_name or "vaultperks" in clean_ch_name:
-                    target = ch
-                    break
+            ch_id = config.Channels.VAULT_PERKS
+            target = ctx.guild.get_channel(ch_id) if ch_id else None
+            if not target:
+                for ch in ctx.guild.text_channels:
+                    clean_ch_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "vault-perks" in clean_ch_name or "vaultperks" in clean_ch_name:
+                        target = ch
+                        break
             
         # Ultimately fallback to current channel if not found
         if not target:
             target = ctx.channel
 
-        # Resolve Vault Chat, Inner Sanctum, and Server Boosts channels dynamically
-        vault_chat = None
-        for ch in ctx.guild.text_channels:
-            clean_ch_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
-            if "vault-chat" in clean_ch_name or "vaultchat" in clean_ch_name:
-                vault_chat = ch
-                break
-                
-        vault_voice = None
-        for ch in ctx.guild.voice_channels:
-            clean_ch_name = ch.name.lower()
-            if "inner sanctum" in clean_ch_name or "innersanctum" in clean_ch_name or "inner-sanctum" in clean_ch_name:
-                vault_voice = ch
-                break
-                
-        server_boosts = None
-        for ch in ctx.guild.text_channels:
-            clean_ch_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
-            if "server-boost" in clean_ch_name or "serverboost" in clean_ch_name:
-                server_boosts = ch
-                break
-                
-        vault_chat_mention = vault_chat.mention if vault_chat else "`#💎・vault-chat`"
-        vault_voice_mention = vault_voice.mention if vault_voice else "`💎 The Inner Sanctum`"
-        server_boosts_mention = server_boosts.mention if server_boosts else "`#🚀・server-boosts`"
+        from utils.estate_posters import post_vault_perks_embeds
+        try:
+            await post_vault_perks_embeds(target, ctx.guild)
+            await ctx.respond(f"✅ Booster Perks panel successfully posted to {target.mention}.", ephemeral=True)
+            log.info(f"Booster Perks panel set up by {ctx.author} in #{target.name}")
+        except discord.Forbidden:
+            await ctx.respond("❌ Missing permissions to send messages in the target channel.", ephemeral=True)
+        except Exception as e:
+            await ctx.respond(f"❌ Failed to post Booster Perks: {e}", ephemeral=True)
 
-        import config
+    # ── /setup-server-boosts ──────────────────────────────────
 
-        # Section 1: Top Nitro/Booster GIF Banner
-        if config.BOOST_PERKS_GIF:
-            top_embed = discord.Embed(colour=0xC9A84C)
-            top_embed.set_image(url=config.BOOST_PERKS_GIF)
-            try:
-                await target.send(embed=top_embed)
-            except discord.Forbidden:
-                await ctx.respond("❌ Missing permissions to send messages in the target channel.", ephemeral=True)
-                return
+    @discord.slash_command(
+        name="setup-server-boosts",
+        description="Post the live Server Boost Hub and Tier Roadmap to #server-boosts. Staff only.",
+    )
+    @is_staff()
+    async def setup_server_boosts(
+        self,
+        ctx: discord.ApplicationContext,
+        channel: discord.Option(discord.TextChannel, "Channel to post in (defaults to #server-boosts)", required=False),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
 
-        # Section 2: Header Embed
-        header_embed = discord.Embed(
-            title="💎  𝐓𝐇𝐄 𝐕𝐀𝐔𝐋𝐓 𝐈𝐍𝐕𝐄𝐒𝐓𝐎𝐑𝐒  💎",
-            description=(
-                "*Welcome to The Vault of The Richmen's Estate. When you boost the server, you become a valued server investor, unlocking prestigious status, bespoke profile enhancements, and exclusive access.*\n\n"
-                "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "⚜️  **WHAT IS A SERVER INVESTOR?**\n"
-                "By boosting the server, you direct Discord's premium resources to support the growth, features, and visual standing of our community. In appreciation, you are granted elite standing across all halls."
-            ),
-            colour=0xC9A84C,
-        )
-        header_embed.set_footer(text="The Richmen's · Est. 2024")
-        await target.send(embed=header_embed)
+        target = channel
+        if not target:
+            ch_id = config.Channels.SERVER_BOOSTS
+            target = ctx.guild.get_channel(ch_id) if ch_id else None
+            if not target:
+                for ch in ctx.guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "server-boost" in clean_name or "serverboost" in clean_name:
+                        target = ch
+                        break
+        if not target:
+            target = ctx.channel
 
-        # Section 3: Detailed Perks Embed
-        perks_embed = discord.Embed(
-            title="👑  𝐄𝐋𝐈𝐓𝐄 𝐒𝐄𝐑𝐕𝐄𝐑 𝐁𝐎𝐎𝐒𝐓 𝐏𝐄𝐑𝐊𝐒",
-            description=(
-                "*Every boost directly unlocks the following premium privileges inside the Estate:*\n\n"
-                "**━━━━━━━━━━━━━━━━━━━━━━**\n\n"
-                "🏆  **Ⅰ. THE BOOSTER EMBLEM (ROLE & HOIST)**\n"
-                "Unlock the exclusive **Patron** role, hoisting your profile above the general citizenry in the member directory, clad in our royal gold branding role.\n\n"
-                f"🔑  **Ⅱ. PRIVATE PASSAGE TO THE VAULT CHAT**\n"
-                f"Gain exclusive access to the Vault Chat ({vault_chat_mention}), an elite private text suite reserved strictly for our boosters, VIPs, and the Board of Directors.\n\n"
-                f"🔊  **Ⅲ. THE INNER SANCTUM VOICE SUITE**\n"
-                f"Unlock exclusive entry to the {vault_voice_mention} voice channel, equipped with crystal-clear 384 Kbps high-fidelity audio, ultra HD screen-sharing (up to 1080p 60FPS), and private room bypass.\n\n"
-                "🎭  **Ⅳ. EXCLUSIVE PROFILE PERSONALIZATION**\n"
-                "• **Custom Nickname:** Change your nickname at will to show off your style.\n"
-                "• **External Stickers & Emojis:** Express yourself using custom emojis and animated stickers from any Discord server.\n\n"
-                "🖼️  **Ⅴ. BESPOKE EMBEDDED MEDIA RIGHTS**\n"
-                "Unlock direct permissions to attach files, embed rich links, and share high-resolution media in channels normally restricted to text-only communication.\n\n"
-                "🎟️  **Ⅵ. VAULT RAFFLES & CURATED GIVEAWAYS**\n"
-                "Automatic entry into exclusive VIP-only giveaways, including Discord Nitro, high-tier gift cards, and prestigious custom server badges.\n\n"
-                "📈  **Ⅶ. 2x EXPONENTIAL ASCENSION (XP MULTIPLIER)**\n"
-                "Earn double experience points (**2x XP multiplier**) for all active chats in our primary halls, speeding up your level progression to unlock high-tier rank badges!\n\n"
-                f"🚀  **Ⅷ. GRAND HALL OF CELEBRATION & THANKS**\n"
-                f"Receive formal public recognition, praise, and custom gold-embed congratulatory announcements inside {server_boosts_mention} as soon as you boost, celebrating your investment!"
-            ),
-            colour=0xC9A84C,
-        )
-        perks_embed.set_footer(text="The Richmen's · Est. 2024")
-        await target.send(embed=perks_embed)
-
-        # Section 4: Footer CTA Callout Embed
-        footer_embed = discord.Embed(
-            title="💖  𝐒𝐔𝐏𝐏𝐎𝐑𝐓 𝐓𝐇𝐄 𝐄𝐒𝐓𝐀𝐓𝐄",
-            description=(
-                "*Ready to ascend to elite citizenship?*\n\n"
-                "Simply click **'Server Boost'** on your Discord server menu dropdown to activate your benefits instantly.\n\n"
-                "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "📜 *Thank you for supporting The Richmen's Estate. Your contributions keep our community premier.*"
-            ),
-            colour=0xC9A84C,
-        )
-        footer_embed.set_footer(text="The Richmen's · Est. 2024")
-        
-        # Bottom decorative GIF
-        if config.RULES_BOTTOM_GIF:
-            footer_embed.set_image(url=config.RULES_BOTTOM_GIF)
-
-        await target.send(embed=footer_embed)
-
-        await ctx.respond(f"✅ Booster Perks panel successfully posted to {target.mention}.", ephemeral=True)
-        log.info(f"Booster Perks panel set up by {ctx.author} in #{target.name}")
+        from utils.estate_posters import post_server_boosts_embeds
+        try:
+            await post_server_boosts_embeds(target, ctx.guild)
+            await ctx.respond(f"✅ Server Boosts Hub successfully posted to {target.mention}.", ephemeral=True)
+            log.info(f"Server Boosts Hub set up by {ctx.author} in #{target.name}")
+        except discord.Forbidden:
+            await ctx.respond("❌ Missing permissions to send messages in the target channel.", ephemeral=True)
+        except Exception as e:
+            await ctx.respond(f"❌ Failed to post Server Boosts Hub: {e}", ephemeral=True)
 
     # ── /setup-info (Estate Guide) ────────────────────────────
 
