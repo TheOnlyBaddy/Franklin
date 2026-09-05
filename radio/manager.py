@@ -155,6 +155,9 @@ class RadioStationBot(discord.Bot):
 
     async def ensure_voice_connection(self):
         """Connect or reconnect to the assigned voice channel 24/7 with concurrency lock."""
+        if self.is_closed() or not self.is_ready():
+            return
+
         if self._voice_connect_lock.locked():
             return
 
@@ -215,7 +218,7 @@ class RadioStationBot(discord.Bot):
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):
         """24/7 Watchdog: Ensures the bot stays connected and self-deafened in its assigned Voice Channel."""
-        if not self.is_ready():
+        if not self.is_ready() or self.is_closed():
             return
 
         if self._voice_connect_lock.locked():
@@ -414,6 +417,19 @@ class RadioStationBot(discord.Bot):
         if self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused()):
             self.voice_client.stop()
         await ctx.respond(f"⏹️ Stopped **{self.station_name}** and cleared the queue.")
+
+    async def close(self):
+        """Cleanly cancel loops and tasks when stopping."""
+        if self.voice_watchdog.is_running():
+            self.voice_watchdog.cancel()
+        if hasattr(self, "_player_worker_task") and self._player_worker_task and not self._player_worker_task.done():
+            self._player_worker_task.cancel()
+        if self.voice_client and self.voice_client.is_connected():
+            try:
+                await self.voice_client.disconnect(force=True)
+            except Exception:
+                pass
+        await super().close()
 
 
 # Global registry mapping channel_id to the running RadioStationBot instance

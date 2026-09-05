@@ -437,6 +437,8 @@ class FranklinRecordsBot(discord.Bot):
     @tasks.loop(seconds=15)
     async def deafen_watchdog(self):
         """Ensure Franklin Records stays self-deafened when inside a VC."""
+        if not self.is_ready() or self.is_closed():
+            return
         if self.player.voice_client and self.player.voice_client.is_connected() and self.player.voice_client.channel:
             guild = self.player.voice_client.channel.guild
             if guild and guild.me and guild.me.voice and not guild.me.voice.self_deaf:
@@ -444,6 +446,14 @@ class FranklinRecordsBot(discord.Bot):
                     await guild.change_voice_state(channel=self.player.voice_client.channel, self_mute=False, self_deaf=True)
                 except Exception:
                     pass
+
+    async def close(self):
+        """Cleanly cancel loops and disconnect when shutting down."""
+        if self.deafen_watchdog.is_running():
+            self.deafen_watchdog.cancel()
+        if self.player:
+            await self.player.disconnect()
+        await super().close()
 
 
 # Global singleton instance holder
