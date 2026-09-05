@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 from utils.checks import is_staff
 import os
 import re
+import socket
 from database.db import get_session
 from database.models import PublishedNews
 from sqlalchemy import select
@@ -21,7 +22,7 @@ from sqlalchemy import select
 log = logging.getLogger("architect.youtube")
 
 # ── Load from environment ─────────────────────────────────────
-ROLE_CREATOR_NOTIFICATIONS = int(os.getenv("ROLE_PING_CREATORS", "0"))
+ROLE_CREATOR_NOTIFICATIONS = Roles.PING_CREATORS or 0
 
 # ── Creator Slogans ───────────────────────────────────────────
 CREATOR_SLOGANS = {
@@ -34,19 +35,19 @@ CREATOR_SLOGANS = {
 # (youtube_channel_id, creator_name, discord_channel_id)
 CREATORS = [
     (
-        os.getenv("YT_CHANNEL_MANKET", "UCLTASR5-UYLlxXIGiEshyuQ"),
+        YouTube.CHANNEL_MANKET,
         "Manket",
-        int(os.getenv("DISCORD_CH_MANKET", "Channels.SPOTLIGHT")),
+        YouTube.DISCORD_MANKET,
     ),
     (
-        os.getenv("YT_CHANNEL_KNOWNASDK", "UCpjFU3q7B4E8TpuiYrsESig"),
+        YouTube.CHANNEL_KNOWNASDK,
         "KnownasDK",
-        int(os.getenv("DISCORD_CH_KNOWNASDK", str(YouTube.DISCORD_KNOWNASDK))),
+        YouTube.DISCORD_KNOWNASDK,
     ),
     (
-        os.getenv("YT_CHANNEL_THEONLYBADDY", "UCgk6IAfSNJnSMbAcCVMMDjg"),
+        YouTube.CHANNEL_THEONLYBADDY,
         "TheOnlyBaddy",
-        int(os.getenv("DISCORD_CH_THEONLYBADDY", str(YouTube.DISCORD_THEONLYBADDY))),
+        YouTube.DISCORD_THEONLYBADDY,
     ),
 ]
 
@@ -331,8 +332,10 @@ class YouTubeCog(commands.Cog):
                             return videos
                     else:
                         log.warning(f"YouTube Data API returned status {resp.status} for {yt_channel_id}. Falling back to RSS feed.")
+            except (aiohttp.ClientConnectorError, aiohttp.ServerConnectionError, socket.gaierror, asyncio.TimeoutError) as e:
+                log.warning(f"YouTube Data API network error for {yt_channel_id}: {e}. Falling back to RSS feed.")
             except Exception as e:
-                log.error(f"YouTube Data API request failed for {yt_channel_id}: {e}. Falling back to RSS feed.")
+                log.warning(f"YouTube Data API request failed for {yt_channel_id}: {e}. Falling back to RSS feed.")
         
         # Fallback to RSS feed
         url = RSS_BASE.format(yt_channel_id)
@@ -355,40 +358,51 @@ class YouTubeCog(commands.Cog):
                     return videos
                 else:
                     log.warning(f"RSS feed returned status {resp.status} for {yt_channel_id}")
+        except (aiohttp.ClientConnectorError, aiohttp.ServerConnectionError, socket.gaierror, asyncio.TimeoutError) as e:
+            log.warning(f"RSS feed network error for {yt_channel_id}: {e}")
         except Exception as e:
-            log.error(f"RSS feed request failed for {yt_channel_id}: {e}")
+            log.warning(f"RSS feed request failed for {yt_channel_id}: {e}")
             
         return []
 
     async def _seed_feeds(self) -> None:
         log.info("Seeding YouTube feeds...")
+        SEED_RETRY_DELAYS = [5, 15, 30]  # seconds between retries
         async with aiohttp.ClientSession() as session:
             for yt_id, name, _ in CREATORS:
-                try:
-                    entries = await self._fetch_latest_videos(session, yt_id)
-                    if entries:
-                        vid_id = entries[0].get("yt_videoid", "")
-                        if vid_id:
-                            self._last_seen[yt_id] = vid_id
-                            log.info(f"  ✅  Seeded {name}: {vid_id}")
-                            
-                            # Ensure it is stored in database as published to prevent duplicates on reboot
-                            async with await get_session() as db_session:
-                                stmt = select(PublishedNews).where(
-                                    PublishedNews.game == f"yt:{name}",
-                                    PublishedNews.article_id == vid_id
-                                )
-                                res = await db_session.execute(stmt)
-                                if not res.scalar_one_or_none():
-                                    news = PublishedNews(game=f"yt:{name}", article_id=vid_id)
-                                    db_session.add(news)
-                                    await db_session.commit()
-                        else:
-                            log.warning(f"  ⚠️   Could not extract video ID for {name}")
+                entries = []
+                for attempt, delay in enumerate([0] + SEED_RETRY_DELAYS, start=1):
+                    if delay:
+                        log.warning(f"  ⏳  Retrying seed for {name} in {delay}s (attempt {attempt}/{len(SEED_RETRY_DELAYS) + 1})...")
+                        await asyncio.sleep(delay)
+                    try:
+                        entries = await self._fetch_latest_videos(session, yt_id)
+                        if entries:
+                            break
+                    except Exception as e:
+                        log.warning(f"  ⚠️  Seed attempt {attempt} failed for {name}: {e}")
+
+                if entries:
+                    vid_id = entries[0].get("yt_videoid", "")
+                    if vid_id:
+                        self._last_seen[yt_id] = vid_id
+                        log.info(f"  ✅  Seeded {name}: {vid_id}")
+                        
+                        # Ensure it is stored in database as published to prevent duplicates on reboot
+                        async with await get_session() as db_session:
+                            stmt = select(PublishedNews).where(
+                                PublishedNews.game == f"yt:{name}",
+                                PublishedNews.article_id == vid_id
+                            )
+                            res = await db_session.execute(stmt)
+                            if not res.scalar_one_or_none():
+                                news = PublishedNews(game=f"yt:{name}", article_id=vid_id)
+                                db_session.add(news)
+                                await db_session.commit()
                     else:
-                        log.warning(f"  ⚠️   No videos/entries found for {name}")
-                except Exception as e:
-                    log.error(f"  ❌  Seed failed for {name}: {e}")
+                        log.warning(f"  ⚠️   Could not extract video ID for {name}")
+                else:
+                    log.error(f"  ❌  Seed failed for {name} after {len(SEED_RETRY_DELAYS) + 1} attempts — YouTube may be unreachable")
                 await asyncio.sleep(1)
 
         # Prune YouTube database records older than 30 days to keep Supabase free tier usage tiny
