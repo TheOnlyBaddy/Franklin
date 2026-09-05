@@ -531,16 +531,11 @@ class ModerationCog(commands.Cog):
 
     # ── /purge ────────────────────────────────────────────────
 
-    @discord.slash_command(name="purge", description="Delete messages in bulk from text or voice channel chats. Soldier+ only.")
+    @discord.slash_command(name="purge", description="Delete messages in bulk in this channel or voice chat. Soldier+ only.")
     async def purge(
         self,
         ctx: discord.ApplicationContext,
         amount: discord.Option(int, "Number of messages to delete (1–100)", required=True),
-        channel: discord.Option(
-            discord.abc.GuildChannel,
-            "Target channel to purge (text or voice channel, defaults to current)",
-            required=False
-        ) = None,
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -548,9 +543,9 @@ class ModerationCog(commands.Cog):
             await ctx.respond("❌ Soldier or above only.", ephemeral=True)
             return
 
-        target = channel or ctx.channel
+        target = ctx.channel
         if not hasattr(target, "purge"):
-            await ctx.respond("❌ The selected channel does not support message purging.", ephemeral=True)
+            await ctx.respond("❌ This channel does not support message purging.", ephemeral=True)
             return
 
         amount = max(1, min(amount, 100))
