@@ -144,6 +144,8 @@ class Channels:
     ESTATE_NEWS          = _int("CHANNEL_ESTATE_NEWS")
     ESTATE_GUIDE         = _int("CHANNEL_ESTATE_GUIDE")
     ANNOUNCEMENTS        = _int("CHANNEL_ANNOUNCEMENTS")
+    BROADCAST_ALERTS     = _int("CHANNEL_BROADCAST_ALERTS")
+    STREAM_GREEN_ROOM    = _int("CHANNEL_STREAM_GREEN_ROOM")
 
 # ── Roles ─────────────────────────────────────────────────────
 class Roles:
@@ -182,6 +184,7 @@ class Roles:
     VALORANT     = _int("ROLE_VALORANT")
     MINECRAFT    = _int("ROLE_MINECRAFT")
     BROADCASTER  = _int("ROLE_BROADCASTER")
+    CREATOR      = _int("ROLE_CREATOR")
     SETUP_BARON  = _int("ROLE_SETUP_BARON")
 
     # Platform

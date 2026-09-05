@@ -271,6 +271,70 @@ def build_embed(
     return embed
 
 
+def build_broadcast_alert_embed(
+    creator_name: str,
+    video_type: str,
+    title: str,
+    video_url: str,
+    video_id: str,
+    thumbnail_url: str,
+) -> discord.Embed:
+    green_room_id = getattr(Channels, "STREAM_GREEN_ROOM", 1488198708842725417)
+    spotlight_id = getattr(Channels, "SPOTLIGHT", 1488192121679908915)
+    on_air_id = getattr(Channels, "ON_AIR_CHAT", 1488198638642659549)
+
+    green_room_mention = f"<#{green_room_id}>" if green_room_id else "`⏳ Stream Green Room`"
+    spotlight_mention = f"<#{spotlight_id}>" if spotlight_id else "`#📌・spotlight-info`"
+    on_air_mention = f"<#{on_air_id}>" if on_air_id else "`#💬・on-air-chat`"
+
+    if video_type == "live":
+        embed_title = f"🔴  ON AIR | {creator_name} IS LIVE!"
+        description = (
+            f"🎬 **{creator_name}** is currently **LIVE STREAMING** on YouTube!\n\n"
+            f"📺 **Watch Live:** [{title}]({video_url})\n\n"
+            f"🎙️ **WANT TO JOIN THE STREAM CONVERSATION?**\n"
+            f"Hop into the {green_room_mention} voice channel! The production team will screen your audio and let you in on stage to join the broadcast!\n\n"
+            f"✨ **THE SPOTLIGHT DIRECTORY**\n"
+            f"Want to see who else is active? Check out {spotlight_mention} for live stats and all featured creators."
+        )
+        colour = 0xE74C3C  # Vibrant Live Red
+    elif video_type == "short":
+        embed_title = f"⚡  NEW SHORT | {creator_name}"
+        description = (
+            f"⚡ **{creator_name}** just posted a brand new YouTube Short!\n\n"
+            f"📱 **Watch Short:** [{title}]({video_url})\n\n"
+            f"🎙️ **BROADCAST HOUSE COMMONS**\n"
+            f"Connect with the community in {on_air_mention} or hang out in {green_room_mention} for upcoming creator events!\n\n"
+            f"✨ **THE SPOTLIGHT DIRECTORY**\n"
+            f"Explore all featured creator channels and uploads in {spotlight_mention}."
+        )
+        colour = 0xC9A84C  # Gold
+    else:
+        embed_title = f"🎬  NEW BROADCAST | {creator_name}"
+        description = (
+            f"🔥 **{creator_name}** just published a brand new video!\n\n"
+            f"▶️ **Watch Video:** [{title}]({video_url})\n\n"
+            f"🎙️ **WANT TO JOIN FUTURE LIVE STREAMS?**\n"
+            f"Hang out in {green_room_mention} during active broadcasts and the production crew will let you in on air!\n\n"
+            f"✨ **THE SPOTLIGHT DIRECTORY**\n"
+            f"Visit {spotlight_mention} to see who is live and explore all partner channels."
+        )
+        colour = 0xC9A84C  # Gold
+
+    embed = discord.Embed(
+        title=embed_title,
+        description=description,
+        colour=colour,
+        timestamp=datetime.now(timezone.utc),
+    )
+    if thumbnail_url:
+        embed.set_image(url=thumbnail_url)
+    embed.set_footer(
+        text=f"Broadcast House · {creator_name}",
+        icon_url="https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
+    )
+    return embed
+
 
 class YouTubeCog(commands.Cog):
 
@@ -588,6 +652,27 @@ class YouTubeCog(commands.Cog):
         try:
             await discord_channel.send(content=content, embed=embed)
             log.info(f"📢  Posted {video_type} from {name}: {title}")
+
+            # Also dispatch to Broadcast Alerts channel in Broadcast House
+            broadcast_ch_id = getattr(Channels, "BROADCAST_ALERTS", 1545717561122103397)
+            if broadcast_ch_id:
+                broadcast_ch = self.bot.get_channel(broadcast_ch_id)
+                if broadcast_ch:
+                    try:
+                        b_embed = build_broadcast_alert_embed(name, video_type, title, video_url, video_id, thumbnail_url)
+                        pings = []
+                        creator_role_id = getattr(Roles, "CREATOR", None)
+                        if creator_role_id:
+                            pings.append(f"<@&{creator_role_id}>")
+                        ping_role_id = getattr(Roles, "PING_CREATORS", None)
+                        if ping_role_id and ping_role_id != creator_role_id:
+                            pings.append(f"<@&{ping_role_id}>")
+                        b_content = " ".join(pings) if pings else None
+
+                        await broadcast_ch.send(content=b_content, embed=b_embed)
+                        log.info(f"📡  Broadcast alert sent for {name} to #{broadcast_ch.name}")
+                    except Exception as b_err:
+                        log.error(f"Failed to post broadcast alert for {name}: {b_err}")
             
             # Save to database
             try:
@@ -673,6 +758,67 @@ class YouTubeCog(commands.Cog):
                     await ctx.respond(f"❌ Could not post for **{name}** — check terminal for errors.", ephemeral=True)
             except Exception as e:
                 await ctx.respond(f"❌ Error: {e}", ephemeral=True)
+
+    # ── /test_broadcast ───────────────────────────────────────
+
+    @spotlight_group.command(name="test_broadcast", description="Simulate a live stream broadcast alert in #📡・broadcast-alerts. Staff only.")
+    @is_staff()
+    async def test_broadcast(
+        self,
+        ctx: discord.ApplicationContext,
+        creator: discord.Option(str, "Creator name", required=True, choices=["Manket", "KnownasDK", "TheOnlyBaddy"]),
+        is_live: discord.Option(bool, "Simulate as Live Stream?", required=False, default=True),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+
+        target = None
+        for yt_id, name, discord_ch_id in CREATORS:
+            if name == creator:
+                target = (yt_id, name, discord_ch_id)
+                break
+
+        if not target:
+            await ctx.respond("❌ Creator not found.", ephemeral=True)
+            return
+
+        yt_id, name, discord_ch_id = target
+        broadcast_ch_id = getattr(Channels, "BROADCAST_ALERTS", 1545717561122103397)
+        broadcast_ch = self.bot.get_channel(broadcast_ch_id)
+        if not broadcast_ch:
+            await ctx.respond(f"❌ Broadcast alerts channel (`{broadcast_ch_id}`) not found.", ephemeral=True)
+            return
+
+        async with aiohttp.ClientSession() as session:
+            entries = await self._fetch_latest_videos(session, yt_id)
+            if not entries:
+                await ctx.respond(f"❌ Could not fetch videos for {name}.", ephemeral=True)
+                return
+
+            latest = entries[0]
+            video_id = latest.get("yt_videoid", "")
+            title = latest.get("title", "Live Broadcast Test")
+            video_url = latest.get("link", f"https://www.youtube.com/watch?v={video_id}")
+            thumbnail_url = f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg"
+            video_type = "live" if is_live else await detect_video_type(session, latest, video_id)
+
+            b_embed = build_broadcast_alert_embed(name, video_type, title, video_url, video_id, thumbnail_url)
+            pings = []
+            creator_role_id = getattr(Roles, "CREATOR", None)
+            if creator_role_id:
+                pings.append(f"<@&{creator_role_id}>")
+            ping_role_id = getattr(Roles, "PING_CREATORS", None)
+            if ping_role_id and ping_role_id != creator_role_id:
+                pings.append(f"<@&{ping_role_id}>")
+            b_content = " ".join(pings) if pings else None
+
+            try:
+                await broadcast_ch.send(content=b_content, embed=b_embed)
+                await ctx.respond(
+                    f"✅ Successfully dispatched test broadcast alert for **{name}** ({video_type.upper()}) to {broadcast_ch.mention}!",
+                    ephemeral=True
+                )
+            except Exception as e:
+                await ctx.respond(f"❌ Failed to dispatch broadcast alert: {e}", ephemeral=True)
 
     # ── /creators ─────────────────────────────────────────────
 
