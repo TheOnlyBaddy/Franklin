@@ -246,9 +246,11 @@ class ServerToolsCog(commands.Cog):
         )
         log.info(f"{ctx.author} mass {action}ed {role.name} to {count} members")
 
-    # ── /xpignore ─────────────────────────────────────────────
+    # ── /xpignore group ───────────────────────────────────────
 
-    @discord.slash_command(name="xpignore", description="Toggle XP earning on/off for a channel. Staff only.")
+    xpignore_group = discord.SlashCommandGroup(name="xpignore", description="Manage channels ignored by the XP system. Staff only.")
+
+    @xpignore_group.command(name="toggle", description="Toggle XP earning on/off for a channel. Staff only.")
     @is_staff()
     async def xpignore(
         self,
@@ -264,7 +266,7 @@ class ServerToolsCog(commands.Cog):
             self._xp_ignored_channels.add(channel.id)
             await ctx.respond(f"✅ {channel.mention} is now XP-ignored.", ephemeral=True)
 
-    @discord.slash_command(name="xpignorelist", description="View all XP-ignored channels. Staff only.")
+    @xpignore_group.command(name="list", description="View all XP-ignored channels. Staff only.")
     @is_staff()
     async def xpignorelist(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)

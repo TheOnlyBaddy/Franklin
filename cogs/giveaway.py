@@ -20,7 +20,9 @@ class GiveawayCog(commands.Cog):
         self.bot = bot
         self._active: dict[int, dict] = {}  # message_id: data
 
-    @discord.slash_command(name="giveaway", description="Start a giveaway. Staff only.")
+    giveaway_group = discord.SlashCommandGroup(name="giveaway", description="Estate giveaway management. Staff only.")
+
+    @giveaway_group.command(name="start", description="Start a giveaway. Staff only.")
     @is_staff()
     async def giveaway(
         self,
@@ -143,7 +145,7 @@ class GiveawayCog(commands.Cog):
         )
         log.info(f"Giveaway ended: {prize} — winners: {[str(w) for w in winners]}")
 
-    @discord.slash_command(name="reroll", description="Reroll a giveaway winner. Staff only.")
+    @giveaway_group.command(name="reroll", description="Reroll a giveaway winner. Staff only.")
     @is_staff()
     async def reroll(
         self,

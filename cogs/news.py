@@ -433,8 +433,10 @@ class NewsCog(commands.Cog):
 
     # ── Slash Commands ────────────────────────────────────────────
 
-    @discord.slash_command(
-        name="check-news",
+    news_group = discord.SlashCommandGroup(name="news", description="Game news feeds and broadcast management. Staff only.")
+
+    @news_group.command(
+        name="check",
         description="Manually force a scan of the Game News feeds immediately. Staff only."
     )
     @is_staff()
@@ -457,8 +459,8 @@ class NewsCog(commands.Cog):
             log.error(f"Manual news check failed: {e}")
             await ctx.respond(f"❌ News scan failed with error: {e}", ephemeral=True)
 
-    @discord.slash_command(
-        name="publish-news-manual",
+    @news_group.command(
+        name="publish",
         description="Manually post a customized game news update via the game's webhook. Staff only."
     )
     @is_staff()
@@ -562,8 +564,8 @@ class NewsCog(commands.Cog):
         await ctx.respond(embed=confirm, ephemeral=True)
         log.info(f"{ctx.author} manually published {game} news: '{title}' via webhook")
 
-    @discord.slash_command(
-        name="test-news",
+    @news_group.command(
+        name="test",
         description="Fetch and preview the latest news article/post for a game styled as the character. Staff only."
     )
     @is_staff()

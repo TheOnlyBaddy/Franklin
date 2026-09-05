@@ -30,10 +30,12 @@ class CasesCog(commands.Cog):
     def __init__(self, bot: discord.Bot):
         self.bot = bot
 
-    # ── /note command ─────────────────────────────────────────
-    @discord.slash_command(name="note", description="Add a persistent staff note for a member. Staff only.")
+    # ── /note group ───────────────────────────────────────────
+    note_group = discord.SlashCommandGroup(name="note", description="Manage persistent staff notes. Staff only.")
+
+    @note_group.command(name="add", description="Add a persistent staff note for a member. Staff only.")
     @is_staff()
-    async def note(
+    async def note_add(
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to add a note to", required=True),
@@ -74,8 +76,7 @@ class CasesCog(commands.Cog):
         await ctx.respond(f"✅ Persistent note added to **{member.display_name}**.", ephemeral=True)
         log.info(f"{ctx.author} added note for {member}: {note_text}")
 
-    # ── /clearnotes command ────────────────────────────────────
-    @discord.slash_command(name="clearnotes", description="Clear all staff notes for a member. Staff only.")
+    @note_group.command(name="clear", description="Clear all staff notes for a member. Staff only.")
     @is_staff()
     async def clearnotes(
         self,

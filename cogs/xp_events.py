@@ -211,7 +211,9 @@ class XPEventsCog(commands.Cog):
     # Staff can add/remove these with /channelxp
     _channel_multipliers: dict = {}
 
-    @discord.slash_command(name="channelxp", description="Set an XP multiplier for a specific channel. Staff only.")
+    channelxp_group = discord.SlashCommandGroup(name="channelxp", description="Manage channel XP multipliers. Staff only.")
+
+    @channelxp_group.command(name="set", description="Set an XP multiplier for a specific channel. Staff only.")
     @is_staff()
     async def channelxp(
         self,
@@ -229,7 +231,7 @@ class XPEventsCog(commands.Cog):
             await ctx.respond(f"✅ {channel.mention} now gives **{multiplier}x** XP.", ephemeral=True)
         log.info(f"{ctx.author} set channel XP multiplier for #{channel.name} to {multiplier}")
 
-    @discord.slash_command(name="channelxplist", description="View all channel XP multipliers. Staff only.")
+    @channelxp_group.command(name="list", description="View all channel XP multipliers. Staff only.")
     @is_staff()
     async def channelxplist(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)
@@ -252,14 +254,16 @@ class XPEventsCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    @discord.slash_command(name="test-voice-xp", description="Award voice XP to all eligible voice members immediately. Staff only.")
+    test_xp_group = discord.SlashCommandGroup(name="test-xp", description="Test voice XP and decay routines. Staff only.")
+
+    @test_xp_group.command(name="voice", description="Award voice XP to all eligible voice members immediately. Staff only.")
     @is_staff()
     async def test_voice_xp(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)
         await self.voice_xp_loop()
         await ctx.respond("✅ Voice XP cycle executed immediately.", ephemeral=True)
 
-    @discord.slash_command(name="test-xp-decay", description="Force an XP decay check cycle immediately. Staff only.")
+    @test_xp_group.command(name="decay", description="Force an XP decay check cycle immediately. Staff only.")
     @is_staff()
     async def test_xp_decay(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)

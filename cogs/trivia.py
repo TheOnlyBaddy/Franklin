@@ -24,7 +24,9 @@ class TriviaCog(commands.Cog):
         self._scores: dict[int, int] = {}  # user_id: score
         self._active_channels: set[int] = set()
 
-    @discord.slash_command(name="trivia", description="Start a trivia question.")
+    trivia_group = discord.SlashCommandGroup(name="trivia", description="Estate trivia games and score tracking")
+
+    @trivia_group.command(name="play", description="Start a trivia question.")
     async def trivia(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=False)
 
@@ -104,7 +106,7 @@ class TriviaCog(commands.Cog):
         await ctx.channel.send(embed=result_embed)
         self._active_channels.discard(ctx.channel.id)
 
-    @discord.slash_command(name="triviascore", description="Check your trivia score.")
+    @trivia_group.command(name="score", description="Check your trivia score.")
     async def triviascore(
         self,
         ctx: discord.ApplicationContext,

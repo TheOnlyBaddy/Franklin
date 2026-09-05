@@ -22,7 +22,9 @@ class AnnouncementsCog(commands.Cog):
         # Pending: list of {channel_id, embed, ping, fire_at, task}
         self._scheduled: list[dict] = []
 
-    @discord.slash_command(name="schedule", description="Schedule an announcement for a future time. Staff only.")
+    schedule_group = discord.SlashCommandGroup(name="schedule", description="Scheduled announcements management. Staff only.")
+
+    @schedule_group.command(name="create", description="Schedule an announcement for a future time. Staff only.")
     @is_staff()
     async def schedule(
         self,
@@ -120,7 +122,7 @@ class AnnouncementsCog(commands.Cog):
         except discord.HTTPException as e:
             log.error(f"Failed to fire scheduled announcement: {e}")
 
-    @discord.slash_command(name="scheduled", description="View all pending scheduled announcements. Staff only.")
+    @schedule_group.command(name="list", description="View all pending scheduled announcements. Staff only.")
     @is_staff()
     async def scheduled(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)

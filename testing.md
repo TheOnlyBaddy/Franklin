@@ -89,7 +89,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 4 — XP & Leveling
 
-**Commands Tested:** `/rank`, `/leaderboard`, `/stats`, `/givexp`, `/setlevel`, `/resetxp`, `/test-weekly-leaderboard`
+**Commands Tested:** `/rank`, `/leaderboard`, `/stats`, `/xp give`, `/xp setlevel`, `/xp reset`, `/test-weekly-leaderboard`
 
 > [!TIP]
 > Set `XP_COOLDOWN = 0` in `cogs/leveling.py` temporarily for fast manual testing of message XP generation.
@@ -120,17 +120,17 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 6. **Staff Management Triggers:**
    * Award XP manually:
      ```text
-     /givexp member:@member amount:500
+     /xp give member:@member amount:500
      ```
      * *Expected:* Target member's XP increases by 500.
    * Override member level directly:
      ```text
-     /setlevel member:@member level:5
+     /xp setlevel member:@member level:5
      ```
      * *Expected:* Sets member level directly to 5. Automatically grants **The Cabin Boy** role, removing Level 0 roles. Logs level up to `#rank-board`.
    * Reset member progress:
      ```text
-     /resetxp member:@member
+     /xp reset member:@member
      ```
      * *Expected:* Wipes all XP records, reverting them back to Level 0 (The Castaway).
 
@@ -158,7 +158,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 6 — XP Events & System Checks
 
-**Commands Tested:** `/xpmultiplier`, `/xpstatus`, `/channelxp`, `/channelxplist`, `/test-voice-xp`, `/test-xp-decay`
+**Commands Tested:** `/xpmultiplier`, `/xpstatus`, `/channelxp set`, `/channelxp list`, `/test-xp voice`, `/test-xp decay`
 
 1. **Server-wide Multiplier Event:**
    ```text
@@ -172,30 +172,30 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
    * *Expected:* Ephemerally reports active multiplier status and time remaining.
 3. **Channel-Specific Multipliers:**
    ```text
-   /channelxp channel:#the-lounge multiplier:3.0
+   /channelxp set channel:#the-lounge multiplier:3.0
    ```
    * *Expected:* Sets a 3x multiplier specifically for `#the-lounge`.
    * View multipliers list:
      ```text
-     /channelxplist
+     /channelxp list
      ```
      * *Expected:* Displays `#the-lounge` mapped to 3.0x.
    * Remove multiplier:
      ```text
-     /channelxp channel:#the-lounge multiplier:0
+     /channelxp set channel:#the-lounge multiplier:0
      ```
      * *Expected:* Multiplier removed.
 4. **Voice XP Simulation:**
    * Join any voice channel (unmuted).
    * Run the voice XP award trigger:
      ```text
-     /test-voice-xp
+     /test-xp voice
      ```
    * *Expected:* Immediately executes the voice check logic and awards voice interval XP (+25 XP multiplied by active events) to all eligible users.
 5. **XP Inactive Decay Simulation:**
    * Run the database decay check manually:
      ```text
-     /test-xp-decay
+     /test-xp decay
      ```
    * *Expected:* Applies a 2% XP decay to any member above Level 5 who has been inactive (no XP gains) for over 30 days. Outputs a complete audit report embed of affected members ephemerally.
 
@@ -269,12 +269,12 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 8 — Staff Notes & Moderation Files
 
-**Commands Tested:** `/note`, `/clearnotes`, `/case`
+**Commands Tested:** `/note add`, `/note clear`, `/case`
 
 1. **Adding Staff Notes:**
    ```text
-   /note member:@member note_text:Very active community contributor
-   /note member:@member note_text:Warned once for light spamming
+   /note add member:@member note_text:Very active community contributor
+   /note add member:@member note_text:Warned once for light spamming
    ```
    * *Expected:* Persistent staff notes added to database.
 2. **Accessing Moderation File:**
@@ -284,7 +284,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
    * *Expected:* Displays full member dossier including warning records, active timeouts, ban histories, and notes.
 3. **Clearing Notes:**
    ```text
-   /clearnotes member:@member
+   /note clear member:@member
    ```
    * *Expected:* Wipes all persistent notes for the member.
 
@@ -320,7 +320,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 10 — Administrative Control
 
-**Commands Tested:** `/announce`, `/schedule`, `/scheduled`, `/lock`, `/unlock`, `/slowmode`, `/slowmodeall`, `/pin`, `/move`, `/setnick`, `/memberinfo`, `/roleinfo`, `/sync`, `/shutdown`, `/reboot`, `/serverrules`, `/setup-boost-perks`, `/setup-info`
+**Commands Tested:** `/announce`, `/schedule create`, `/schedule list`, `/lock`, `/unlock`, `/slowmode`, `/slowmodeall`, `/pin`, `/move`, `/setnick`, `/memberinfo`, `/roleinfo`, `/sync`, `/shutdown`, `/reboot`, `/serverrules`, `/setup-boost-perks`, `/setup-info`
 
 1. **Embed Announcements:**
    * Post immediate announcement:
@@ -329,11 +329,11 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
      ```
    * Schedule future announcement:
      ```text
-     /schedule title:Delayed Post message:This is scheduled delay:1m channel:#announcements ping_everyone:False
+     /schedule create title:Delayed Post message:This is scheduled delay:1m channel:#announcements ping_everyone:False
      ```
      * Check pending scheduled posts:
        ```text
-       /scheduled
+       /schedule list
        ```
        * *Expected:* Displays the pending post in the schedules registry queue. Fits inside 1 minute.
 2. **Channel Control Toggles:**
@@ -478,30 +478,30 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 16 — Multiverse Game News Network
 
-**Commands Tested:** `/check-news`, `/publish-news-manual`, `/test-news`
+**Commands Tested:** `/news check`, `/news publish`, `/news test`
 
 1. **Manual Feed Scans:**
    ```text
-   /check-news
+   /news check
    ```
    * *Expected:* Immediately scans Rockstar RSS, playvalorant API scripts, and Minecraft Mojang JSON feeds for updates. Prints results of scanned tables.
 2. **Simulated Character Webhook Broadcast:**
    ```text
-   /publish-news-manual game:Valorant title:New Patch 9.0 content:Valorant patches look absolutely fantastic!
+   /news publish game:Valorant title:New Patch 9.0 content:Valorant patches look absolutely fantastic!
    ```
    * *Expected:* Instantly posts a gorgeous Crimson Steve/Brimstone character themed news embed to `#valorant-news` using the designated Brimstone webhook.
 3. **Live News Diagnostics & Real Mirror Verification:**
    * **Live Diagnostics Check:**
      ```text
-     /test-news game:Valorant
+     /news test game:Valorant
      ```
      * *Expected:* ephemerally fetches the absolute latest news article directly from playvalorant.com, wraps it under Brimstone's branding card, and displays it to the user.
      ```text
-     /test-news game:GTA
+     /news test game:GTA
      ```
      * *Expected:* ephemerally fetches the absolute latest news article directly from the RockstarINTEL RSS feed, wraps it under Lester Crest's branding, and displays it.
      ```text
-     /test-news game:GTA Weekly
+     /news test game:GTA Weekly
      ```
      * *Expected:* ephemerally fetches the absolute latest message posted in your configured weekly news channel, formats it with Lester Crest's signature golden weekly update styling (cloning attachments/embeds), and displays the mirror preview to the user.
    * **Real External Channel Mirroring:**
@@ -637,6 +637,49 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 5. **24/7 Watchdog Recovery:**
    * Server admin disconnects the bot from the VC manually.
    * *Expected:* Within 20 seconds, the 24/7 watchdog loop detects the disconnection and automatically reconnects the bot to its designated Voice Channel!
+
+---
+
+## MODULE 22 — Franklin Records (Anywhere Music Bot)
+
+**Commands Tested:** `/music play`, `/music pause`, `/music resume`, `/music skip`, `/music stop`, `/music queue`, `/music nowplaying`, `/music loop`, `/music leave`
+
+1. **VC Chat Constraint & VC Presence:**
+   * Run `/music play query:test` in a regular text channel (e.g. `#the-lounge`).
+   * *Expected:* Ephemerally rejects: `❌ Command Restricted! The /music commands can only be executed inside a Voice Channel's built-in text chat!`.
+   * Run `/music play` inside a VC text chat while NOT connected to that VC.
+   * *Expected:* Ephemerally rejects: `❌ You must be actively connected to [VC Name] to use Franklin Records!`.
+2. **Reserved 24/7 Radio Station Protection:**
+   * Connect to one of the 3 designated Radio Voice Channels (e.g. `Radio Los Santos`).
+   * Run `/music play query:test` inside its chat.
+   * *Expected:* Ephemerally rejects: `❌ Reserved Radio Channel! Franklin Records cannot join this Voice Channel because it is permanently reserved for Radio Los Santos. Use /play here instead!`.
+3. **Any-VC Music Playback:**
+   * Join any other Voice Channel (e.g. `🔊 Chill Lounge` or `🔊 Squad 1`).
+   * Open the VC's built-in text chat and run:
+     ```text
+     /music play query:The Weeknd - Blinding Lights
+     ```
+   * *Expected:* Franklin Records connects, self-deafens (`🎧`), posts the gold-branded vinyl album player card with interactive buttons (`⏯️ Pause/Resume`, `⏭️ Skip`, `🔁 Loop Track`, `📜 Queue`, `⏹️ Stop`), and plays high-fidelity audio.
+4. **Interactive Controls & Auto-Leave:**
+   * Test buttons (`⏯️ Pause/Resume`, `⏭️ Skip`, `🔁 Loop Track`, `📜 Queue`, `⏹️ Stop`).
+   * Disconnect all human members from the VC.
+   * *Expected:* Franklin Records automatically leaves the Voice Channel and clears its state after the channel becomes empty.
+
+---
+
+## MODULE 23 — Bot Cluster Status & Health Telemetry
+
+**Commands Tested:** `/status`
+
+1. **Channel Restriction Verification:**
+   * In any channel other than `#bot-status` (`1545529959114612757`), run `/status`.
+   * *Expected:* Ephemerally rejects: `❌ This command can only be executed in <#1545529959114612757>!`.
+2. **Cluster Health Telemetry in `#bot-status`:**
+   * Inside `#bot-status` (`1545529959114612757`), run `/status`.
+   * *Expected:* Returns an elaborate gold-embellished cluster status report embed displaying:
+     * **Master Controller (The Architect / Franklin):** Online status, hosting node name & machine priority, ping latency, uptime, loaded cog count.
+     * **GTA V Radio Stations (Radio Los Santos, West Coast Classics, Non-Stop-Pop FM):** Online/voice client status, connected channel mention, self-deafened badge, and currently playing song / idle state.
+     * **Franklin Records (Anywhere Music):** Online status, connected channel (or standby message), self-deafened badge, and current playback track.
 
 ---
 

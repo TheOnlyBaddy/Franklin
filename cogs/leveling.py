@@ -476,9 +476,10 @@ class LevelingCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed)
 
-    # ── /givexp ───────────────────────────────────────────────
+    # ── /xp group (Staff Only) ────────────────────────────────
+    xp_admin = discord.SlashCommandGroup(name="xp", description="Manage member XP and leveling. Staff only.")
 
-    @discord.slash_command(name="givexp", description="Award XP to a member. Staff only.")
+    @xp_admin.command(name="give", description="Award XP to a member. Staff only.")
     @is_staff()
     async def givexp(
         self,
@@ -531,7 +532,7 @@ class LevelingCog(commands.Cog):
 
     # ── /setlevel ─────────────────────────────────────────────
 
-    @discord.slash_command(name="setlevel", description="Set a member's level directly. Staff only.")
+    @xp_admin.command(name="setlevel", description="Set a member's level directly. Staff only.")
     @is_staff()
     async def setlevel(
         self,
@@ -582,7 +583,7 @@ class LevelingCog(commands.Cog):
 
     # ── /resetxp ──────────────────────────────────────────────
 
-    @discord.slash_command(name="resetxp", description="Wipe a member's XP and reset to Level 0. Staff only.")
+    @xp_admin.command(name="reset", description="Wipe a member's XP and reset to Level 0. Staff only.")
     @is_staff()
     async def resetxp(
         self,
