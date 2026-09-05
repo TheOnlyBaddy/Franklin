@@ -1433,6 +1433,59 @@ class SetupsCog(commands.Cog):
         removed_str = f" (removed from: {', '.join(removed_members)})" if removed_members else ""
         await ctx.respond(f"👑 Successfully awarded {winner.mention} as Setup Champion{removed_str}!")
 
+    @discord.slash_command(
+        name="setup-lounge-info",
+        description="[Staff] Post or refresh the official Setup Lounge directory guide."
+    )
+    @is_staff()
+    async def setup_lounge_info_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        channel: discord.Option(discord.TextChannel, "Target channel (default: #setup-lounge-info)", required=False)
+    ):
+        await ctx.defer(ephemeral=True)
+        target = channel or ctx.guild.get_channel(config.Channels.SETUP_LOUNGE_INFO) or ctx.channel
+        embed = build_setup_lounge_info_embed()
+        await target.send(embed=embed)
+        await ctx.respond(f"✅ Successfully posted Setup Lounge guide to {target.mention}!", ephemeral=True)
+
+
+def build_setup_lounge_info_embed() -> discord.Embed:
+    """Build the official gold-embellished directory guide for the Setup Lounge category."""
+    embed = discord.Embed(
+        title="🖥️  THE BARONY — SETUP LOUNGE DIRECTORY  🖥️",
+        description=(
+            "Welcome to **The Barony & Setup Lounge**! 🛠️✨\n"
+            "An exclusive wing of The Richmen's Estate dedicated to PC hardware, aesthetic battlestations, "
+            "workspaces, and hardware engineering.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "### 🏛️ 1. SHOWCASE CHANNELS & VOTING\n"
+            "Post photos of your hardware setup in the designated showcase lounges to receive automatic community rating cards:\n\n"
+            f"• <#{config.Channels.BATTLESTATION_SETUPS}> — Ultimate high-end luxury battlestations\n"
+            f"• <#{config.Channels.GAMING_SETUPS}> — Elite gaming battle stations & RGB rigs\n"
+            f"• <#{config.Channels.OFFICE_SETUPS}> — Clean productivity, coding & ergonomic workspaces\n"
+            f"• <#{config.Channels.CREATIVE_SETUPS}> — Audio production, video editing & design suites\n"
+            f"• <#{config.Channels.POTATO_SETUPS}> — Budget builds, retro rigs & janky survivals *(Potato Meter 🥔)*\n\n"
+            "⭐ **Interactive Ratings:** Whenever you post an image in any showcase channel, The Architect attaches interactive rating buttons: "
+            "`Aesthetics (1-5 ⭐)` and `Cable Management (1-5 ⭐)`.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "### 💬 2. DISCUSSION, ADVICE & WISHLIST\n"
+            f"• <#{config.Channels.SETUP_CHAT}> — General desk setup discussion, gear chat & peripherals\n"
+            f"• <#{config.Channels.SETUP_ADVICE}> — Ask for hardware upgrades, troubleshooting & layout tips\n"
+            f"• <#{config.Channels.SETUP_SHOPPING}> — Drop Amazon/e-commerce links to auto-generate wishlist cards!\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "### ⚙️ 3. SETUP COMMANDS DIRECTORY\n"
+            "• `/setups edit` — Save or update your PC specs, monitors, peripherals & furniture\n"
+            "• `/setups view <@member>` — Inspect any resident's saved hardware specifications\n"
+            "• `/setups leaderboard` — View the top 10 highest-rated setups across the estate\n"
+            "• `/wishlist` — View top community-voted hardware products and shopping recommendations\n"
+            "• `/setup-champion-award <@member>` — *(Staff)* Crown the weekly Setup Champion & role"
+        ),
+        colour=config.Colours.GOLD
+    )
+    embed.set_footer(text="The Richmen's Estate · The Barony Setup Network", icon_url=config.EMBED_FOOTER_ICON or None)
+    return embed
+
 
 def setup(bot: discord.Bot):
     bot.add_cog(SetupsCog(bot))

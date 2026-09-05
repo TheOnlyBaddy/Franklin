@@ -535,6 +535,26 @@ class ArchitectBot(discord.Bot):
                 except Exception as t_err:
                     log.error(f"Failed to auto-post ticket concierge: {t_err}")
 
+            # 9. Auto-post Setup Lounge Guide if #setup-lounge-info is empty
+            setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO or 1545662146547810414
+            setup_info_ch = guild.get_channel(setup_info_ch_id)
+            if not setup_info_ch:
+                for ch in guild.text_channels:
+                    clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+                    if "setup-lounge-info" in clean_name or "setuploungeinfo" in clean_name or "setup-info" in clean_name:
+                        setup_info_ch = ch
+                        break
+            if setup_info_ch:
+                try:
+                    hist = await setup_info_ch.history(limit=2).flatten()
+                    if not hist:
+                        from cogs.setups import build_setup_lounge_info_embed
+                        lounge_embed = build_setup_lounge_info_embed()
+                        await setup_info_ch.send(embed=lounge_embed)
+                        log.info(f"Auto-posted Setup Lounge Guide to #{setup_info_ch.name} ({setup_info_ch.id})")
+                except Exception as s_err:
+                    log.error(f"Failed to auto-post Setup Lounge guide: {s_err}")
+
 
     async def on_application_command_error(
         self,
@@ -723,9 +743,17 @@ async def main() -> None:
                 return True
             raise ChannelRestrictionError()
 
+        # In #setup-lounge-info: only setup-lounge-info is allowed (it's a guide/info channel)
+        setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO or 1545662146547810414
+        if ctx.channel.id == setup_info_ch_id or ("setup-lounge-info" in getattr(ctx.channel, "name", "").lower()):
+            if cmd_name in ("setup-lounge-info", "setup_lounge_info_cmd"):
+                return True
+            raise ChannelRestrictionError()
+
         if cmd_name in [
             "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
-            "leave", "tts", "records", "music", "analytics", "estateanalytics", "setup-music-info"
+            "leave", "tts", "records", "music", "analytics", "estateanalytics",
+            "setup-music-info", "setup-lounge-info"
         ] or "music" in cmd_name:
             return True
 
