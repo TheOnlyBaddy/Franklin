@@ -294,6 +294,32 @@ class ArchitectBot(discord.Bot):
 
 
 
+    async def on_application_command(self, ctx: discord.ApplicationContext) -> None:
+        cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
+        channel_name = getattr(ctx.channel, "name", "DM")
+
+        def extract_options(options):
+            opts = []
+            if not options:
+                return opts
+            for o in options:
+                if isinstance(o, dict):
+                    if "options" in o:
+                        sub = extract_options(o["options"])
+                        if sub:
+                            opts.extend(sub)
+                    elif "name" in o and "value" in o:
+                        opts.append(f"{o['name']}={o['value']}")
+            return opts
+
+        args = extract_options(getattr(ctx, "selected_options", None))
+        args_str = f" | {', '.join(args)}" if args else ""
+        log.info(f"⚡ [SLASH COMMAND] /{cmd_name} by @{ctx.author} ({ctx.author.id}) in #{channel_name}{args_str}")
+
+    async def on_command(self, ctx: commands.Context) -> None:
+        channel_name = getattr(ctx.channel, "name", "DM")
+        log.info(f"⚡ [PREFIX COMMAND] {ctx.message.content} by @{ctx.author} ({ctx.author.id}) in #{channel_name}")
+
     async def on_application_command_error(
         self,
         ctx: discord.ApplicationContext,
