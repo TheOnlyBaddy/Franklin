@@ -15,7 +15,7 @@ from radio.manager import get_radio_bot_by_channel, RadioControlView
 from radio.audio import extract_song, create_audio_source, Song
 from utils.checks import is_staff
 
-log = logging.getLogger("architect.cogs.music")
+log = logging.getLogger("architect")
 
 VINYL_LOGO_URL = "https://images.unsplash.com/photo-1539185441755-769473a23570?w=200&auto=format&fit=crop&q=80"
 ESTATE_GOLD = 0xC9A84C
@@ -458,13 +458,14 @@ class FranklinRecordsBot(discord.Bot):
         self.player = FranklinRecordsPlayer(self)
 
     async def on_ready(self):
-        log.info("  🎙️   Music Player   : Franklin Records ── Ready for /music anywhere")
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.listening,
                 name="anywhere · /music"
             )
         )
+        await asyncio.sleep(1.2)
+        log.info("  🎙️   Audio Studio   : Franklin Records ── Ready for /music anywhere")
 
     @tasks.loop(seconds=15)
     async def deafen_watchdog(self):

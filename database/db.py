@@ -83,7 +83,7 @@ async def setup() -> None:
         expire_on_commit=False,
     )
 
-    log.info("Database connected and tables verified.")
+    log.debug("Database connected and tables verified.")
 
 
 async def get_session() -> AsyncSession:

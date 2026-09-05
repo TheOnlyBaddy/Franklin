@@ -28,7 +28,7 @@ from database.db import get_session
 from database.models import ModerationAction, Warning
 from utils.embeds import mod_action as mod_embed, server_log
 
-log = logging.getLogger("architect.moderation")
+log = logging.getLogger("architect")
 
 # ── Channels ──────────────────────────────────────────────────
 CH_INCIDENT_LOGS    = Channels.INCIDENT_LOGS
@@ -776,7 +776,7 @@ class ModerationCog(commands.Cog):
                 if entry.target and entry.target.id == member.id and abs(time_diff) < 90:
                     if entry.user and entry.user.id != self.bot.user.id:
                         reason = entry.reason or "No reason specified"
-                        log.info(f"🚨 [Manual Kick Detected] {entry.user} kicked {member} via Discord UI — {reason}")
+                        log.info(f"🚨 [ESTATE AUDIT] {entry.user} kicked {member} (Direct Action) — {reason}")
 
                         # Attempt to DM the member
                         dm_sent = await send_punishment_dm(
@@ -807,7 +807,7 @@ class ModerationCog(commands.Cog):
                 if entry.target and entry.target.id == user.id and abs(time_diff) < 90:
                     if entry.user and entry.user.id != self.bot.user.id:
                         reason = entry.reason or "No reason specified"
-                        log.info(f"🚨 [Manual Ban Detected] {entry.user} banned {user} via Discord UI — {reason}")
+                        log.info(f"🚨 [ESTATE AUDIT] {entry.user} banned {user} (Direct Action) — {reason}")
 
                         # Attempt to DM the banned user
                         dm_sent = await send_punishment_dm(
@@ -840,7 +840,7 @@ class ModerationCog(commands.Cog):
                 if entry.target and entry.target.id == user.id and abs(time_diff) < 90:
                     if entry.user and entry.user.id != self.bot.user.id:
                         reason = entry.reason or "No reason specified"
-                        log.info(f"⚖️ [Manual Unban Detected] {entry.user} unbanned {user} via Discord UI — {reason}")
+                        log.info(f"⚖️ [ESTATE AUDIT] {entry.user} unbanned {user} (Direct Action) — {reason}")
                         log_embed = mod_embed("unban", user, entry.user, f"[Manual Discord Unban] {reason}")
                         await post_to_incident_log(guild, log_embed)
                     break

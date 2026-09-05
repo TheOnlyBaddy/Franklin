@@ -12,7 +12,7 @@ from sqlalchemy import select
 from database.db import get_session
 from database.models import BotLeaderLock, HostTelemetry
 
-log = logging.getLogger("architect.failover")
+log = logging.getLogger("architect")
 
 # Priority map for hosts (Lower number = Higher Priority)
 # 1. Local Machine -> 2. Render (Main) -> 3. Render (Secondary) -> 4. Render (Baddy) -> 5. Render (Micheal)
@@ -110,7 +110,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
         log.info("Multi-host failover disabled in env. Operating as single instance.")
         return True, False
 
-    log.info(f"  🔍  Cluster Check  : Verifying leader node for '{instance_name}' (Priority {priority})...")
+    log.info(f"  🔍  Cluster Node   : Verifying Leader Node for '{instance_name}' (Priority {priority})...")
 
     while True:
         try:
@@ -131,7 +131,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                     )
                     session.add(new_lock)
                     await session.commit()
-                    log.info(f"  👑  Cluster Leader : '{instance_name}' (Priority {priority}) is ACTIVE")
+                    log.info(f"  👑  Cluster Leader : '{instance_name}' Node is ACTIVE & Dominant")
                     await record_host_telemetry("ACTIVE")
                     return True, False  # first boot, no previous host to collide with
 
@@ -141,7 +141,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                 if lock.leader_name == instance_name:
                     lock.last_heartbeat = now_utc
                     await session.commit()
-                    log.info(f"  👑  Cluster Leader : '{instance_name}' (Priority {priority}) is ACTIVE")
+                    log.info(f"  👑  Cluster Leader : '{instance_name}' Node is ACTIVE & Dominant")
                     await record_host_telemetry("ACTIVE")
                     return True, False  # resuming our own previous session — no collision
 

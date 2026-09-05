@@ -33,11 +33,39 @@ class StatusCommandRestrictedError(commands.CheckFailure):
 
 
 
+def char_width(c: str) -> int:
+    o = ord(c)
+    if o == 0xFE0F or o == 0xFE0E:
+        return 0
+    if (0x1F300 <= o <= 0x1F9FF) or (0x2600 <= o <= 0x27BF) or (0x2B00 <= o <= 0x2BFF) or (0x1F000 <= o <= 0x1FAFF):
+        return 2
+    return 1
+
+
+def str_width(s: str) -> int:
+    return sum(char_width(c) for c in s)
+
+
+def box_line(content: str, target_width: int = 58) -> str:
+    sw = str_width(content)
+    pad = max(0, target_width - sw)
+    return "║ " + content + (" " * pad) + " ║"
+
+
 def setup_logging() -> None:
+    if sys.platform == "win32":
+        try:
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(encoding="utf-8")
+            if hasattr(sys.stderr, "reconfigure"):
+                sys.stderr.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+
     handler = colorlog.StreamHandler()
     handler.setFormatter(colorlog.ColoredFormatter(
         "%(log_color)s[%(asctime)s] [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
+        datefmt="%H:%M:%S",
         log_colors={
             "DEBUG":    "cyan",
             "INFO":     "green",
@@ -52,7 +80,7 @@ def setup_logging() -> None:
         def filter(self, record: logging.LogRecord) -> bool:
             msg = record.getMessage()
 
-            # 1. Suppress verbose Py-Cord gateway and voice debug/RPC dumps
+            # 1. Suppress verbose Py-Cord gateway, voice debug/RPC dumps, and background routine noise
             if any(term in msg for term in (
                 "is waiting to be set as running",
                 "PyNaCl",
@@ -70,6 +98,24 @@ def setup_logging() -> None:
                 "Heartbeat latency",
                 "Sending RESUME",
                 "Sending IDENTIFY",
+                "Persistent role menu views registered",
+                "Verification view registered",
+                "Ticket views registered",
+                "Registered persistent Setup and Advice views",
+                "Seeding YouTube feeds",
+                "Seeded Manket",
+                "Seeded KnownasDK",
+                "Seeded TheOnlyBaddy",
+                "YouTube feeds seeded",
+                "Pruned YouTube database records",
+                "Refreshing Spotlight Directory live statistics",
+                "Spotlight Directory statistics successfully updated",
+                "Seeding Game News feeds",
+                "Game News feeds database seeding complete",
+                "Invite cache populated",
+                "Word filter loaded:",
+                "Database connected and tables verified",
+                "Started heartbeat loop for active instance",
             )):
                 return False
 
@@ -104,6 +150,10 @@ def setup_logging() -> None:
     handler.addFilter(clean_filter)
 
     file_handler = logging.FileHandler("architect.log", encoding="utf-8")
+    file_handler.setFormatter(logging.Formatter(
+        "[%(asctime)s] [%(levelname)s] %(name)s: %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    ))
     file_handler.addFilter(clean_filter)
 
     logging.basicConfig(
@@ -217,17 +267,20 @@ class ArchitectBot(discord.Bot):
         import database.failover as failover
         host_emoji, display_name = failover.get_instance_display()
 
-        bot_identity = f"{self.user} ({self.user.id})"
-        log.info("╔══════════════════════════════════════════════════════════════╗")
-        log.info("║             🟢  ESTATE MASTER CONTROLLER ONLINE  🟢          ║")
-        log.info("╠══════════════════════════════════════════════════════════════╣")
-        log.info(f"║  🤖  Identity   : {bot_identity:<43}║")
-        log.info(f"║  🏛️   Guild      : The Richmen's Estate                         ║")
-        log.info(f"║  🖥️   Host Node  : {f'{host_emoji} {display_name}':<43}║")
-        log.info(f"║  🧩  Cogs Active: {f'{len(self.cogs)} loaded successfully':<43}║")
-        log.info(f"║  🕐  Online At  : {now:<43}║")
-        log.info(f"║  📊  Audit Log  : Live Terminal Command & Action Tracking On  ║")
-        log.info("╚══════════════════════════════════════════════════════════════╝")
+        top_border = "╔" + ("═" * 60) + "╗"
+        div_border = "╠" + ("═" * 60) + "╣"
+        bot_border = "╚" + ("═" * 60) + "╝"
+
+        log.info(top_border)
+        log.info(box_line("          🟢  ESTATE MASTER CONTROLLER ONLINE  🟢", 58))
+        log.info(div_border)
+        log.info(box_line(f"🎩  Architect    : Franklin ({self.user})", 58))
+        log.info(box_line("🏛️   Domain       : The Richmen's Estate", 58))
+        log.info(box_line(f"🖥️   Host Node    : {host_emoji} {display_name}", 58))
+        log.info(box_line(f"🧩  Capabilities : {len(self.cogs)} Modules Active & Integrated", 58))
+        log.info(box_line(f"🕐  Synchronized : {now}", 58))
+        log.info(box_line("📊  Audit Stream : Live Command & Staff Action Logging", 58))
+        log.info(bot_border)
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.watching,
@@ -290,7 +343,7 @@ class ArchitectBot(discord.Bot):
                     )
                     log_embed.set_footer(text="The Richmen's System Logs · Est. 2024")
                     await bot_logs_ch.send(embed=log_embed)
-                    log.info(f"  📋  Records Room   : Boot announcement posted to #{bot_logs_ch.name}")
+                    log.info(f"  📋  Records Room   : System dispatch logged to #{bot_logs_ch.name}")
                 except Exception as e:
                     log.error(f"Failed to send bot-logs online announcement: {e}")
 
@@ -312,15 +365,20 @@ class ArchitectBot(discord.Bot):
                     bot_status_ch = await guild.create_text_channel(
                         name="🤖・bot-status",
                         category=records_room_cat,
-                        topic="Live status of all Estate bots and cluster nodes. Use /status here.",
+                        topic="Live status of all Estate systems and cluster nodes. Use /status here.",
                         reason="Automated: Creating bot-status channel under Records Room"
                     )
                     log.info(f"Dynamically created bot-status channel: {bot_status_ch.id}")
                 except Exception as e:
                     log.error(f"Failed to dynamically create bot-status channel: {e}")
 
-
-
+        # Display ready status banner once all stations complete initial audio handshake
+        async def _log_estate_ready():
+            await asyncio.sleep(3.0)
+            log.info(top_border)
+            log.info(box_line("   ✨  ALL ESTATE SYSTEMS SYNCHRONIZED — FRANKLIN READY", 58))
+            log.info(bot_border)
+        asyncio.create_task(_log_estate_ready())
 
     async def on_application_command(self, ctx: discord.ApplicationContext) -> None:
         cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
@@ -342,11 +400,11 @@ class ArchitectBot(discord.Bot):
 
         args = extract_options(getattr(ctx, "selected_options", None))
         args_str = f" | {', '.join(args)}" if args else ""
-        log.info(f"⚡ [SLASH COMMAND] /{cmd_name} by @{ctx.author} ({ctx.author.id}) in #{channel_name}{args_str}")
+        log.info(f"⚡ [COMMAND] /{cmd_name} by @{ctx.author} ({ctx.author.id}) in #{channel_name}{args_str}")
 
     async def on_command(self, ctx: commands.Context) -> None:
         channel_name = getattr(ctx.channel, "name", "DM")
-        log.info(f"⚡ [PREFIX COMMAND] {ctx.message.content} by @{ctx.author} ({ctx.author.id}) in #{channel_name}")
+        log.info(f"⚡ [COMMAND] {ctx.message.content} by @{ctx.author} ({ctx.author.id}) in #{channel_name}")
 
     async def on_application_command_error(
         self,
@@ -473,16 +531,18 @@ async def main() -> None:
         log.critical("❌  GUILD_ID is not set in .env")
         sys.exit(1)
 
-    log.info("╔══════════════════════════════════════════════════════════════╗")
-    log.info("║               🏛️   THE RICHMEN'S ESTATE   🏛️                 ║")
-    log.info("║             THE ARCHITECT BOT — SYSTEM CONSOLE               ║")
-    log.info("╚══════════════════════════════════════════════════════════════╝")
+    top_border = "╔" + ("═" * 60) + "╗"
+    bot_border = "╚" + ("═" * 60) + "╝"
+    log.info(top_border)
+    log.info(box_line("             🏛️   THE RICHMEN'S ESTATE   🏛️", 58))
+    log.info(box_line("           THE ARCHITECT — EXECUTIVE CONSOLE", 58))
+    log.info(bot_border)
     log.info(f"  🏛️   Guild ID       : {config.GUILD_ID}")
 
     log.info("  🗄️   Database       : Connecting to Supabase...")
     try:
         await db.setup()
-        log.info("  ✅  Database       : Connected & Synchronized")
+        log.info("  ✅  Database       : Connected & Synchronized (Supabase PostgreSQL)")
     except Exception as e:
         log.critical(f"  ❌  Database       : Connection failed — {e}")
         sys.exit(1)
@@ -577,11 +637,11 @@ async def main() -> None:
             failed.append(cog_path)
 
     if failed:
-        log.warning(f"  ⚠️   Modules        : {len(failed)} cog(s) failed to load: {failed}")
+        log.warning(f"  ⚠️   Architecture   : {len(failed)} module(s) failed to load: {failed}")
     else:
-        log.info(f"  🧩  Modules        : All {len(loaded)} cogs loaded successfully")
+        log.info(f"  🧩  Architecture   : All {len(loaded)} Estate Modules Loaded")
 
-    log.info("  🚀  Gateway        : Connecting to Discord Gateway...")
+    log.info("  🚀  Discord Sync   : Connecting Franklin to Estate Gateway...")
 
     # Start optional web server for cloud hosting environments (e.g. Render, Koyeb)
     import os
@@ -632,13 +692,13 @@ async def main() -> None:
         await asyncio.sleep(35)
 
     if radio_bots:
-        log.info(f"  📻  Music Fleet    : Launching {len(radio_bots)} station & player bot(s)...")
+        log.info(f"  📻  Audio Network  : Launching {len(radio_bots)} Stations & Audio Units...")
         for r_bot in radio_bots:
             async def _run_radio(r):
                 try:
                     await r.start(r.token)
                 except Exception as r_err:
-                    log.warning(f"  📻  Music bot '{getattr(r, 'station_name', r)}' stopped: {r_err}")
+                    log.warning(f"  📻  Station '{getattr(r, 'station_name', r)}' stopped: {r_err}")
             radio_tasks.append(asyncio.create_task(_run_radio(r_bot)))
 
     # Start background task to maintain heartbeat lock while online, watching Franklin and all music bots
@@ -722,9 +782,9 @@ async def main() -> None:
         await db.close()
         if not bot.is_closed():
             await bot.close()
-        log.info("╔══════════════════════════════════════════════════════════════╗")
-        log.info("║        🛑  THE ARCHITECT BOT HAS SHUT DOWN CLEANLY  🛑       ║")
-        log.info("╚══════════════════════════════════════════════════════════════╝")
+        log.info(top_border)
+        log.info(box_line("           🛑  THE ARCHITECT HAS SIGNED OFF  🛑", 58))
+        log.info(bot_border)
 
 
 if __name__ == "__main__":

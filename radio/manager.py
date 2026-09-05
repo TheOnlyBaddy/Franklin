@@ -13,7 +13,7 @@ from discord.ext import commands, tasks
 import config
 from radio.audio import extract_song, create_audio_source, Song
 
-log = logging.getLogger("architect.radio")
+log = logging.getLogger("architect")
 
 
 class RadioControlView(discord.ui.View):
@@ -198,7 +198,7 @@ class RadioStationBot(discord.Bot):
                         await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
                     except Exception as deaf_err:
                         log.warning(f"[{self.station_name}] Could not self-deafen: {deaf_err}")
-                log.info(f"  📻  Station Ready  : {self.station_name} ({self.freq}) ── Joined #{channel.name}")
+                log.info(f"  📻  Radio Network  : {self.station_name} ({self.freq}) ── Joined #{channel.name}")
             except (asyncio.TimeoutError, discord.errors.ConnectionClosed) as e:
                 log.info(f"[{self.station_name}] Voice connection momentarily paused ({type(e).__name__}); reconnecting...")
             except discord.ClientException as e:
