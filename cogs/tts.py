@@ -329,11 +329,16 @@ class TTSCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    @discord.slash_command(
+    tts_group = discord.SlashCommandGroup(
         name="tts",
+        description="Franklin Voice Channel Text-to-Speech system"
+    )
+
+    @tts_group.command(
+        name="join",
         description="Summon Franklin to join your Voice Channel and read text chat out loud."
     )
-    async def tts_cmd(
+    async def tts_join(
         self,
         ctx: discord.ApplicationContext,
         language: discord.Option(
@@ -396,8 +401,8 @@ class TTSCog(commands.Cog):
                 desc += (
                     "**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
                     "• Send messages in this chat to hear them spoken\n"
-                    "• Change your voice anytime with `/tts language:<name>`\n"
-                    "• Disconnect Franklin with `/leave`"
+                    "• Change your voice anytime with `/tts lang language:<name>`\n"
+                    "• Disconnect Franklin with `/tts leave`"
                 )
                 embed = discord.Embed(
                     title="🎤  TTS System Active",
@@ -446,14 +451,37 @@ class TTSCog(commands.Cog):
                 f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat Only)*\n"
                 f"**Your Voice:** {user_voice_display} 🎙️\n"
                 f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
-                f"• Change your voice anytime with `/tts language:<name>`\n"
-                f"• Disconnect Franklin with `/leave`"
+                f"• Change your voice anytime with `/tts lang language:<name>`\n"
+                f"• Disconnect Franklin with `/tts leave`"
             ),
             colour=0xC9A84C,
         )
         embed.set_footer(text="The Richmen's Estate · TTS System")
         await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound strictly to VC chat")
+
+    @tts_group.command(
+        name="lang",
+        description="Change your personal TTS narrator voice and language."
+    )
+    async def tts_lang(
+        self,
+        ctx: discord.ApplicationContext,
+        language: discord.Option(
+            str,
+            "Choose your narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
+            autocomplete=_language_autocomplete,
+            required=True
+        )
+    ) -> None:
+        await self._change_language_impl(ctx, language)
+
+    @tts_group.command(
+        name="leave",
+        description="Disconnect Franklin from the Voice Channel and stop TTS."
+    )
+    async def tts_group_leave(self, ctx: discord.ApplicationContext) -> None:
+        await self.tts_leave(ctx)
 
     @discord.slash_command(
         name="leave",

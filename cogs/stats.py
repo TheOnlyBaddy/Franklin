@@ -11,6 +11,7 @@ from discord.ext import commands
 from sqlalchemy import select, func
 from database.db import get_session
 from database.models import MemberXP, Warning
+from utils.checks import is_moderator
 
 log = logging.getLogger("architect.stats")
 
@@ -240,10 +241,31 @@ class StatsCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Estate Analytics")
         await ctx.respond(embed=embed)
 
-    # ── /status ───────────────────────────────────────────────
-
-    @discord.slash_command(name="status", description="Live health and hosting status for Franklin and all estate music bots.")
+    @discord.slash_command(
+        name="status",
+        description="Live health and hosting status for Franklin and all estate music bots. Moderator only."
+    )
+    @is_moderator()
     async def status(self, ctx: discord.ApplicationContext) -> None:
+        import config
+
+        # Strict channel check: Only executable inside #bot-status channel
+        bot_status_ch_id = getattr(config.Channels, "BOT_STATUS", None)
+        is_bot_status = False
+        if bot_status_ch_id and ctx.channel.id == bot_status_ch_id:
+            is_bot_status = True
+        elif hasattr(ctx.channel, "name") and "bot-status" in (ctx.channel.name or "").lower():
+            is_bot_status = True
+
+        if not is_bot_status:
+            status_ch = ctx.guild.get_channel(bot_status_ch_id) if (bot_status_ch_id and ctx.guild) else None
+            ch_mention = status_ch.mention if status_ch else "#bot-status"
+            await ctx.respond(
+                f"❌ `/status` is strictly restricted to the {ch_mention} channel.",
+                ephemeral=True
+            )
+            return
+
         await ctx.defer(ephemeral=False)
         guild = ctx.guild
 
