@@ -877,38 +877,6 @@ class ChannelGuideCog(commands.Cog):
             required=False,
             default=False,
         ),
-        category: discord.Option(
-            str,
-            "Specific category to display immediately in Master Guide",
-            choices=[
-                discord.OptionChoice(name="Master Welcome Overview", value="master"),
-                discord.OptionChoice(name="🥂 The Social Club", value="social_club"),
-                discord.OptionChoice(name="💎 The Vault (Boosters)", value="vault"),
-                discord.OptionChoice(name="🎮 The Game Floor", value="game_floor"),
-                discord.OptionChoice(name="🖥️ The Setup Lounge", value="setups"),
-                discord.OptionChoice(name="🎵 The Music Locker", value="music"),
-                discord.OptionChoice(name="🎰 The Arcade (Minigames)", value="arcade"),
-                discord.OptionChoice(name="🚗 Franchises (GTA/Valo/MC)", value="franchises"),
-                discord.OptionChoice(name="🎙️ Broadcast House", value="broadcast"),
-                discord.OptionChoice(name="🎉 The Grand Hall (Events)", value="grand_hall"),
-                discord.OptionChoice(name="🎫 Concierge & Gateways", value="concierge"),
-            ],
-            required=False,
-            default="master",
-        ),
-        mode: discord.Option(
-            str,
-            "Interactive dropdown or post all categories at once",
-            choices=["Interactive Dropdown", "Post All Categories"],
-            required=False,
-            default="Interactive Dropdown",
-        ),
-        ephemeral: discord.Option(
-            bool,
-            "Whether only you can see this message (default: False)",
-            required=False,
-            default=False,
-        ),
     ) -> None:
         # 1. Handle REFRESH flow (Staff only)
         if refresh:
@@ -945,7 +913,7 @@ class ChannelGuideCog(commands.Cog):
 
         # 2. Handle CHANNEL WELCOME flow (when channel is provided)
         if channel is not None:
-            await ctx.defer(ephemeral=ephemeral)
+            await ctx.defer()
             embed = build_channel_intro_embed(ctx.guild, channel)
 
             if channel.id != ctx.channel.id:
@@ -956,35 +924,15 @@ class ChannelGuideCog(commands.Cog):
                 except discord.Forbidden:
                     await ctx.respond(f"❌ Missing permissions to send message in {channel.mention}.", ephemeral=True)
             else:
-                await ctx.respond(embed=embed, ephemeral=ephemeral)
+                await ctx.respond(embed=embed)
             return
 
         # 3. Handle MASTER DIRECTORY flow (bare /new)
-        await ctx.defer(ephemeral=ephemeral)
+        await ctx.defer()
 
-        if mode == "Post All Categories":
-            # Send master welcome header first
-            master_embed = build_master_welcome_embed(ctx.guild)
-            await ctx.respond(embed=master_embed, ephemeral=ephemeral)
-
-            # Send each category embed sequentially
-            for cat_key in CATEGORIES.keys():
-                cat_embed = build_category_embed(ctx.guild, cat_key)
-                await ctx.followup.send(embed=cat_embed, ephemeral=ephemeral)
-                await asyncio.sleep(0.4)
-        else:
-            # Interactive dropdown mode
-            if category == "master":
-                embed = build_master_welcome_embed(ctx.guild)
-            else:
-                embed = build_category_embed(ctx.guild, category)
-
-            view = ChannelDirectoryView(ctx.guild)
-            # Pre-select category if specified
-            for opt in view.children[0].options:
-                opt.default = (opt.value == category)
-
-            await ctx.respond(embed=embed, view=view, ephemeral=ephemeral)
+        embed = build_master_welcome_embed(ctx.guild)
+        view = ChannelDirectoryView(ctx.guild)
+        await ctx.respond(embed=embed, view=view)
 
 
 def setup(bot: discord.Bot):

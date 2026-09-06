@@ -263,12 +263,6 @@ class AutoPosterCog(commands.Cog):
             required=False,
             default=False,
         ),
-        force: discord.Option(
-            bool,
-            "Force post even if channel already has messages?",
-            required=False,
-            default=False,
-        ),
     ) -> None:
         if not check_is_staff(ctx.author):
             await ctx.respond("❌ Only Estate Staff members can execute autopost operations.", ephemeral=True)
@@ -328,7 +322,7 @@ class AutoPosterCog(commands.Cog):
                 )
                 return
 
-            posted = await self.check_and_post_channel(channel, guild, force=force)
+            posted = await self.check_and_post_channel(channel, guild, force=False)
             if posted:
                 await ctx.respond(
                     f"✅ Official panel successfully posted in {channel.mention} ({matched_entry['label']})!",
@@ -336,13 +330,13 @@ class AutoPosterCog(commands.Cog):
                 )
             else:
                 await ctx.respond(
-                    f"ℹ️ {channel.mention} already has messages. Use `/autopost channel:{channel.mention} force:True` or `/autopost channel:{channel.mention} refresh:True` to overwrite.",
+                    f"ℹ️ {channel.mention} already has messages. Use `/autopost channel:{channel.mention} refresh:True` to overwrite.",
                     ephemeral=True,
                 )
             return
 
         # 3. BARE /autopost Flow (Scan and populate all managed channels)
-        results = await self.ensure_all_channels(guild, force=force)
+        results = await self.ensure_all_channels(guild, force=False)
         posted_count = sum(1 for v in results.values() if v)
         total_channels = len(MANAGED_CHANNELS)
 
