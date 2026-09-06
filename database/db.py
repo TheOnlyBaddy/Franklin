@@ -108,4 +108,4 @@ async def close() -> None:
             pass
         finally:
             engine = None
-        log.debug("Database connection closed.")
+        log.info("  🗄️   Database connection closed.")
