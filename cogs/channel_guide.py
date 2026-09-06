@@ -12,8 +12,25 @@ from discord.ext import commands
 import config
 from config import Channels, Roles, Colours
 from utils.checks import is_staff, check_is_staff
+from cogs.auto_poster import MANAGED_CHANNELS
 
 log = logging.getLogger("architect")
+
+AUTOPOST_MANAGED_IDS = {entry["channel_id"] for entry in MANAGED_CHANNELS if entry.get("channel_id")}
+
+
+def is_autopost_channel(channel: discord.abc.GuildChannel) -> bool:
+    """Check if a channel is an official static panel/codex managed exclusively by /autopost."""
+    if channel.id in AUTOPOST_MANAGED_IDS:
+        return True
+    for entry in MANAGED_CHANNELS:
+        aliases = entry.get("aliases", [])
+        clean_name = "".join(c for c in channel.name if c.isalnum() or c in ("-", "_")).lower()
+        for alias in aliases:
+            clean_alias = "".join(c for c in alias if c.isalnum() or c in ("-", "_")).lower()
+            if clean_alias == clean_name:
+                return True
+    return False
 
 # ── Master Catalog of Estate Public Categories, Text & Voice Channels ──
 
@@ -936,6 +953,14 @@ class ChannelGuideCog(commands.Cog):
 
         # ── 1. SINGLE CHANNEL FLOW (Explicit target channel specified) ─────
         if channel is not None:
+            if is_autopost_channel(channel):
+                await ctx.respond(
+                    f"❌ {channel.mention} is an official static panel/codex channel managed exclusively by `/autopost`.\n"
+                    f"Please use `/autopost channel:{channel.mention}` instead.",
+                    ephemeral=True,
+                )
+                return
+
             if not isinstance(channel, (discord.TextChannel, discord.VoiceChannel)):
                 await ctx.respond("❌ Target channel must be a text channel or voice channel.", ephemeral=True)
                 return
@@ -962,7 +987,7 @@ class ChannelGuideCog(commands.Cog):
         skipped_count = 0
         failed_count = 0
 
-        # Collect unique text and voice channels from CATEGORIES
+        # Collect unique text and voice channels from CATEGORIES (strictly excluding /autopost channels)
         channels_to_process: list[tuple[discord.abc.GuildChannel, str]] = []
         seen_ids: set[int] = set()
 
@@ -970,19 +995,19 @@ class ChannelGuideCog(commands.Cog):
             # Public text channels
             for ch_data in cat.get("text_channels", []):
                 ch_id = ch_data.get("id")
-                if ch_id and ch_id not in seen_ids:
+                if ch_id and ch_id not in seen_ids and ch_id not in AUTOPOST_MANAGED_IDS:
                     seen_ids.add(ch_id)
                     ch_obj = guild.get_channel(ch_id)
-                    if ch_obj and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
+                    if ch_obj and not is_autopost_channel(ch_obj) and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
                         channels_to_process.append((ch_obj, cat["title"]))
 
             # Public voice channels
             for ch_data in cat.get("voice_channels", []):
                 ch_id = ch_data.get("id")
-                if ch_id and ch_id not in seen_ids:
+                if ch_id and ch_id not in seen_ids and ch_id not in AUTOPOST_MANAGED_IDS:
                     seen_ids.add(ch_id)
                     ch_obj = guild.get_channel(ch_id)
-                    if ch_obj and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
+                    if ch_obj and not is_autopost_channel(ch_obj) and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
                         channels_to_process.append((ch_obj, cat["title"]))
 
         total_targets = len(channels_to_process)
