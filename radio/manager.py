@@ -385,7 +385,7 @@ class RadioStationBot(discord.Bot):
 
         embed.set_footer(
             text=f"The Richmen's Estate · 24/7 Radio Network · {self.freq}",
-            icon_url=self.logo_url
+            icon_url=config.FRANKLIN_RECORDS_LOGO_URL
         )
         return embed
 
@@ -412,7 +412,10 @@ class RadioStationBot(discord.Bot):
                 lines.append(f"*... and {len(self.queue) - 10} more track(s)*")
             embed.add_field(name="Up Next", value="\n".join(lines), inline=False)
 
-        embed.set_footer(text=f"Total: {len(self.queue)} track(s) in queue · {self.station_name}")
+        embed.set_footer(
+            text=f"Total: {len(self.queue)} track(s) in queue · {self.station_name}",
+            icon_url=config.FRANKLIN_RECORDS_LOGO_URL
+        )
         return embed
 
     async def handle_play(self, ctx: discord.ApplicationContext, query: str):
@@ -441,7 +444,10 @@ class RadioStationBot(discord.Bot):
             embed.add_field(name="👤 Requested By", value=ctx.author.mention, inline=True)
             if song.thumbnail:
                 embed.set_thumbnail(url=song.thumbnail)
-            embed.set_footer(text=f"Queue size: {len(self.queue)} | {self.freq}")
+            embed.set_footer(
+                text=f"Queue size: {len(self.queue)} | {self.freq}",
+                icon_url=config.FRANKLIN_RECORDS_LOGO_URL
+            )
             await ctx.respond(embed=embed)
 
     async def handle_skip(self, ctx: discord.ApplicationContext):

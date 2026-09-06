@@ -399,7 +399,7 @@ class RadioStations:
         "host": "Big Boy",
         "genre": "Modern Hip-Hop & Rap",
         "colour": 0xE67E22,  # Warm Amber / Orange
-        "logo_url": os.getenv("RADIO_LOS_SANTOS_LOGO_URL", "https://static.wikia.nocookie.net/gtawiki/images/6/6b/RadioLosSantos-GTAV.png"),
+        "logo_url": os.getenv("RADIO_LOS_SANTOS_LOGO_URL", "https://cdn.discordapp.com/avatars/1545484643179036723/d5ea5d20d83614de2bbc7c5c26df73c9.png"),
         "token": os.getenv("RADIO_LOS_SANTOS_TOKEN", ""),
         "channel_id": _int("RADIO_LOS_SANTOS_VC"),
     }
@@ -412,7 +412,7 @@ class RadioStations:
         "host": "DJ Pooh",
         "genre": "Golden Era 90s West Coast",
         "colour": 0x3498DB,  # Cool Blue
-        "logo_url": os.getenv("RADIO_WEST_COAST_CLASSICS_LOGO_URL", "https://static.wikia.nocookie.net/gtawiki/images/0/05/WestCoastClassics-GTAV.png"),
+        "logo_url": os.getenv("RADIO_WEST_COAST_CLASSICS_LOGO_URL", "https://cdn.discordapp.com/avatars/1545487662281134151/8e57aec6e998b2e84c60ac012d9bd4a7.png"),
         "token": os.getenv("WEST_COAST_CLASSICS_TOKEN", ""),
         "channel_id": _int("WEST_COAST_CLASSICS_VC"),
     }
@@ -425,7 +425,7 @@ class RadioStations:
         "host": "Cara Delevingne",
         "genre": "Pop, Dance & Hits",
         "colour": 0xE91E63,  # Hot Pink / Magenta
-        "logo_url": os.getenv("RADIO_NON_STOP_POP_FM_LOGO_URL", "https://static.wikia.nocookie.net/gtawiki/images/2/2d/NonStopPopFM-GTAV.png"),
+        "logo_url": os.getenv("RADIO_NON_STOP_POP_FM_LOGO_URL", "https://cdn.discordapp.com/avatars/1545488172186607656/a83b0aa9f4ecd9f53f37839896096885.png"),
         "token": os.getenv("NON_STOP_POP_FM_TOKEN", ""),
         "channel_id": _int("NON_STOP_POP_FM_VC"),
     }
@@ -439,3 +439,7 @@ class RadioStations:
 
 # ── Franklin Records (Anywhere Music Bot) ─────────────────────
 FRANKLIN_RECORDS_TOKEN: str = os.getenv("FRANKLIN_RECORDS_TOKEN", "")
+FRANKLIN_RECORDS_LOGO_URL: str = os.getenv(
+    "FRANKLIN_RECORDS_LOGO_URL",
+    "https://cdn.discordapp.com/avatars/1545528538856169623/d291e9f717cd36cd01634b7947a7dc51.png"
+)
