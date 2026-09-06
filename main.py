@@ -213,6 +213,7 @@ COGS = [
     "cogs.tts",
     "cogs.music",
     "cogs.auto_poster",
+    "cogs.channel_guide",
 ]
 
 COG_LABELS = {
@@ -245,6 +246,7 @@ COG_LABELS = {
     "cogs.tts":           ("🎤", "TTS"),
     "cogs.music":         ("📻", "Music Controller"),
     "cogs.auto_poster":   ("📢", "Auto Poster"),
+    "cogs.channel_guide": ("🗺️ ", "Channel Guide"),
 }
 
 
@@ -605,7 +607,7 @@ async def main() -> None:
             raise ChannelRestrictionError()
 
         if cmd_name in [
-            "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
+            "new", "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
             "leave", "tts", "records", "music", "analytics", "estateanalytics",
             "autopost"
         ] or "music" in cmd_name:
