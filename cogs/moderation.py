@@ -22,8 +22,9 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import discord
+import config
 from config import Channels, Roles
-from discord.ext import commands
+from discord.ext import commands, tasks
 from sqlalchemy import select, func
 from database.db import get_session
 from database.models import ModerationAction, Warning
@@ -230,6 +231,11 @@ class ModerationCog(commands.Cog):
     def __init__(self, bot: discord.Bot):
         self.bot = bot
         self._handled_actions: dict[tuple[int, str], float] = {}
+        if not self.census_topic_loop.is_running():
+            self.census_topic_loop.start()
+
+    def cog_unload(self) -> None:
+        self.census_topic_loop.cancel()
 
     def _is_already_handled(self, user_id: int, action: str) -> bool:
         now = datetime.now(timezone.utc).timestamp()
@@ -241,15 +247,28 @@ class ModerationCog(commands.Cog):
         now = datetime.now(timezone.utc).timestamp()
         self._handled_actions[(user_id, action)] = now
 
-    async def _safe_update_census_topic(self, channel: discord.TextChannel | None, new_topic: str) -> None:
-        """Asynchronously updates channel topic without blocking event handlers on rate limits."""
-        if not channel:
-            return
+    @tasks.loop(minutes=15)
+    async def census_topic_loop(self) -> None:
+        """Periodic census synchronization for #estate-analytics topic every 15 minutes to respect Discord rate limits."""
         try:
+            guild = self.bot.get_guild(config.GUILD_ID)
+            if not guild:
+                return
+            channel = guild.get_channel(CH_ESTATE_ANALYTICS)
+            if not channel:
+                return
+            bots = sum(1 for m in guild.members if m.bot)
+            humans = guild.member_count - bots
+            total = guild.member_count
+            new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
             if channel.topic != new_topic:
-                await channel.edit(topic=new_topic, reason="Automated: Updated live estate analytics census")
-        except Exception:
-            pass
+                await channel.edit(topic=new_topic, reason="Automated: 15-minute census sync")
+        except Exception as e:
+            log.debug(f"Notice in census topic loop: {e}")
+
+    @census_topic_loop.before_loop
+    async def before_census_topic_loop(self) -> None:
+        await self.bot.wait_until_ready()
 
     # ── /warn ─────────────────────────────────────────────────
 
@@ -811,10 +830,6 @@ class ModerationCog(commands.Cog):
         )
         await channel.send(embed=embed)
 
-        # Update estate-analytics channel topic with live census in non-blocking task
-        new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
-        asyncio.create_task(self._safe_update_census_topic(channel, new_topic))
-
     # ── Auto-Log: Member Leave, Manual Kick & Ban Detection ────
 
     @commands.Cog.listener()
@@ -1026,10 +1041,6 @@ class ModerationCog(commands.Cog):
                 await channel.send(embed=embed)
             except Exception as e:
                 log.error(f"Failed to send departure embed to estate-analytics: {e}")
-
-            # Update estate-analytics channel topic with live census in non-blocking task
-            new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
-            asyncio.create_task(self._safe_update_census_topic(channel, new_topic))
 
     # ── Auto-Log: Manual Discord Ban & Unban Detection ─────────
 
