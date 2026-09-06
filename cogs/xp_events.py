@@ -254,56 +254,6 @@ class XPEventsCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    test_xp_group = discord.SlashCommandGroup(name="test-xp", description="Test voice XP and decay routines. Staff only.")
-
-    @test_xp_group.command(name="voice", description="Award voice XP to all eligible voice members immediately. Staff only.")
-    @is_staff()
-    async def test_voice_xp(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-        await self.voice_xp_loop()
-        await ctx.respond("✅ Voice XP cycle executed immediately.", ephemeral=True)
-
-    @test_xp_group.command(name="decay", description="Force an XP decay check cycle immediately. Staff only.")
-    @is_staff()
-    async def test_xp_decay(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-        
-        cutoff = datetime.utcnow() - timedelta(days=DECAY_INACTIVE_DAYS)
-        decayed_count = 0
-        lines = []
-
-        for guild in self.bot.guilds:
-            async with await get_session() as session:
-                result = await session.execute(
-                    select(MemberXP).where(
-                        MemberXP.guild_id == guild.id,
-                        MemberXP.last_xp_at < cutoff,
-                        MemberXP.current_level > DECAY_MIN_LEVEL,
-                    )
-                )
-                inactive = result.scalars().all()
-
-                for record in inactive:
-                    decay = int(record.total_xp * DECAY_PERCENT)
-                    record.total_xp = max(0, record.total_xp - decay)
-                    decayed_count += 1
-                    member = guild.get_member(record.user_id)
-                    name = member.display_name if member else f"ID: {record.user_id}"
-                    lines.append(f"• **{name}**: -{decay} XP (inactive since {record.last_xp_at.strftime('%Y-%m-%d')})")
-                    
-                await session.commit()
-        
-        if decayed_count > 0:
-            embed = discord.Embed(
-                title="📉  XP Decay Cycle Executed",
-                description=f"Applied XP decay to **{decayed_count}** inactive members:\n\n" + "\n".join(lines[:20]),
-                colour=0xE74C3C
-            )
-            embed.set_footer(text="The Richmen's · Est. 2024")
-            await ctx.respond(embed=embed, ephemeral=True)
-        else:
-            await ctx.respond("ℹ️ No inactive members matching decay criteria (Level > 5 and > 30 days inactive).", ephemeral=True)
-
 
 def setup(bot: discord.Bot):
     bot.add_cog(XPEventsCog(bot))

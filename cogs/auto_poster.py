@@ -281,15 +281,6 @@ class AutoPosterCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Estate Command")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    @autopost.command(name="run", description="Scan and post all empty estate channels. Staff only.")
-    @is_staff()
-    async def autopost_run(
-        self,
-        ctx: discord.ApplicationContext,
-        force: discord.Option(bool, "Force post even if channel already has messages?", default=False, required=False),
-    ) -> None:
-        await self.autopost_all(ctx, force=force)
-
     @autopost.command(name="channel", description="Post official content to a specific managed channel. Staff only.")
     @is_staff()
     async def autopost_channel(
@@ -356,39 +347,6 @@ class AutoPosterCog(commands.Cog):
             )
         except Exception as e:
             await ctx.respond(f"❌ Error refreshing channel {channel.mention}: {e}", ephemeral=True)
-
-    @autopost.command(name="status", description="Inspect message status across all managed channels. Staff only.")
-    @is_staff()
-    async def autopost_status(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-        guild = ctx.guild
-
-        lines = []
-        for entry in MANAGED_CHANNELS:
-            ch = resolve_channel(guild, entry)
-            if not ch:
-                lines.append(f"❌ **{entry['label']}**: Channel Not Found")
-                continue
-
-            try:
-                hist = await ch.history(limit=5).flatten()
-                count = len(hist)
-                if count == 0:
-                    status_str = "⚠️ **EMPTY**"
-                else:
-                    status_str = f"🟢 **ACTIVE** ({count}+ messages)"
-                lines.append(f"• {entry['label']} ({ch.mention}): {status_str}")
-            except Exception as e:
-                lines.append(f"• {entry['label']} ({ch.mention}): ❓ Error ({e})")
-
-        embed = discord.Embed(
-            title="📊  Estate Managed Channels Status",
-            description="\n".join(lines),
-            colour=0xC9A84C,
-            timestamp=datetime.now(timezone.utc),
-        )
-        embed.set_footer(text="The Richmen's · Estate Command")
-        await ctx.respond(embed=embed, ephemeral=True)
 
 
 def setup(bot: discord.Bot) -> None:

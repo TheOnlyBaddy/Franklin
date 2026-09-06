@@ -963,6 +963,46 @@ class ChannelGuideCog(commands.Cog):
         else:
             await ctx.respond(embed=embed, ephemeral=ephemeral)
 
+    @new_group.command(
+        name="refresh",
+        description="Purge and republish the welcoming introduction card or directory for a channel. Staff only.",
+    )
+    @is_staff()
+    async def channel_refresh(
+        self,
+        ctx: discord.ApplicationContext,
+        target_channel: discord.Option(
+            discord.TextChannel,
+            "Channel to purge and re-post introduction in (default: current channel)",
+            required=False,
+        ),
+    ) -> None:
+        target = target_channel or ctx.channel
+        if not isinstance(target, discord.TextChannel):
+            await ctx.respond("❌ This command must be executed targeting a text channel.", ephemeral=True)
+            return
+
+        await ctx.defer(ephemeral=True)
+
+        try:
+            await target.purge(limit=100)
+            await asyncio.sleep(1.0)
+
+            guide_ch_id = getattr(Channels, "GUIDE", 1488191993208377484)
+            if target.id == guide_ch_id:
+                master_embed = build_master_welcome_embed(ctx.guild)
+                view = ChannelDirectoryView(ctx.guild)
+                await target.send(embed=master_embed, view=view)
+            else:
+                embed = build_channel_intro_embed(ctx.guild, target)
+                await target.send(embed=embed)
+
+            await ctx.respond(f"✅ Successfully refreshed channel guide in {target.mention}.", ephemeral=True)
+        except discord.Forbidden:
+            await ctx.respond(f"❌ Missing permissions to purge or post in {target.mention}.", ephemeral=True)
+        except Exception as e:
+            await ctx.respond(f"❌ Error refreshing channel {target.mention}: {e}", ephemeral=True)
+
 
 def setup(bot: discord.Bot):
     bot.add_cog(ChannelGuideCog(bot))

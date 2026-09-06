@@ -7,7 +7,6 @@ import config
 from discord.ext import commands
 from utils.embeds import welcome as welcome_embed
 from config import Channels, Roles
-from utils.checks import is_staff
 
 log = logging.getLogger("architect")
 
@@ -103,36 +102,6 @@ class WelcomeCog(commands.Cog):
             await member.send(embed=embed)
         except discord.Forbidden:
             pass
-
-    @discord.slash_command(name="test-welcome", description="Simulate a welcome event for a member. Staff only.")
-    @is_staff()
-    async def test_welcome(
-        self,
-        ctx: discord.ApplicationContext,
-        member: discord.Option(discord.Member, "Member to welcome (default: yourself)", required=False),
-    ) -> None:
-        target = member or ctx.author
-        await ctx.defer(ephemeral=True)
-        await self.on_member_join(target)
-        await ctx.respond(f"✅ Welcome simulation triggered for {target.mention}.", ephemeral=True)
-
-    @discord.slash_command(name="test-farewell", description="Simulate a departure farewell DM. Staff only.")
-    @is_staff()
-    async def test_farewell(
-        self,
-        ctx: discord.ApplicationContext,
-        member: discord.Option(discord.Member, "Member to send farewell DM to (default: yourself)", required=False),
-    ) -> None:
-        target = member or ctx.author
-        await ctx.defer(ephemeral=True)
-        delivered = await send_farewell_dm(target, ctx.guild)
-        if delivered:
-            await ctx.respond(f"✅ Farewell DM successfully delivered to {target.mention}.", ephemeral=True)
-        else:
-            await ctx.respond(
-                f"⚠️ Could not deliver farewell DM to {target.mention} (Direct messages blocked or restricted by Discord).",
-                ephemeral=True,
-            )
 
 
 def setup(bot: discord.Bot):

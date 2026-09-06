@@ -160,51 +160,6 @@ class LevelingCog(commands.Cog):
     async def before_weekly(self):
         await self.bot.wait_until_ready()
 
-    @discord.slash_command(name="test-weekly-leaderboard", description="Force the weekly leaderboard to post immediately. Staff only.")
-    @is_staff()
-    async def test_weekly_leaderboard(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-        posted = 0
-        for guild in self.bot.guilds:
-            channel = guild.get_channel(CHANNEL_RANK_BOARD)
-            if not channel:
-                continue
-
-            async with await get_session() as session:
-                result = await session.execute(
-                    select(MemberXP)
-                    .where(MemberXP.guild_id == guild.id)
-                    .order_by(MemberXP.total_xp.desc())
-                    .limit(10)
-                )
-                top = result.scalars().all()
-
-            if not top:
-                continue
-
-            embed = discord.Embed(
-                title="🏆  Weekly Leaderboard — The Richmen's",
-                description="The top members of the estate this week.",
-                colour=0xC9A84C,
-                timestamp=datetime.utcnow(),
-            )
-            medals = ["🥇", "🥈", "🥉"]
-            lines = []
-            for i, record in enumerate(top):
-                member = guild.get_member(record.user_id)
-                name = member.display_name if member else f"Unknown ({record.user_id})"
-                level, _, _ = xp_progress(record.total_xp)
-                _, role_name = role_for_level(level)
-                prefix = medals[i] if i < 3 else f"`#{i + 1}`"
-                lines.append(f"{prefix} **{name}** — Level {level} · {record.total_xp:,} XP\n　　*{role_name}*")
-
-            embed.description = "\n\n".join(lines)
-            embed.set_footer(text="The Richmen's · Est. 2024")
-            await channel.send(embed=embed)
-            posted += 1
-            
-        await ctx.respond(f"✅ Forced weekly leaderboard posted on {posted} guilds.", ephemeral=True)
-
     # ── XP on Message ─────────────────────────────────────────
 
     @commands.Cog.listener()

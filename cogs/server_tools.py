@@ -366,22 +366,6 @@ class ServerToolsCog(commands.Cog):
 
         log.warning(f"Raid detected in {guild.name} — auto-lockdown triggered")
 
-    @discord.slash_command(name="test-raid", description="Simulate a raid join count and trigger auto server lockdown. Godfather/Underboss only.")
-    async def test_raid(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-        if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere"} for r in ctx.author.roles):
-            await ctx.respond("❌ Consigliere or above only.", ephemeral=True)
-            return
-
-        # Fill the queue to trigger raid
-        now = datetime.now(timezone.utc)
-        self._recent_joins.clear()
-        for _ in range(RAID_JOIN_THRESHOLD):
-            self._recent_joins.append(now)
-
-        await self._trigger_raid_lockdown(ctx.guild)
-        await ctx.respond("✅ Mock raid triggered. Lockdown and alerts posted.", ephemeral=True)
-
 
 def setup(bot: discord.Bot):
     bot.add_cog(ServerToolsCog(bot))
