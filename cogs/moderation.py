@@ -539,7 +539,7 @@ class ModerationCog(commands.Cog):
                     moderator_id=ctx.author.id,
                     action="kick",
                     reason=reason,
-                    created_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     active=True,
                 ))
                 await session.commit()
@@ -596,7 +596,7 @@ class ModerationCog(commands.Cog):
                     moderator_id=ctx.author.id,
                     action="ban",
                     reason=reason,
-                    created_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     active=True,
                 ))
                 await session.commit()
@@ -649,7 +649,7 @@ class ModerationCog(commands.Cog):
                     moderator_id=ctx.author.id,
                     action="unban",
                     reason=reason,
-                    created_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     active=False,
                 ))
                 await session.commit()
@@ -922,7 +922,7 @@ class ModerationCog(commands.Cog):
                             moderator_id=getattr(audit_user, "id", 0),
                             action="kick",
                             reason=audit_reason,
-                            created_at=datetime.now(timezone.utc),
+                            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                             active=True,
                         ))
                         await session.commit()
@@ -965,7 +965,7 @@ class ModerationCog(commands.Cog):
                             moderator_id=getattr(audit_user, "id", 0),
                             action="ban",
                             reason=audit_reason,
-                            created_at=datetime.now(timezone.utc),
+                            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                             active=True,
                         ))
                         await session.commit()
@@ -1087,7 +1087,7 @@ class ModerationCog(commands.Cog):
                     moderator_id=getattr(ban_entry.user, "id", 0),
                     action="ban",
                     reason=reason,
-                    created_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     active=True,
                 ))
                 await session.commit()
@@ -1140,7 +1140,7 @@ class ModerationCog(commands.Cog):
                     moderator_id=getattr(unban_entry.user, "id", 0),
                     action="unban",
                     reason=reason,
-                    created_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     active=False,
                 ))
                 await session.commit()
@@ -1207,7 +1207,7 @@ class ModerationCog(commands.Cog):
                     action="ban",
                     reason=f"[Temp-ban {duration}] {reason}",
                     duration=duration,
-                    created_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     active=True,
                 ))
                 await session.commit()
