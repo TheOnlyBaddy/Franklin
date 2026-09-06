@@ -1186,13 +1186,7 @@ async def post_giveaway_info_embeds(target: discord.abc.Messageable, guild: disc
 
 
 async def post_game_briefing_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
-    """Send The Game Floor master briefing, directory, and LFG rules."""
-    top_gif = config.RULES_TOP_GIF
-    if top_gif:
-        top_embed = discord.Embed(colour=0xC9A84C)
-        top_embed.set_image(url=top_gif)
-        await target.send(embed=top_embed)
-
+    """Send The Game Floor master briefing, directory, and LFG rules (No GIFs)."""
     general_ch = guild.get_channel(config.Channels.GAME_FLOOR_GENERAL)
     lfg_ch = guild.get_channel(config.Channels.FIND_A_SQUAD)
     loot_ch = guild.get_channel(config.Channels.FREE_LOOT_PUBLIC)
@@ -1262,19 +1256,7 @@ async def post_game_briefing_embeds(target: discord.abc.Messageable, guild: disc
     )
 
     embed.add_field(
-        name="🚗  Ⅳ.  DEDICATED FRANCHISE SANCTUARIES",
-        value=(
-            f"Deep-dive into our dedicated game communities:\n"
-            f"• **Los Santos Syndicate:** {gta_m} — Heists, businesses, car meets & Rockstar updates.\n"
-            f"• **Radiant Arena:** {val_m} — Comp lineups, scrim coordination & crosshair setups.\n"
-            f"• **The Builder's Guild:** {mc_m} — Megabuild showcases, redstone contraptions & survival seeds.\n"
-            f"• *Claim your game title & competitive skill ranks directly in {roles_m}!*"
-        ),
-        inline=False,
-    )
-
-    embed.add_field(
-        name="🎧  Ⅴ.  GAMING VOICE ROOM ETIQUETTE",
+        name="🎧  Ⅳ.  GAMING VOICE ROOM ETIQUETTE",
         value=(
             "• **Competitive Suite:** Low-latency voice room reserved strictly for ranked scrims and tournament comms. Keep callouts clean.\n"
             "• **The Private Booth & Card Table:** Ideal for small squads (2–6 players) grinding multiplayer lobbies.\n"
@@ -1356,21 +1338,9 @@ async def post_game_briefing_embeds(target: discord.abc.Messageable, guild: disc
     franchise_embed.set_footer(text="The Richmen's Estate · Franchise Operations")
     await target.send(embed=franchise_embed)
 
-    bot_gif = config.RULES_BOTTOM_GIF
-    if bot_gif:
-        bot_embed = discord.Embed(colour=0xC9A84C)
-        bot_embed.set_image(url=bot_gif)
-        await target.send(embed=bot_embed)
-
 
 async def post_house_rules_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
-    """Send The Arcade & Casino official house rules, bot guide, and fair-play bylaws."""
-    top_gif = config.RULES_TOP_GIF
-    if top_gif:
-        top_embed = discord.Embed(colour=0xC9A84C)
-        top_embed.set_image(url=top_gif)
-        await target.send(embed=top_embed)
-
+    """Send The Arcade & Casino official house rules, bot guide, and fair-play bylaws (No GIFs)."""
     casino_ch = guild.get_channel(config.Channels.CASINO)
     owo_ch = guild.get_channel(config.Channels.OWO)
     ship_ch = guild.get_channel(config.Channels.SHIP)
@@ -1455,21 +1425,9 @@ async def post_house_rules_embeds(target: discord.abc.Messageable, guild: discor
     embed.set_footer(text="The Richmen's Estate · The Arcade Pit Boss")
     await target.send(embed=embed)
 
-    bot_gif = config.RULES_BOTTOM_GIF
-    if bot_gif:
-        bot_embed = discord.Embed(colour=0xC9A84C)
-        bot_embed.set_image(url=bot_gif)
-        await target.send(embed=bot_embed)
-
 
 async def post_competition_handbook_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
-    """Send The Grand Hall competition handbook, event guidelines, and tournament rules."""
-    top_gif = config.BOOST_PERKS_GIF or config.RULES_TOP_GIF
-    if top_gif:
-        top_embed = discord.Embed(colour=0xC9A84C)
-        top_embed.set_image(url=top_gif)
-        await target.send(embed=top_embed)
-
+    """Send The Grand Hall competition handbook, event guidelines, and tournament rules (No GIFs)."""
     cal_ch = guild.get_channel(config.Channels.EVENT_CALENDAR)
     tourn_ch = guild.get_channel(config.Channels.TOURNAMENTS)
     nights_ch = guild.get_channel(config.Channels.GAME_NIGHTS)
@@ -1553,11 +1511,5 @@ async def post_competition_handbook_embeds(target: discord.abc.Messageable, guil
 
     embed.set_footer(text="The Richmen's Estate · The Grand Hall Board")
     await target.send(embed=embed)
-
-    bot_gif = config.RULES_BOTTOM_GIF
-    if bot_gif:
-        bot_embed = discord.Embed(colour=0xC9A84C)
-        bot_embed.set_image(url=bot_gif)
-        await target.send(embed=bot_embed)
 
 
