@@ -241,6 +241,16 @@ class ModerationCog(commands.Cog):
         now = datetime.now(timezone.utc).timestamp()
         self._handled_actions[(user_id, action)] = now
 
+    async def _safe_update_census_topic(self, channel: discord.TextChannel | None, new_topic: str) -> None:
+        """Asynchronously updates channel topic without blocking event handlers on rate limits."""
+        if not channel:
+            return
+        try:
+            if channel.topic != new_topic:
+                await channel.edit(topic=new_topic, reason="Automated: Updated live estate analytics census")
+        except Exception:
+            pass
+
     # ── /warn ─────────────────────────────────────────────────
 
     @discord.slash_command(name="warn", description="Issue a warning to a member.")
@@ -801,13 +811,9 @@ class ModerationCog(commands.Cog):
         )
         await channel.send(embed=embed)
 
-        # Update estate-analytics channel topic with live census
-        try:
-            new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
-            if channel.topic != new_topic:
-                await channel.edit(topic=new_topic, reason="Automated: Updated live estate analytics census")
-        except Exception:
-            pass
+        # Update estate-analytics channel topic with live census in non-blocking task
+        new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
+        asyncio.create_task(self._safe_update_census_topic(channel, new_topic))
 
     # ── Auto-Log: Member Leave, Manual Kick & Ban Detection ────
 
@@ -1015,13 +1021,9 @@ class ModerationCog(commands.Cog):
             except Exception as e:
                 log.error(f"Failed to send departure embed to estate-analytics: {e}")
 
-            # Update estate-analytics channel topic with live census
-            try:
-                new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
-                if channel.topic != new_topic:
-                    await channel.edit(topic=new_topic, reason="Automated: Updated live estate analytics census")
-            except Exception:
-                pass
+            # Update estate-analytics channel topic with live census in non-blocking task
+            new_topic = f"📊 Estate Population: {humans} Members | {bots} Bots | {total} Total"
+            asyncio.create_task(self._safe_update_census_topic(channel, new_topic))
 
     # ── Auto-Log: Manual Discord Ban & Unban Detection ─────────
 
