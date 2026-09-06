@@ -278,6 +278,11 @@ class StatsCog(commands.Cog):
         host_emoji, host_name = failover.get_instance_display()
         instance_name, priority = failover.get_instance_info()
 
+        # Clean host display without repeating emoji
+        host_display = host_name
+        if not any(host_display.startswith(e) for e in ["🖥️", "🟣", "☁️"]):
+            host_display = f"{host_emoji} {host_display}"
+
         # Query database failover lock
         lock_info = "👑 **Active Leader:** `Standalone Instance`"
         try:
@@ -294,10 +299,7 @@ class StatsCog(commands.Cog):
 
         embed = discord.Embed(
             title="🏛️  The Richmen's Estate — Systems & Fleet Telemetry",
-            description=(
-                f"{lock_info}\n"
-                f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-            ),
+            description=f"> {lock_info}",
             colour=config.Colours.GOLD if hasattr(config, "Colours") else 0xC9A84C,
             timestamp=datetime.utcnow(),
         )
@@ -312,12 +314,13 @@ class StatsCog(commands.Cog):
             name="👑  The Architect (Core Controller)",
             value=(
                 f"🟢 **Operational** · Latency: `{ping}ms` · Uptime: {boot_str}\n"
-                f"🖥️ **Host:** {host_emoji} **{host_name}** (`{instance_name}`) · 🧩 **Modules:** `{len(self.bot.cogs)}` cogs active"
+                f"Host: **{host_display}** (`{instance_name}`) · `{len(self.bot.cogs)}` cogs"
             ),
             inline=False,
         )
 
-        # 2. GTA V Radio Station Bots (3 Inline Columns)
+        # 2. GTA V Radio Station Bots (Spacious Full-Width Section)
+        radio_lines = []
         for station in config.RadioStations.ALL_STATIONS:
             s_name = station["name"]
             freq = station["freq"]
@@ -330,8 +333,8 @@ class StatsCog(commands.Cog):
                 if vc_connected:
                     if r_bot.current_song:
                         song_title = r_bot.current_song.title
-                        if len(song_title) > 20:
-                            song_title = song_title[:18] + "…"
+                        if len(song_title) > 28:
+                            song_title = song_title[:26] + "…"
                         song_url = getattr(r_bot.current_song, "url", None)
                         if song_url:
                             playback = f"🎶 [{song_title}]({song_url})"
@@ -339,17 +342,26 @@ class StatsCog(commands.Cog):
                             playback = f"🎶 **{song_title}**"
                     else:
                         playback = "💤 *Idle in VC*"
-                    s_status = f"🟢 **Live** · `{freq}`\n📍 <#{ch_id}>\n🎧 24/7 · {playback}"
+                    radio_lines.append(
+                        f"🟢 **{s_name}** (`{freq}`) · <#{ch_id}>\n"
+                        f"  └ 🎧 Connected 24/7 · {playback}"
+                    )
                 else:
-                    s_status = f"🟡 **Connecting** · `{freq}`\n📍 <#{ch_id}>\n🔄 *Reconnecting...*"
+                    radio_lines.append(
+                        f"🟡 **{s_name}** (`{freq}`) · <#{ch_id}>\n"
+                        f"  └ 🔄 *Connecting...*"
+                    )
             else:
-                s_status = f"🔴 **Offline** · `{freq}`\n📍 <#{ch_id}>\n⚠️ *Standby*"
+                radio_lines.append(
+                    f"🔴 **{s_name}** (`{freq}`) · <#{ch_id}>\n"
+                    f"  └ ⚠️ *Offline / Standby*"
+                )
 
-            embed.add_field(
-                name=f"📻  {s_name}",
-                value=s_status,
-                inline=True,
-            )
+        embed.add_field(
+            name="📻  GTA V Radio Stations (24/7 Broadcast)",
+            value="\n\n".join(radio_lines),
+            inline=False,
+        )
 
         # 3. Franklin Records (Anywhere Music Bot)
         fr_player = get_franklin_records_player(self.bot)
@@ -370,13 +382,13 @@ class StatsCog(commands.Cog):
                 play_str = "💤 *Idle in VC*"
 
             fr_status = (
-                f"🟢 **Active in Voice** · Channel: {fr_vc.mention} 🎧 Self-Deafened\n"
-                f"{play_str}"
+                f"🟢 **Connected:** {fr_vc.mention} · 🎧 Self-Deafened\n"
+                f"  └ {play_str}"
             )
         elif fr_player:
             fr_status = (
-                "🟢 **Ready on Standby** · 💤 Available for all Voice Lounges\n"
-                "✨ *Summon anywhere with* `/record` *or* `/music play`"
+                "🟢 **Standby** · Available for any Voice Channel\n"
+                "  └ ✨ Summon with `/record` or `/music play`"
             )
         else:
             fr_status = "🔴 **Offline** · *Player subsystem not initialized*"
@@ -398,10 +410,10 @@ class StatsCog(commands.Cog):
         host_lines = []
         known_nodes = [
             ("local", "🖥️ Local PC", None),
-            ("render-main", "🟣 Render (Main)", 750),
-            ("render-secondary", "🟣 Render (Secondary)", 750),
-            ("render-baddy", "🟣 Render (Baddy)", 750),
-            ("render-micheal", "🟣 Render (Micheal)", 750),
+            ("render-main", "🟣 Render Main", 750),
+            ("render-secondary", "🟣 Render Secondary", 750),
+            ("render-baddy", "🟣 Render Baddy", 750),
+            ("render-micheal", "🟣 Render Micheal", 750),
         ]
 
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -412,7 +424,7 @@ class StatsCog(commands.Cog):
             if rec:
                 time_since = (now_utc - rec.last_heartbeat).total_seconds()
                 if time_since <= 45:
-                    status_badge = "🟢 `ACTIVE LEADER`" if rec.status == "ACTIVE" else "🟡 `HOT STANDBY`"
+                    status_badge = "🟢 `ACTIVE`" if rec.status == "ACTIVE" else "🟡 `STANDBY`"
                 else:
                     status_badge = "⚪ `STANDBY`"
 
@@ -423,31 +435,30 @@ class StatsCog(commands.Cog):
 
                 if limit_hours:
                     pct = min(100.0, (secs / (limit_hours * 3600)) * 100)
-                    rem_hrs = max(0, limit_hours - hrs)
                     if hrs == 0 and mins == 0:
                         host_lines.append(
-                            f"• {status_badge} **{default_label}** · ⏱️ `{time_str}` / `{limit_hours}h` *(750h reserve)*"
+                            f"• {status_badge} **{default_label}** ➔ `0h 00m / {limit_hours}h`"
                         )
                     else:
                         host_lines.append(
-                            f"• {status_badge} **{default_label}** · ⏱️ `{time_str}` / `{limit_hours}h` ({pct:.1f}% · `{rem_hrs}h` left)"
+                            f"• {status_badge} **{default_label}** ➔ `{time_str} / {limit_hours}h` ({pct:.1f}%)"
                         )
                 else:
                     host_lines.append(
-                        f"• {status_badge} **{default_label}** · ⏱️ `{time_str}` *(Unlimited)*"
+                        f"• {status_badge} **{default_label}** ➔ `{time_str}` *(Unlimited)*"
                     )
             else:
                 if limit_hours:
                     host_lines.append(
-                        f"• ⚪ `STANDBY` **{default_label}** · ⏱️ `0h 00m` / `{limit_hours}h` *(750h reserve)*"
+                        f"• ⚪ `STANDBY` **{default_label}** ➔ `0h 00m / {limit_hours}h`"
                     )
                 else:
                     host_lines.append(
-                        f"• ⚪ `STANDBY` **{default_label}** · ⏱️ `0h 00m` *(Unlimited)*"
+                        f"• ⚪ `STANDBY` **{default_label}** ➔ `0h 00m` *(Unlimited)*"
                     )
 
         embed.add_field(
-            name=f"☁️  Hosting Cluster & Free-Tier Quota — {current_month_name}",
+            name=f"☁️  Hosting Cluster & Quota — {current_month_name} (750h Limit)",
             value="\n".join(host_lines),
             inline=False,
         )
