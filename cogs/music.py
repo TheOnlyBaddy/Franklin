@@ -17,7 +17,7 @@ from utils.checks import is_staff
 
 log = logging.getLogger("architect")
 
-VINYL_LOGO_URL = getattr(config, "FRANKLIN_RECORDS_LOGO_URL", "https://cdn.discordapp.com/avatars/1545528538856169623/d291e9f717cd36cd01634b7947a7dc51.png")
+VINYL_LOGO_URL = config.FRANKLIN_RECORDS_LOGO_URL
 ESTATE_GOLD = 0xC9A84C
 
 # Allotted 24/7 Radio Voice Channels that Franklin Records cannot enter
