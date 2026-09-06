@@ -1286,6 +1286,76 @@ async def post_game_briefing_embeds(target: discord.abc.Messageable, guild: disc
     embed.set_footer(text="The Richmen's Estate · The Game Floor Command")
     await target.send(embed=embed)
 
+    gta_news_ch = guild.get_channel(config.Channels.GTA_NEWS)
+    gta_weekly_ch = guild.get_channel(config.Channels.GTA_WEEKLY_UPDATE)
+    gta_chat_ch = guild.get_channel(config.Channels.GTA_CHAT)
+    val_news_ch = guild.get_channel(config.Channels.VALORANT_NEWS)
+    val_chat_ch = guild.get_channel(config.Channels.VALORANT_CHAT)
+    mc_news_ch = guild.get_channel(config.Channels.MINECRAFT_PUBLIC)
+    mc_chat_ch = guild.get_channel(config.Channels.MINECRAFT_CHAT)
+
+    gta_news_m = gta_news_ch.mention if gta_news_ch else "#gta-news"
+    gta_weekly_m = gta_weekly_ch.mention if gta_weekly_ch else "#gta-weekly-update"
+    gta_chat_m = gta_chat_ch.mention if gta_chat_ch else "#gta-chat"
+    val_news_m = val_news_ch.mention if val_news_ch else "#valorant-news"
+    val_chat_m = val_chat_ch.mention if val_chat_ch else "#valorant-chat"
+    mc_news_m = mc_news_ch.mention if mc_news_ch else "#minecraft-news"
+    mc_chat_m = mc_chat_ch.mention if mc_chat_ch else "#minecraft-chat"
+
+    franchise_embed = discord.Embed(
+        title="👑  𝐓𝐇𝐄 𝐅𝐑𝐀𝐍𝐂𝐇𝐈𝐒𝐄 𝐒𝐀𝐍𝐂𝐓𝐔𝐀𝐑𝐈𝐄𝐒  👑",
+        description=(
+            "*Beyond general gaming, The Richmen's Estate maintains three dedicated, fully-automated franchise wings. "
+            "Each wing features official studio news feeds, community chat halls, weekly update digests, and custom skill rank roles.*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+
+    franchise_embed.add_field(
+        name="🚗  Ⅰ.  LOS SANTOS UNDERGROUND (GTA)",
+        value=(
+            f"Dedicated to Grand Theft Auto Online, modding, and GTA VI developments:\n"
+            f"• **News Wire ({gta_news_m}):** Verified Rockstar Games dispatches, Title Updates, and GTA VI news.\n"
+            f"• **Weekly Event Dispatches ({gta_weekly_m}):** Automated weekly breakdown of Podium Cars, Prize Rides, 2x/3x payouts, and discounts (updated every Thursday).\n"
+            f"• **Heists & Syndicate Chat ({gta_chat_m}):** Coordinate Cayo Perico / Casino heists, recruit for crews, showcase car builds, and organize car meets.\n"
+            f"• **In-Game Ranks:** Claim in {roles_m}: `Noob` ➔ `Rookie` ➔ `Street Racer` ➔ `Hustler` ➔ `Gangster` ➔ `Kingpin` ➔ `Crime Lord` ➔ `Veteran`."
+        ),
+        inline=False,
+    )
+
+    franchise_embed.add_field(
+        name="🎯  Ⅱ.  THE RADIANT PROTOCOL (VALORANT)",
+        value=(
+            f"Dedicated to Riot Games' tactical competitive shooter:\n"
+            f"• **Riot Protocol Wire ({val_news_m}):** Official patch notes, agent balance adjustments, map pool rotations, and VCT esports alerts.\n"
+            f"• **Radiant Arena ({val_chat_m}):** Agent lineups, crosshair settings, competitive scrims, match highlights, and duo/trio comp queue calls.\n"
+            f"• **In-Game Ranks:** Claim in {roles_m}: `Plastic` ➔ `Iron` ➔ `Bronze` ➔ `Silver` ➔ `Gold` ➔ `Platinum` ➔ `Diamond` ➔ `Ascendant` ➔ `Immortal` ➔ `Radiant`."
+        ),
+        inline=False,
+    )
+
+    franchise_embed.add_field(
+        name="⛏️  Ⅲ.  THE BUILDER'S GUILD (MINECRAFT)",
+        value=(
+            f"Dedicated to sandbox survival, megabuilds, and technical engineering:\n"
+            f"• **Mojang Chronicles ({mc_news_m}):** Snapshot releases, major vanilla version drops, Bedrock updates, and developer insights.\n"
+            f"• **The Overworld Commons ({mc_chat_m}):** Megabuild showcases, redstone contraption designs, survival adventures, seed sharing, and estate realms.\n"
+            f"• **Mastery Titles:** Claim in {roles_m}: `Woodcutter` ➔ `Miner` ➔ `Smelter` ➔ `Fighter` ➔ `Farmer` ➔ `Builder` ➔ `Enchanter` ➔ `Diamond Lord` ➔ `Overlord`."
+        ),
+        inline=False,
+    )
+
+    franchise_embed.add_field(
+        name="━━━━━━━━━━━━━━━━━━━━━━",
+        value=(
+            f"🏷️ *Equip your game notifications and skill badges in {roles_m} to unlock private pings and display your gaming pedigree!*"
+        ),
+        inline=False,
+    )
+    franchise_embed.set_footer(text="The Richmen's Estate · Franchise Operations")
+    await target.send(embed=franchise_embed)
+
     bot_gif = config.RULES_BOTTOM_GIF
     if bot_gif:
         bot_embed = discord.Embed(colour=0xC9A84C)
