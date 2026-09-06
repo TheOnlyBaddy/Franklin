@@ -249,38 +249,6 @@ class AutoPosterCog(commands.Cog):
         description="Estate official panels & guides posting commands",
     )
 
-    @autopost.command(name="all", description="Post official content to all estate channels. Staff only.")
-    @is_staff()
-    async def autopost_all(
-        self,
-        ctx: discord.ApplicationContext,
-        force: discord.Option(bool, "Force post even if channel already has messages?", default=False, required=False),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-        results = await self.ensure_all_channels(ctx.guild, force=force)
-
-        posted_list = [label for label, posted in results.items() if posted]
-        skipped_list = [label for label, posted in results.items() if not posted]
-
-        embed = discord.Embed(
-            title="📢  Estate Panels Posting Complete",
-            colour=0xC9A84C,
-            timestamp=datetime.now(timezone.utc),
-        )
-        embed.add_field(
-            name=f"✨ Posted ({len(posted_list)})",
-            value="\n".join(f"• {lbl}" for lbl in posted_list) if posted_list else "*None were empty (use force:True to overwrite).* ",
-            inline=False,
-        )
-        if skipped_list:
-            embed.add_field(
-                name=f"🛡️ Already Populated ({len(skipped_list)})",
-                value="\n".join(f"• {lbl}" for lbl in skipped_list),
-                inline=False,
-            )
-        embed.set_footer(text="The Richmen's · Estate Command")
-        await ctx.respond(embed=embed, ephemeral=True)
-
     @autopost.command(name="channel", description="Post official content to a specific managed channel. Staff only.")
     @is_staff()
     async def autopost_channel(

@@ -230,8 +230,12 @@ class RadioStationBot(discord.Bot):
                 count += 1
         return count
 
-    async def stop_playback(self):
+    async def stop_playback(self, reason: str = "empty_vc"):
         """Immediately stop playback and purge queue when no listeners remain."""
+        stopped_song = self.current_song
+        cleared_count = len(self.queue)
+        was_active = bool(stopped_song or cleared_count > 0 or (self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused())))
+
         self.queue.clear()
         self.current_song = None
         self.loop_mode = False
@@ -241,6 +245,39 @@ class RadioStationBot(discord.Bot):
             except Exception:
                 pass
         self.next_song_event.set()
+
+        # If stopped because the voice channel became empty, notify the VC chat
+        if was_active and reason == "empty_vc":
+            try:
+                channel = self.get_channel(self.channel_id) or await self.fetch_channel(self.channel_id)
+                embed = discord.Embed(
+                    title=f"⏹️  Playback Stopped · {self.station_name}",
+                    description=(
+                        "**No listeners remaining in voice channel.**\n"
+                        "Audio playback was stopped and the queue has been cleared to conserve estate resources.\n\n"
+                        f"📻 *Join the channel and use `/play <song>` anytime to start playing music!*"
+                    ),
+                    colour=self.colour
+                )
+                if stopped_song:
+                    embed.add_field(
+                        name="⏹️ Stopped Song",
+                        value=f"[{stopped_song.title}]({stopped_song.url}) (`{stopped_song.duration_str}`)",
+                        inline=False
+                    )
+                if cleared_count > 0:
+                    embed.add_field(
+                        name="🗑️ Queue Cleared",
+                        value=f"Removed **{cleared_count}** upcoming song(s) from queue.",
+                        inline=False
+                    )
+                embed.set_footer(
+                    text=f"The Richmen's Estate · 24/7 Radio Network · {self.freq}",
+                    icon_url=config.FRANKLIN_RECORDS_LOGO_URL
+                )
+                await channel.send(embed=embed)
+            except Exception as e:
+                log.warning(f"[{self.station_name}] Could not send empty VC notification to chat: {e}")
 
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
         """Stop playback immediately if all humans leave this radio station's Voice Channel."""
@@ -253,9 +290,9 @@ class RadioStationBot(discord.Bot):
         if was_in_ch and not is_in_ch:
             humans_left = self.count_human_listeners(leaving_member_id=member.id)
             if humans_left == 0:
-                if self.current_song or (self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused())):
+                if self.current_song or len(self.queue) > 0 or (self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused())):
                     log.info(f"[{self.station_name}] VC is empty (except bots). Stopping playback immediately.")
-                    await self.stop_playback()
+                    await self.stop_playback(reason="empty_vc")
 
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):
@@ -476,7 +513,7 @@ class RadioStationBot(discord.Bot):
 
     async def handle_stop(self, ctx: discord.ApplicationContext):
         """Called by main bot slash command to stop playback and clear queue."""
-        await self.stop_playback()
+        await self.stop_playback(reason="manual_stop")
         await ctx.respond(f"⏹️ Stopped **{self.station_name}** and cleared the queue.")
 
     async def close(self):

@@ -245,7 +245,7 @@ class FranklinRecordsPlayer:
             # Ensure humans are in VC before streaming next song
             if self.count_human_listeners() == 0:
                 log.info("Franklin Records: Empty VC detected before starting track. Disconnecting.")
-                await self.disconnect()
+                await self.disconnect(reason="empty_vc")
                 break
 
             # Ensure voice client is connected
@@ -410,7 +410,13 @@ class FranklinRecordsPlayer:
         await self.stop_and_clear()
         await ctx.respond(f"⏹️ Stopped **{self.name}** and cleared the queue.")
 
-    async def disconnect(self):
+    async def disconnect(self, reason: str = "manual"):
+        stopped_song = self.current_song
+        cleared_count = len(self.queue)
+        was_active = bool(stopped_song or cleared_count > 0 or (self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused())))
+        target_text_channel = self.bound_text_channel
+        vc_name = self.current_channel.name if self.current_channel else "Voice Channel"
+
         await self.stop_and_clear()
         if self._worker_task and not self._worker_task.done():
             self._worker_task.cancel()
@@ -426,12 +432,43 @@ class FranklinRecordsPlayer:
         self.current_channel = None
         self.bound_text_channel = None
 
+        if was_active and reason == "empty_vc" and target_text_channel:
+            try:
+                embed = discord.Embed(
+                    title=f"⏹️  Playback Stopped · {self.name}",
+                    description=(
+                        f"**No listeners remaining in {vc_name}.**\n"
+                        f"Playback was stopped, the queue was cleared, and {self.name} has disconnected.\n\n"
+                        f"🎙️ *Join a voice channel and run `/music play <song>` in <#{config.Channels.MUSIC_COMMANDS}> anytime to play music!*"
+                    ),
+                    colour=self.colour
+                )
+                if stopped_song:
+                    embed.add_field(
+                        name="⏹️ Stopped Song",
+                        value=f"[{stopped_song.title}]({stopped_song.url}) (`{stopped_song.duration_str}`)",
+                        inline=False
+                    )
+                if cleared_count > 0:
+                    embed.add_field(
+                        name="🗑️ Queue Cleared",
+                        value=f"Removed **{cleared_count}** upcoming track(s) from queue.",
+                        inline=False
+                    )
+                embed.set_footer(
+                    text="The Richmen's Estate · Franklin Records · Premium Anywhere Audio",
+                    icon_url=self.logo_url
+                )
+                await target_text_channel.send(embed=embed)
+            except Exception as e:
+                log.warning(f"Could not send Franklin Records empty VC notification: {e}")
+
     async def handle_leave(self, ctx: discord.ApplicationContext):
         if not self.voice_client or not self.voice_client.is_connected():
             await ctx.respond(f"⚠️ **{self.name}** is not in a Voice Channel.", ephemeral=True)
             return
         vc_name = self.current_channel.name if self.current_channel else "Voice Channel"
-        await self.disconnect()
+        await self.disconnect(reason="manual")
         await ctx.respond(f"👋 **{self.name}** has left **{vc_name}**.")
 
     def count_human_listeners(self, leaving_member_id: int | None = None) -> int:
@@ -465,7 +502,7 @@ class FranklinRecordsPlayer:
         if was_in_ch and not is_in_ch:
             if self.count_human_listeners(leaving_member_id=member.id) == 0:
                 log.info(f"Franklin Records: All humans left VC '{self.current_channel.name}'. Auto-stopping and disconnecting.")
-                await self.disconnect()
+                await self.disconnect(reason="empty_vc")
 
 
 # ── Franklin Records Dedicated Bot Class ──────────────────────
@@ -515,7 +552,7 @@ class FranklinRecordsBot(discord.Bot):
             # Failsafe: Disconnect if VC is empty of humans
             if self.player.count_human_listeners() == 0:
                 log.info("Franklin Records: Watchdog detected empty VC. Disconnecting.")
-                await self.player.disconnect()
+                await self.player.disconnect(reason="empty_vc")
 
     async def close(self):
         """Cleanly cancel loops and disconnect when shutting down."""
