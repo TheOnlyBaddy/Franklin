@@ -748,50 +748,97 @@ def build_category_embed(guild: discord.Guild, cat_key: str) -> discord.Embed:
 
 def build_channel_intro_embed(guild: discord.Guild, channel: discord.abc.GuildChannel) -> discord.Embed:
     """Builds a dedicated luxury welcome & purpose card specifically for the given channel."""
-    # Find metadata in catalog
     matched_data = None
     matched_cat = None
+    is_voice = isinstance(channel, discord.VoiceChannel)
+
     for cat_key, cat in CATEGORIES.items():
+        # Check text channels
         for ch in cat.get("text_channels", []):
-            if ch["id"] == channel.id or ch["name"] == channel.name.lower().replace("・", ""):
+            if ch.get("id") and ch["id"] == channel.id:
                 matched_data = ch
                 matched_cat = cat
+                is_voice = False
+                break
+            clean_ch_name = channel.name.lower().replace("・", "").replace("-", " ").strip()
+            clean_item_name = ch["name"].lower().replace("・", "").replace("-", " ").strip()
+            if clean_ch_name == clean_item_name:
+                matched_data = ch
+                matched_cat = cat
+                is_voice = False
                 break
         if matched_data:
             break
 
-    if not matched_data:
-        # Generic fallback based on channel properties
-        purpose_str = channel.topic if getattr(channel, "topic", None) else "Public discussion and community engagement."
-        guidelines_str = "Keep conversation respectful, constructive, and compliant with The Constitution."
-        cat_title = channel.category.name if channel.category else "The Estate"
-        emoji = "💬"
-    else:
-        purpose_str = matched_data["purpose"]
-        guidelines_str = matched_data["guidelines"]
-        cat_title = matched_cat["title"]
-        emoji = matched_data["emoji"]
+        # Check voice channels
+        for ch in cat.get("voice_channels", []):
+            if ch.get("id") and ch["id"] == channel.id:
+                matched_data = ch
+                matched_cat = cat
+                is_voice = True
+                break
+            clean_ch_name = channel.name.lower().replace("・", "").replace("-", " ").strip()
+            clean_item_name = ch["name"].lower().replace("・", "").replace("-", " ").strip()
+            if clean_ch_name == clean_item_name:
+                matched_data = ch
+                matched_cat = cat
+                is_voice = True
+                break
+        if matched_data:
+            break
 
-    embed = discord.Embed(
-        title=f"{emoji}  Welcome to #{channel.name}!",
-        description=(
-            f"👋 **Hi and welcome to {channel.mention}!**\n\n"
-            f"This room is an official public wing of **{cat_title}** inside **The Richmen's Estate**.\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            "### 📌  What This Channel Is For\n"
-            f"➔ **{purpose_str}**\n\n"
-            "### 📜  Room Guidelines & Etiquette\n"
-            f"• *{guidelines_str}*\n"
-            "• For overall estate conduct, refer to [#the-constitution](https://discord.com/channels/"
-            f"{guild.id}/{Channels.CONSTITUTION}).\n"
-            "• To execute bot commands, head over to [#butler-commands](https://discord.com/channels/"
-            f"{guild.id}/{Channels.BUTLER_COMMANDS}).\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            "👑  *Enjoy your stay and make yourself at home in the estate!*"
-        ),
-        colour=Colours.GOLD,
-        timestamp=datetime.now(timezone.utc),
-    )
+    if is_voice:
+        emoji = matched_data.get("emoji", "🔊") if matched_data else "🔊"
+        cat_title = matched_cat["title"] if matched_cat else (channel.category.name if channel.category else "The Estate")
+        purpose_str = matched_data["purpose"] if matched_data else "Voice lounge for community conversations."
+        guidelines_str = matched_data.get("capacity", "Open capacity · Maintain clean audio etiquette.") if matched_data else "Maintain clean audio etiquette."
+
+        embed = discord.Embed(
+            title=f"{emoji}  Welcome to {channel.name} Voice Room!",
+            description=(
+                f"👋 **Welcome to {channel.mention}!**\n\n"
+                f"This voice room is an official public wing of **{cat_title}** inside **The Richmen's Estate**.\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                "### 🎙️  What This Voice Room Is For\n"
+                f"➔ **{purpose_str}**\n\n"
+                "### 🎧  Room Capacity & Audio Etiquette\n"
+                f"• *{guidelines_str}*\n"
+                "• Keep your microphone clear, use push-to-talk if necessary, and respect other speakers.\n"
+                "• For overall estate conduct, refer to [#the-constitution](https://discord.com/channels/"
+                f"{guild.id}/{Channels.CONSTITUTION}).\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                "👑  *Enjoy your conversation and make yourself at home!*"
+            ),
+            colour=Colours.GOLD,
+            timestamp=datetime.now(timezone.utc),
+        )
+    else:
+        emoji = matched_data["emoji"] if matched_data else "💬"
+        cat_title = matched_cat["title"] if matched_cat else (channel.category.name if channel.category else "The Estate")
+        purpose_str = matched_data["purpose"] if matched_data else (getattr(channel, "topic", None) or "Public discussion and community engagement.")
+        guidelines_str = matched_data["guidelines"] if matched_data else "Keep conversation respectful, constructive, and compliant with The Constitution."
+
+        embed = discord.Embed(
+            title=f"{emoji}  Welcome to #{channel.name}!",
+            description=(
+                f"👋 **Hi and welcome to {channel.mention}!**\n\n"
+                f"This room is an official public wing of **{cat_title}** inside **The Richmen's Estate**.\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                "### 📌  What This Channel Is For\n"
+                f"➔ **{purpose_str}**\n\n"
+                "### 📜  Room Guidelines & Etiquette\n"
+                f"• *{guidelines_str}*\n"
+                "• For overall estate conduct, refer to [#the-constitution](https://discord.com/channels/"
+                f"{guild.id}/{Channels.CONSTITUTION}).\n"
+                "• To execute bot commands, head over to [#butler-commands](https://discord.com/channels/"
+                f"{guild.id}/{Channels.BUTLER_COMMANDS}).\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                "👑  *Enjoy your stay and make yourself at home in the estate!*"
+            ),
+            colour=Colours.GOLD,
+            timestamp=datetime.now(timezone.utc),
+        )
+
     if guild.icon:
         embed.set_thumbnail(url=guild.icon.url)
     embed.set_footer(text=f"The Richmen's Estate · #{channel.name}", icon_url=guild.icon.url if guild.icon else None)
@@ -860,79 +907,133 @@ class ChannelGuideCog(commands.Cog):
 
     @discord.slash_command(
         name="new",
-        description="Master Estate channel guide, channel welcome intro, or channel refresh.",
+        description="Post official channel introduction guides across all public channels or a specific channel.",
     )
     async def new(
         self,
         ctx: discord.ApplicationContext,
         channel: discord.Option(
-            discord.TextChannel,
-            "Target channel to welcome or refresh (leave empty for Master Estate Guide)",
+            discord.abc.GuildChannel,
+            "Channel to introduce (leave empty to deploy across ALL public text & voice channels)",
+            channel_types=[discord.ChannelType.text, discord.ChannelType.voice],
             required=False,
             default=None,
         ),
         refresh: discord.Option(
             bool,
-            "Purge messages (limit 100) and re-post the guide? Staff only.",
+            "Purge messages (limit 100) and republish introduction? Staff only.",
             required=False,
             default=False,
         ),
     ) -> None:
-        # 1. Handle REFRESH flow (Staff only)
-        if refresh:
+        if refresh or channel is None:
             if not check_is_staff(ctx.author):
-                await ctx.respond("❌ Only Estate Staff members can purge and refresh channel guides.", ephemeral=True)
+                await ctx.respond("❌ Only Estate Staff members can execute channel guide deployments.", ephemeral=True)
                 return
 
-            target = channel or ctx.channel
-            if not isinstance(target, discord.TextChannel):
-                await ctx.respond("❌ This command must be executed targeting a text channel.", ephemeral=True)
-                return
+        await ctx.defer(ephemeral=True)
+        guild = ctx.guild
 
-            await ctx.defer(ephemeral=True)
-
-            try:
-                await target.purge(limit=100)
-                await asyncio.sleep(1.0)
-
-                guide_ch_id = Channels.GUIDE
-                if target.id == guide_ch_id:
-                    master_embed = build_master_welcome_embed(ctx.guild)
-                    view = ChannelDirectoryView(ctx.guild)
-                    await target.send(embed=master_embed, view=view)
-                else:
-                    embed = build_channel_intro_embed(ctx.guild, target)
-                    await target.send(embed=embed)
-
-                await ctx.respond(f"✅ Successfully refreshed channel guide in {target.mention}.", ephemeral=True)
-            except discord.Forbidden:
-                await ctx.respond(f"❌ Missing permissions to purge or post in {target.mention}.", ephemeral=True)
-            except Exception as e:
-                await ctx.respond(f"❌ Error refreshing channel {target.mention}: {e}", ephemeral=True)
-            return
-
-        # 2. Handle CHANNEL WELCOME flow (when channel is provided)
+        # ── 1. SINGLE CHANNEL FLOW (Explicit target channel specified) ─────
         if channel is not None:
-            await ctx.defer()
-            embed = build_channel_intro_embed(ctx.guild, channel)
+            if not isinstance(channel, (discord.TextChannel, discord.VoiceChannel)):
+                await ctx.respond("❌ Target channel must be a text channel or voice channel.", ephemeral=True)
+                return
 
-            if channel.id != ctx.channel.id:
-                # Post directly into target channel if staff wants to deploy it there
+            if refresh:
                 try:
-                    await channel.send(embed=embed)
-                    await ctx.respond(f"✅ Welcoming introduction card successfully posted to {channel.mention}.", ephemeral=True)
-                except discord.Forbidden:
-                    await ctx.respond(f"❌ Missing permissions to send message in {channel.mention}.", ephemeral=True)
-            else:
-                await ctx.respond(embed=embed)
+                    await channel.purge(limit=100)
+                    await asyncio.sleep(0.5)
+                except Exception as e:
+                    log.warning(f"Could not purge {channel.name}: {e}")
+
+            embed = build_channel_intro_embed(guild, channel)
+            try:
+                await channel.send(embed=embed)
+                await ctx.respond(f"✅ Welcoming introduction card successfully posted to {channel.mention}!", ephemeral=True)
+            except discord.Forbidden:
+                await ctx.respond(f"❌ Missing permissions to send messages in {channel.mention}.", ephemeral=True)
+            except Exception as e:
+                await ctx.respond(f"❌ Failed to post in {channel.mention}: {e}", ephemeral=True)
             return
 
-        # 3. Handle MASTER DIRECTORY flow (bare /new)
-        await ctx.defer()
+        # ── 2. BULK ALL-CHANNELS FLOW (bare /new or /new refresh:True) ───────
+        posted_count = 0
+        skipped_count = 0
+        failed_count = 0
 
-        embed = build_master_welcome_embed(ctx.guild)
-        view = ChannelDirectoryView(ctx.guild)
-        await ctx.respond(embed=embed, view=view)
+        # Collect unique text and voice channels from CATEGORIES
+        channels_to_process: list[tuple[discord.abc.GuildChannel, str]] = []
+        seen_ids: set[int] = set()
+
+        for cat_key, cat in CATEGORIES.items():
+            # Public text channels
+            for ch_data in cat.get("text_channels", []):
+                ch_id = ch_data.get("id")
+                if ch_id and ch_id not in seen_ids:
+                    seen_ids.add(ch_id)
+                    ch_obj = guild.get_channel(ch_id)
+                    if ch_obj and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
+                        channels_to_process.append((ch_obj, cat["title"]))
+
+            # Public voice channels
+            for ch_data in cat.get("voice_channels", []):
+                ch_id = ch_data.get("id")
+                if ch_id and ch_id not in seen_ids:
+                    seen_ids.add(ch_id)
+                    ch_obj = guild.get_channel(ch_id)
+                    if ch_obj and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
+                        channels_to_process.append((ch_obj, cat["title"]))
+
+        total_targets = len(channels_to_process)
+
+        for target_ch, cat_title in channels_to_process:
+            try:
+                if refresh:
+                    try:
+                        await target_ch.purge(limit=100)
+                        await asyncio.sleep(0.5)
+                    except Exception:
+                        pass
+                else:
+                    # Avoid spamming duplicate intro cards if one is already present
+                    already_posted = False
+                    try:
+                        async for msg in target_ch.history(limit=15):
+                            if msg.author.id == self.bot.user.id and msg.embeds:
+                                for emb in msg.embeds:
+                                    if emb.title and ("Welcome to" in emb.title or "What This Channel Is For" in (emb.description or "") or "What This Voice Room Is For" in (emb.description or "")):
+                                        already_posted = True
+                                        break
+                            if already_posted:
+                                break
+                    except Exception:
+                        pass
+
+                    if already_posted:
+                        skipped_count += 1
+                        continue
+
+                embed = build_channel_intro_embed(guild, target_ch)
+                await target_ch.send(embed=embed)
+                posted_count += 1
+                await asyncio.sleep(0.6)  # Rate limit buffer
+            except discord.Forbidden:
+                failed_count += 1
+                log.warning(f"Forbidden to post intro in #{target_ch.name}")
+            except Exception as e:
+                failed_count += 1
+                log.error(f"Error posting intro to #{target_ch.name}: {e}")
+
+        summary = (
+            f"📢 **Estate Channel Guides Deployment Complete**\n\n"
+            f"• **Published / Updated:** `{posted_count}` channels\n"
+            f"• **Already Introduced:** `{skipped_count}` channels\n"
+            f"• **Failed / No Permission:** `{failed_count}` channels\n"
+            f"• **Total Public Wings:** `{total_targets}` channels\n\n"
+            f"*(Each room now displays its dedicated purpose and conduct codex)*"
+        )
+        await ctx.respond(summary, ephemeral=True)
 
 
 def setup(bot: discord.Bot):
