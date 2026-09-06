@@ -401,7 +401,7 @@ class TTSCog(commands.Cog):
                 desc += (
                     "**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
                     "• Send messages in this chat to hear them spoken\n"
-                    "• Change your voice anytime with `/tts lang language:<name>`\n"
+                    "• Change your voice anytime with `/tts language:<name>`\n"
                     "• Disconnect Franklin with `/tts leave`"
                 )
                 embed = discord.Embed(

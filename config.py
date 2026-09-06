@@ -146,6 +146,40 @@ class Channels:
     ANNOUNCEMENTS        = _int("CHANNEL_ANNOUNCEMENTS")
     BROADCAST_ALERTS     = _int("CHANNEL_BROADCAST_ALERTS")
     STREAM_GREEN_ROOM    = _int("CHANNEL_STREAM_GREEN_ROOM")
+    GUIDE                = _int("CHANNEL_ESTATE_GUIDE")
+
+    # Additional Public Text Channels
+    GAME_FLOOR_GENERAL   = _int("CHANNEL_GAME_FLOOR_GENERAL")
+    FIND_A_SQUAD         = _int("CHANNEL_FIND_A_SQUAD")
+    GTA_NEWS             = _int("CHANNEL_GTA_NEWS")
+    GTA_WEEKLY_UPDATE    = _int("CHANNEL_GTA_WEEKLY_UPDATE")
+    GTA_CHAT             = _int("CHANNEL_GTA_CHAT")
+    VALORANT_NEWS        = _int("CHANNEL_VALORANT_NEWS")
+    VALORANT_CHAT        = _int("CHANNEL_VALORANT_CHAT")
+    MINECRAFT_CHAT       = _int("CHANNEL_MINECRAFT_CHAT")
+
+    # Public Voice Lounges & Special Voice Rooms
+    VC_GRAND_LOUNGE          = _int("VC_GRAND_LOUNGE")
+    VC_AFTER_HOURS           = _int("VC_AFTER_HOURS")
+    VC_SOLITARY_CHAIR        = _int("VC_SOLITARY_CHAIR")
+    VC_CORNER_TABLE          = _int("VC_CORNER_TABLE")
+    VC_CARD_TABLE            = _int("VC_CARD_TABLE")
+    VC_PRIVATE_BOOTH         = _int("VC_PRIVATE_BOOTH")
+    VC_FAMILY_TABLE          = _int("VC_FAMILY_TABLE")
+    VC_INNER_SANCTUM         = _int("VC_INNER_SANCTUM")
+    VC_GAME_FLOOR_LOUNGE     = _int("VC_GAME_FLOOR_LOUNGE")
+    VC_COMPETITIVE_SUITE     = _int("VC_COMPETITIVE_SUITE")
+    VC_CASUAL_CORNER         = _int("VC_CASUAL_CORNER")
+    VC_LOUNGE_BEATS          = _int("VC_LOUNGE_BEATS")
+    VC_DROP_ZONE             = _int("VC_DROP_ZONE")
+    VC_SOLO_BOOTH            = _int("VC_SOLO_BOOTH")
+    VC_GTA_ROOM              = _int("VC_GTA_ROOM")
+    VC_VALORANT_ROOM         = _int("VC_VALORANT_ROOM")
+    VC_MINECRAFT_ROOM        = _int("VC_MINECRAFT_ROOM")
+    VC_LIVE_STAGE            = _int("VC_LIVE_STAGE")
+    VC_RECORDING_GREEN_ROOM  = _int("VC_RECORDING_GREEN_ROOM")
+    VC_RECORDING_BOOTH       = _int("VC_RECORDING_BOOTH")
+    VC_GRAND_HALL_STAGE      = _int("VC_GRAND_HALL_STAGE")
 
 # ── Roles ─────────────────────────────────────────────────────
 class Roles:
@@ -312,6 +346,7 @@ class XP:
 # ── YouTube ───────────────────────────────────────────────────
 class YouTube:
     API_KEY              = os.getenv("YOUTUBE_API_KEY", "")
+    ICON_URL             = os.getenv("YOUTUBE_ICON_URL", "https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png")
     CHANNEL_MANKET       = os.getenv("YT_CHANNEL_MANKET",       "UCLTASR5-UYLlxXIGiEshyuQ")
     CHANNEL_KNOWNASDK    = os.getenv("YT_CHANNEL_KNOWNASDK",    "UCpjFU3q7B4E8TpuiYrsESig")
     CHANNEL_THEONLYBADDY = os.getenv("YT_CHANNEL_THEONLYBADDY", "UCgk6IAfSNJnSMbAcCVMMDjg")
@@ -364,7 +399,7 @@ class RadioStations:
         "host": "Big Boy",
         "genre": "Modern Hip-Hop & Rap",
         "colour": 0xE67E22,  # Warm Amber / Orange
-        "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/6/6b/RadioLosSantos-GTAV.png",
+        "logo_url": os.getenv("RADIO_LOS_SANTOS_LOGO_URL", "https://static.wikia.nocookie.net/gtawiki/images/6/6b/RadioLosSantos-GTAV.png"),
         "token": os.getenv("RADIO_LOS_SANTOS_TOKEN", ""),
         "channel_id": _int("RADIO_LOS_SANTOS_VC"),
     }
@@ -377,7 +412,7 @@ class RadioStations:
         "host": "DJ Pooh",
         "genre": "Golden Era 90s West Coast",
         "colour": 0x3498DB,  # Cool Blue
-        "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/0/05/WestCoastClassics-GTAV.png",
+        "logo_url": os.getenv("RADIO_WEST_COAST_CLASSICS_LOGO_URL", "https://static.wikia.nocookie.net/gtawiki/images/0/05/WestCoastClassics-GTAV.png"),
         "token": os.getenv("WEST_COAST_CLASSICS_TOKEN", ""),
         "channel_id": _int("WEST_COAST_CLASSICS_VC"),
     }
@@ -390,7 +425,7 @@ class RadioStations:
         "host": "Cara Delevingne",
         "genre": "Pop, Dance & Hits",
         "colour": 0xE91E63,  # Hot Pink / Magenta
-        "logo_url": "https://static.wikia.nocookie.net/gtawiki/images/2/2d/NonStopPopFM-GTAV.png",
+        "logo_url": os.getenv("RADIO_NON_STOP_POP_FM_LOGO_URL", "https://static.wikia.nocookie.net/gtawiki/images/2/2d/NonStopPopFM-GTAV.png"),
         "token": os.getenv("NON_STOP_POP_FM_TOKEN", ""),
         "channel_id": _int("NON_STOP_POP_FM_VC"),
     }

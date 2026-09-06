@@ -266,7 +266,7 @@ def build_embed(
     embed.set_image(url=thumbnail_url)
     embed.set_footer(
         text="Published",
-        icon_url="https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
+        icon_url=YouTube.ICON_URL
     )
     return embed
 
@@ -279,9 +279,9 @@ def build_broadcast_alert_embed(
     video_id: str,
     thumbnail_url: str,
 ) -> discord.Embed:
-    green_room_id = getattr(Channels, "STREAM_GREEN_ROOM", 1488198708842725417)
-    spotlight_id = getattr(Channels, "SPOTLIGHT", 1488192121679908915)
-    on_air_id = getattr(Channels, "ON_AIR_CHAT", 1488198638642659549)
+    green_room_id = Channels.STREAM_GREEN_ROOM
+    spotlight_id = Channels.SPOTLIGHT
+    on_air_id = Channels.ON_AIR_CHAT
 
     green_room_mention = f"<#{green_room_id}>" if green_room_id else "`⏳ Stream Green Room`"
     spotlight_mention = f"<#{spotlight_id}>" if spotlight_id else "`#📌・spotlight-info`"
@@ -331,7 +331,7 @@ def build_broadcast_alert_embed(
         embed.set_image(url=thumbnail_url)
     embed.set_footer(
         text=f"Broadcast House · {creator_name}",
-        icon_url="https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
+        icon_url=YouTube.ICON_URL
     )
     return embed
 
@@ -577,7 +577,7 @@ class YouTubeCog(commands.Cog):
                     new_embed.set_thumbnail(url=avatar)
                 new_embed.set_footer(
                     text=f"Featured Creator · {name}",
-                    icon_url="https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
+                    icon_url=YouTube.ICON_URL
                 )
                 
                 new_embeds.append(new_embed)
@@ -659,7 +659,7 @@ class YouTubeCog(commands.Cog):
 
             # Also dispatch to Broadcast Alerts channel in Broadcast House ONLY for live streams
             if video_type == "live":
-                broadcast_ch_id = getattr(Channels, "BROADCAST_ALERTS", 1545717561122103397)
+                broadcast_ch_id = Channels.BROADCAST_ALERTS
                 if broadcast_ch_id:
                     broadcast_ch = self.bot.get_channel(broadcast_ch_id)
                     if broadcast_ch:
