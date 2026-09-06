@@ -9,7 +9,51 @@ from utils.embeds import welcome as welcome_embed
 from config import Channels, Roles
 from utils.checks import is_staff
 
-log = logging.getLogger("architect.welcome")
+log = logging.getLogger("architect")
+
+
+async def send_farewell_dm(member: discord.Member | discord.User, guild: discord.Guild) -> bool:
+    """
+    Dispatches a luxury farewell DM when a resident voluntarily departs the estate.
+    Returns True if successfully delivered, False if restricted by Discord.
+    """
+    invite_url = getattr(config, "SERVER_INVITE", "") or ""
+    if not invite_url and getattr(guild, "vanity_url_code", None):
+        invite_url = f"https://discord.gg/{guild.vanity_url_code}"
+
+    embed = discord.Embed(
+        title="🏛️  The Gates Remain Open — The Richmen's Estate",
+        description=(
+            f"Farewell, **{member.name}**.\n\n"
+            f"Your departure from **{guild.name}** has been registered in the estate archives. "
+            "We sincerely appreciate your residency and the contributions you brought to our sanctuary.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            + (
+                f"### 🚪  Rejoining The Empire\n"
+                f"Should you ever wish to return and reclaim your status, our gates remain unlocked:\n"
+                f"🔗 **[Re-enter The Richmen's Estate]({invite_url})**\n\n"
+                if invite_url
+                else "### 🚪  Rejoining The Empire\n"
+                "Should you ever choose to return to the estate, you will always be welcome back.\n\n"
+            )
+            + "👑  *From Stranger to King — an empire always remembers its former residents.*"
+        ),
+        colour=0xC9A84C,
+    )
+    if guild.icon:
+        embed.set_thumbnail(url=guild.icon.url)
+    embed.set_footer(text="The Richmen's Estate · Formal Dispatch", icon_url=guild.icon.url if guild.icon else None)
+
+    try:
+        await member.send(embed=embed)
+        log.info(f"📨 Delivered voluntary departure farewell DM to {member} ({member.id})")
+        return True
+    except discord.Forbidden:
+        log.debug(f"Could not deliver farewell DM to {member} ({member.id}) — no mutual guild or DMs restricted by Discord.")
+        return False
+    except Exception as e:
+        log.debug(f"Farewell DM exception for {member} ({member.id}): {e}")
+        return False
 
 
 class WelcomeCog(commands.Cog):
@@ -71,6 +115,24 @@ class WelcomeCog(commands.Cog):
         await ctx.defer(ephemeral=True)
         await self.on_member_join(target)
         await ctx.respond(f"✅ Welcome simulation triggered for {target.mention}.", ephemeral=True)
+
+    @discord.slash_command(name="test-farewell", description="Simulate a departure farewell DM. Staff only.")
+    @is_staff()
+    async def test_farewell(
+        self,
+        ctx: discord.ApplicationContext,
+        member: discord.Option(discord.Member, "Member to send farewell DM to (default: yourself)", required=False),
+    ) -> None:
+        target = member or ctx.author
+        await ctx.defer(ephemeral=True)
+        delivered = await send_farewell_dm(target, ctx.guild)
+        if delivered:
+            await ctx.respond(f"✅ Farewell DM successfully delivered to {target.mention}.", ephemeral=True)
+        else:
+            await ctx.respond(
+                f"⚠️ Could not deliver farewell DM to {target.mention} (Direct messages blocked or restricted by Discord).",
+                ephemeral=True,
+            )
 
 
 def setup(bot: discord.Bot):

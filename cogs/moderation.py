@@ -1014,6 +1014,12 @@ class ModerationCog(commands.Cog):
                     f"**Bots:** {bots}\n"
                     f"**Total:** {total}"
                 )
+                # Dispatch executive farewell DM for voluntary departures
+                try:
+                    from cogs.welcome import send_farewell_dm
+                    asyncio.create_task(send_farewell_dm(member, guild))
+                except Exception as fe_err:
+                    log.debug(f"Could not initiate farewell DM task: {fe_err}")
 
             embed = server_log(title, desc, color)
             try:
