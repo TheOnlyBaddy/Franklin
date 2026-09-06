@@ -649,13 +649,7 @@ async def post_vault_perks_embeds(target: discord.abc.Messageable, guild: discor
             vault_voice_mention = f"**{vc.name}**"
             break
 
-    # Section 1: Top GIF Banner
-    if config.BOOST_PERKS_GIF:
-        top_embed = discord.Embed(colour=0xC9A84C)
-        top_embed.set_image(url=config.BOOST_PERKS_GIF)
-        await target.send(embed=top_embed)
-
-    # Section 2: Header Embed
+    # Header Embed
     header_embed = discord.Embed(
         title="💎  𝐓𝐇𝐄 𝐕𝐀𝐔𝐋𝐓 𝐈𝐍𝐕𝐄𝐒𝐓𝐎𝐑𝐒  💎",
         description=(
@@ -755,12 +749,6 @@ async def post_server_boosts_embeds(target: discord.abc.Messageable, guild: disc
         next_target = f"Level 3 ({needed} more boost{'s' if needed != 1 else ''} needed)"
     else:
         next_target = "🎉 Maximum Level 3 Reached!"
-
-    # Header GIF
-    if config.BOOST_PERKS_GIF:
-        top_embed = discord.Embed(colour=0xFF73FA)
-        top_embed.set_image(url=config.BOOST_PERKS_GIF)
-        await target.send(embed=top_embed)
 
     # Header Embed
     header_embed = discord.Embed(
