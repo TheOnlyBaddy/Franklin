@@ -11,7 +11,7 @@ import discord
 from discord.ext import commands
 import config
 from config import Channels, Roles, Colours
-from utils.checks import is_staff
+from utils.checks import is_staff, check_is_staff
 
 log = logging.getLogger("architect")
 
@@ -851,4 +851,141 @@ class ChannelDirectoryView(discord.ui.View):
         self.add_item(ChannelDirectoryDropdown(guild))
 
 
-# ── End of Module ───────────────────────────────────────────
+# ── Slash Command Cog ───────────────────────────────────────
+
+class ChannelGuideCog(commands.Cog):
+
+    def __init__(self, bot: discord.Bot):
+        self.bot = bot
+
+    @discord.slash_command(
+        name="new",
+        description="Master Estate channel guide, channel welcome intro, or channel refresh.",
+    )
+    async def new(
+        self,
+        ctx: discord.ApplicationContext,
+        channel: discord.Option(
+            discord.TextChannel,
+            "Target channel to welcome or refresh (leave empty for Master Estate Guide)",
+            required=False,
+            default=None,
+        ),
+        refresh: discord.Option(
+            bool,
+            "Purge messages (limit 100) and re-post the guide? Staff only.",
+            required=False,
+            default=False,
+        ),
+        category: discord.Option(
+            str,
+            "Specific category to display immediately in Master Guide",
+            choices=[
+                discord.OptionChoice(name="Master Welcome Overview", value="master"),
+                discord.OptionChoice(name="🥂 The Social Club", value="social_club"),
+                discord.OptionChoice(name="💎 The Vault (Boosters)", value="vault"),
+                discord.OptionChoice(name="🎮 The Game Floor", value="game_floor"),
+                discord.OptionChoice(name="🖥️ The Setup Lounge", value="setups"),
+                discord.OptionChoice(name="🎵 The Music Locker", value="music"),
+                discord.OptionChoice(name="🎰 The Arcade (Minigames)", value="arcade"),
+                discord.OptionChoice(name="🚗 Franchises (GTA/Valo/MC)", value="franchises"),
+                discord.OptionChoice(name="🎙️ Broadcast House", value="broadcast"),
+                discord.OptionChoice(name="🎉 The Grand Hall (Events)", value="grand_hall"),
+                discord.OptionChoice(name="🎫 Concierge & Gateways", value="concierge"),
+            ],
+            required=False,
+            default="master",
+        ),
+        mode: discord.Option(
+            str,
+            "Interactive dropdown or post all categories at once",
+            choices=["Interactive Dropdown", "Post All Categories"],
+            required=False,
+            default="Interactive Dropdown",
+        ),
+        ephemeral: discord.Option(
+            bool,
+            "Whether only you can see this message (default: False)",
+            required=False,
+            default=False,
+        ),
+    ) -> None:
+        # 1. Handle REFRESH flow (Staff only)
+        if refresh:
+            if not check_is_staff(ctx.author):
+                await ctx.respond("❌ Only Estate Staff members can purge and refresh channel guides.", ephemeral=True)
+                return
+
+            target = channel or ctx.channel
+            if not isinstance(target, discord.TextChannel):
+                await ctx.respond("❌ This command must be executed targeting a text channel.", ephemeral=True)
+                return
+
+            await ctx.defer(ephemeral=True)
+
+            try:
+                await target.purge(limit=100)
+                await asyncio.sleep(1.0)
+
+                guide_ch_id = Channels.GUIDE
+                if target.id == guide_ch_id:
+                    master_embed = build_master_welcome_embed(ctx.guild)
+                    view = ChannelDirectoryView(ctx.guild)
+                    await target.send(embed=master_embed, view=view)
+                else:
+                    embed = build_channel_intro_embed(ctx.guild, target)
+                    await target.send(embed=embed)
+
+                await ctx.respond(f"✅ Successfully refreshed channel guide in {target.mention}.", ephemeral=True)
+            except discord.Forbidden:
+                await ctx.respond(f"❌ Missing permissions to purge or post in {target.mention}.", ephemeral=True)
+            except Exception as e:
+                await ctx.respond(f"❌ Error refreshing channel {target.mention}: {e}", ephemeral=True)
+            return
+
+        # 2. Handle CHANNEL WELCOME flow (when channel is provided)
+        if channel is not None:
+            await ctx.defer(ephemeral=ephemeral)
+            embed = build_channel_intro_embed(ctx.guild, channel)
+
+            if channel.id != ctx.channel.id:
+                # Post directly into target channel if staff wants to deploy it there
+                try:
+                    await channel.send(embed=embed)
+                    await ctx.respond(f"✅ Welcoming introduction card successfully posted to {channel.mention}.", ephemeral=True)
+                except discord.Forbidden:
+                    await ctx.respond(f"❌ Missing permissions to send message in {channel.mention}.", ephemeral=True)
+            else:
+                await ctx.respond(embed=embed, ephemeral=ephemeral)
+            return
+
+        # 3. Handle MASTER DIRECTORY flow (bare /new)
+        await ctx.defer(ephemeral=ephemeral)
+
+        if mode == "Post All Categories":
+            # Send master welcome header first
+            master_embed = build_master_welcome_embed(ctx.guild)
+            await ctx.respond(embed=master_embed, ephemeral=ephemeral)
+
+            # Send each category embed sequentially
+            for cat_key in CATEGORIES.keys():
+                cat_embed = build_category_embed(ctx.guild, cat_key)
+                await ctx.followup.send(embed=cat_embed, ephemeral=ephemeral)
+                await asyncio.sleep(0.4)
+        else:
+            # Interactive dropdown mode
+            if category == "master":
+                embed = build_master_welcome_embed(ctx.guild)
+            else:
+                embed = build_category_embed(ctx.guild, category)
+
+            view = ChannelDirectoryView(ctx.guild)
+            # Pre-select category if specified
+            for opt in view.children[0].options:
+                opt.default = (opt.value == category)
+
+            await ctx.respond(embed=embed, view=view, ephemeral=ephemeral)
+
+
+def setup(bot: discord.Bot):
+    bot.add_cog(ChannelGuideCog(bot))

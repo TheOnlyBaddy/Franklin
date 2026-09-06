@@ -35,7 +35,8 @@ In addition to test simulation commands, The Architect includes production diagn
 | `/slowsuggest` | [`AntiSpamCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/antispam.py) | Staff | Analyzes recent channel message velocity (messages/sec) and recommends optimal slowmode cooldowns. |
 | `/verify-stats` | [`VerificationCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/verification.py) | Staff | Displays total verified citizens, pending gate pass holders, and daily verification flow volume. |
 | `/xpstatus` | [`XPEventsCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/xp_events.py) | Everyone | Displays active global XP multiplier (e.g. 2.0x Double XP Event), remaining duration, and active channel boosts. |
-| `/autopost refresh` | [`AutoPosterCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/auto_poster.py) | Staff | Purges up to 100 messages in any of the 15 static managed channels and re-publishes official rules/codex panels. |
+| `/new` | [`ChannelGuideCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/channel_guide.py) | Everyone (bare) / Staff (`refresh`) | Master Estate channel guide and directory. Run bare (`/new`) for Master Directory, `/new channel:#ch` for channel intro, or `/new refresh:True` to purge and republish. |
+| `/autopost` | [`AutoPosterCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/auto_poster.py) | Staff | Populate or refresh official estate embeds. Run bare (`/autopost`) across all 15 managed channels, `/autopost channel:#ch` for single channel, or `/autopost refresh:True` to purge & republish. |
 | `/sync` | [`AdminCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/admin.py) | The Godfather | Force-synchronizes all application slash commands with the Discord API gateway. |
 
 ---

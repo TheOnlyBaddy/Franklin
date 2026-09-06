@@ -38,14 +38,20 @@ class GodfatherRestrictionError(commands.CheckFailure):
     pass
 
 
+def check_is_staff(member: discord.Member | discord.User) -> bool:
+    if isinstance(member, discord.Member):
+        if member.guild_permissions.administrator:
+            return True
+        import config
+        if any(r.id in config.ALL_STAFF for r in member.roles):
+            return True
+    return False
+
+
 def is_staff():
     async def predicate(ctx: discord.ApplicationContext) -> bool:
-        if isinstance(ctx.author, discord.Member):
-            if ctx.author.guild_permissions.administrator:
-                return True
-            import config
-            if any(r.id in config.ALL_STAFF for r in ctx.author.roles):
-                return True
+        if check_is_staff(ctx.author):
+            return True
         raise StaffRestrictionError()
     return commands.check(predicate)
 

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 import config
-from utils.checks import is_staff
+from utils.checks import is_staff, check_is_staff
 from utils.estate_posters import (
     post_grand_entrance_embeds,
     post_constitution_embeds,
@@ -242,79 +242,119 @@ class AutoPosterCog(commands.Cog):
                     await asyncio.sleep(1.2)  # Generous rate-limit buffer
             return results
 
-    # ── Slash Commands (Manual Staff Control Only) ────────────────────
+    # ── Slash Command (Manual Staff Control Only) ─────────────────────
 
-    autopost = discord.SlashCommandGroup(
+    @discord.slash_command(
         name="autopost",
-        description="Estate official panels & guides posting commands",
+        description="Populate or refresh official estate embeds across all channels or a specific channel.",
     )
-
-    @autopost.command(name="channel", description="Post official content to a specific managed channel. Staff only.")
-    @is_staff()
-    async def autopost_channel(
+    async def autopost(
         self,
         ctx: discord.ApplicationContext,
-        channel: discord.Option(discord.TextChannel, "Target estate channel to populate", required=True),
-        force: discord.Option(bool, "Force post even if channel already has messages?", default=False, required=False),
+        channel: discord.Option(
+            discord.TextChannel,
+            "Specific channel to populate (leave empty to autopost ALL managed estate channels)",
+            required=False,
+            default=None,
+        ),
+        refresh: discord.Option(
+            bool,
+            "Purge existing messages (limit 100) and republish official embeds? Staff only.",
+            required=False,
+            default=False,
+        ),
+        force: discord.Option(
+            bool,
+            "Force post even if channel already has messages?",
+            required=False,
+            default=False,
+        ),
     ) -> None:
+        if not check_is_staff(ctx.author):
+            await ctx.respond("❌ Only Estate Staff members can execute autopost operations.", ephemeral=True)
+            return
+
         await ctx.defer(ephemeral=True)
         guild = ctx.guild
 
-        matched_entry = None
-        for entry in MANAGED_CHANNELS:
-            ch = resolve_channel(guild, entry)
-            if ch and ch.id == channel.id:
-                matched_entry = entry
-                break
+        # 1. REFRESH Flow (Purge up to 100 messages and republish)
+        if refresh:
+            target = channel or ctx.channel
+            if not isinstance(target, discord.TextChannel):
+                await ctx.respond("❌ This command must target a text channel.", ephemeral=True)
+                return
 
-        if not matched_entry:
-            await ctx.respond(
-                f"❌ {channel.mention} is not a registered managed channel.\n"
-                "*(Managed channels: Grand Entrance, Constitution, Announcements, Estate News, Guide, Verify, Roles, Spotlight, Support, Setup Directory, Music Info, Vault Perks, Server Boosts, FAQ, Giveaway Info)*",
-                ephemeral=True,
-            )
+            matched_entry = None
+            for entry in MANAGED_CHANNELS:
+                ch = resolve_channel(guild, entry)
+                if ch and ch.id == target.id:
+                    matched_entry = entry
+                    break
+
+            if not matched_entry:
+                await ctx.respond(
+                    f"❌ {target.mention} is not a registered managed channel.\n"
+                    "*(Managed channels: Grand Entrance, Constitution, Announcements, Estate News, Guide, Verify, Roles, Spotlight, Support, Setup Directory, Music Info, Vault Perks, Server Boosts, FAQ, Giveaway Info)*",
+                    ephemeral=True,
+                )
+                return
+
+            try:
+                await target.purge(limit=100)
+                await asyncio.sleep(1.0)
+                await self.check_and_post_channel(target, guild, force=True)
+                await ctx.respond(
+                    f"✅ Successfully refreshed official embeds in {target.mention} ({matched_entry['label']})!",
+                    ephemeral=True,
+                )
+            except Exception as e:
+                await ctx.respond(f"❌ Error refreshing channel {target.mention}: {e}", ephemeral=True)
             return
 
-        posted = await self.check_and_post_channel(channel, guild, force=force)
-        if posted:
-            await ctx.respond(f"✅ Official panel successfully posted in {channel.mention} ({matched_entry['label']})!", ephemeral=True)
-        else:
-            await ctx.respond(f"ℹ️ {channel.mention} already has messages. Use `/autopost channel channel:{channel.mention} force:True` or `/autopost refresh channel:{channel.mention}` to overwrite.", ephemeral=True)
+        # 2. SPECIFIC CHANNEL Flow (Post to a specific channel)
+        if channel is not None:
+            matched_entry = None
+            for entry in MANAGED_CHANNELS:
+                ch = resolve_channel(guild, entry)
+                if ch and ch.id == channel.id:
+                    matched_entry = entry
+                    break
 
-    @autopost.command(name="refresh", description="Clear and republish official embeds for a managed channel. Staff only.")
-    @is_staff()
-    async def autopost_refresh(
-        self,
-        ctx: discord.ApplicationContext,
-        channel: discord.Option(discord.TextChannel, "Target channel to clear and re-populate", required=True),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-        guild = ctx.guild
+            if not matched_entry:
+                await ctx.respond(
+                    f"❌ {channel.mention} is not a registered managed channel.\n"
+                    "*(Managed channels: Grand Entrance, Constitution, Announcements, Estate News, Guide, Verify, Roles, Spotlight, Support, Setup Directory, Music Info, Vault Perks, Server Boosts, FAQ, Giveaway Info)*",
+                    ephemeral=True,
+                )
+                return
 
-        matched_entry = None
-        for entry in MANAGED_CHANNELS:
-            ch = resolve_channel(guild, entry)
-            if ch and ch.id == channel.id:
-                matched_entry = entry
-                break
-
-        if not matched_entry:
-            await ctx.respond(
-                f"❌ {channel.mention} is not a registered managed channel.",
-                ephemeral=True,
-            )
+            posted = await self.check_and_post_channel(channel, guild, force=force)
+            if posted:
+                await ctx.respond(
+                    f"✅ Official panel successfully posted in {channel.mention} ({matched_entry['label']})!",
+                    ephemeral=True,
+                )
+            else:
+                await ctx.respond(
+                    f"ℹ️ {channel.mention} already has messages. Use `/autopost channel:{channel.mention} force:True` or `/autopost channel:{channel.mention} refresh:True` to overwrite.",
+                    ephemeral=True,
+                )
             return
 
-        try:
-            await channel.purge(limit=100)
-            await asyncio.sleep(1.0)
-            await self.check_and_post_channel(channel, guild, force=True)
-            await ctx.respond(
-                f"✅ Successfully refreshed official embeds in {channel.mention} ({matched_entry['label']})!",
-                ephemeral=True,
-            )
-        except Exception as e:
-            await ctx.respond(f"❌ Error refreshing channel {channel.mention}: {e}", ephemeral=True)
+        # 3. BARE /autopost Flow (Scan and populate all managed channels)
+        results = await self.ensure_all_channels(guild, force=force)
+        posted_count = sum(1 for v in results.values() if v)
+        total_channels = len(MANAGED_CHANNELS)
+
+        lines = [f"📢 **Estate Auto-Poster Scan Complete** — {posted_count}/{total_channels} channels updated\n"]
+        for label, did_post in results.items():
+            status = "✅ Published" if did_post else "⏭️ Already populated"
+            lines.append(f"• **{label}**: {status}")
+
+        report = "\n".join(lines)
+        if len(report) > 1900:
+            report = report[:1900] + "\n..."
+        await ctx.respond(report, ephemeral=True)
 
 
 def setup(bot: discord.Bot) -> None:
