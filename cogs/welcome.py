@@ -6,6 +6,7 @@ import discord
 import config
 from discord.ext import commands
 from utils.embeds import welcome as welcome_embed
+from utils.checks import is_staff
 from config import Channels, Roles
 
 log = logging.getLogger("architect")
@@ -102,6 +103,17 @@ class WelcomeCog(commands.Cog):
             await member.send(embed=embed)
         except discord.Forbidden:
             pass
+
+    @discord.slash_command(name="welcome_test", description="Simulate a welcome card with random GIF in #grand-entrance. Staff only.")
+    @is_staff()
+    async def welcome_test(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=True)
+        channel = ctx.guild.get_channel(Channels.GRAND_ENTRANCE)
+        if not channel:
+            return await ctx.respond("❌ #grand-entrance channel not found.", ephemeral=True)
+        embed = welcome_embed(ctx.author)
+        await channel.send(embed=embed)
+        await ctx.respond(f"✅ Dispatched test welcome card with random GIF to {channel.mention}!", ephemeral=True)
 
 
 def setup(bot: discord.Bot):

@@ -100,7 +100,7 @@ def welcome(member: discord.Member) -> discord.Embed:
     )
     if member.display_avatar:
         e.set_thumbnail(url=member.display_avatar.url)
-    e.set_image(url=config.WELCOME_GIF)
+    e.set_image(url=config.get_random_gif())
     return e
 
 

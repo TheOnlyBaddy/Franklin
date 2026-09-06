@@ -388,6 +388,30 @@ SPOTLIGHT_TOP_GIF: str = resolve_tenor_url(__import__('os').getenv("SPOTLIGHT_TO
 BOOST_PERKS_GIF: str = resolve_tenor_url(__import__('os').getenv("BOOST_PERKS_GIF"))
 BOT_ONLINE_GIF: str = resolve_tenor_url(__import__('os').getenv("BOT_ONLINE_GIF"))
 
+# ── Dynamic Random GIF Pool ──────────────────────────────────
+# Curated luxury anime GIF pool for member welcomes & dispatches
+_raw_random_gifs = [
+    "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdnh5N2o1aTFkeW44cWV4MDJtMThqbGY2Y2NoY3d4ajN5ZWtoZnBodiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/q8ld8Sk7WWyY0/giphy.gif",
+    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3Z3Q3Mmhpb2UzMzhya2JzY2xndHljbGo4czJqZDVzbDI0NGszNmltYiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/6YI7OKi61KmrzGkLkx/giphy.gif",
+    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3Z3Q3Mmhpb2UzMzhya2JzY2xndHljbGo4czJqZDVzbDI0NGszNmltYiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/z8499G57Bne3m/giphy.gif",
+    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3aWpob2NtYTdoOWNnYm9wZ3ZsOGFzb21heDIycjViYWh6Z3BjZmpmbCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/Z4DJjoV2e2dWdYLQVT/giphy.gif",
+    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3N2R1ZGdqc2pkYmd5b2E1Y3A3dXd2cWo4cHNvOGozZGdpejJkcnIxcyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/XXxgwmMJq2wf3Qg39F/giphy.gif",
+    # Previously uploaded GIFs
+    "https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExZ21haGNvaTNzbzVxZ243dnoxeDRkMXlzY3l5NzB2aWF1ajZjbnJqcyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/Rz24pRStq8KaEwz9c6/giphy.gif",
+    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3MGRkcnBtODlneW5oc2lmcmY4OWxjYWsxcHQ4c2VuOTBtZmFweHZseSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/uQoRcPz7qNlmXhNRAq/giphy.gif",
+]
+
+_env_random_gifs = os.getenv("RANDOM_GIFS", "")
+if _env_random_gifs:
+    RANDOM_GIFS: list[str] = [resolve_tenor_url(u.strip()) for u in _env_random_gifs.split(",") if u.strip()]
+else:
+    RANDOM_GIFS: list[str] = [resolve_tenor_url(u) for u in _raw_random_gifs]
+
+def get_random_gif() -> str:
+    """Return a random luxury anime GIF from the curated pool."""
+    import random
+    return random.choice(RANDOM_GIFS) if RANDOM_GIFS else WELCOME_GIF
+
 # ── News Webhooks ─────────────────────────────────────────────
 class NewsWebhooks:
     GTA        = os.getenv("WEBHOOK_GTA_NEWS", "")
