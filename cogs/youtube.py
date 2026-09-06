@@ -593,6 +593,71 @@ class YouTubeCog(commands.Cog):
         except Exception as e:
             log.error(f"Error in spotlight live stats updater loop: {e}")
 
+    def _is_streamer_in_live_stage(self, guild: discord.Guild, creator_name: str) -> bool:
+        """Verify if the given creator/streamer is actively in the Live Stage voice channel."""
+        stage_id = Channels.VC_LIVE_STAGE
+        stage_vc = None
+
+        if stage_id:
+            stage_vc = guild.get_channel(stage_id)
+
+        if not stage_vc:
+            for vc in guild.voice_channels:
+                if "live stage" in vc.name.lower():
+                    stage_vc = vc
+                    break
+
+        if not stage_vc:
+            log.warning("🔴 Live Stage voice channel could not be found in guild.")
+            return False
+
+        if not stage_vc.members:
+            log.info(f"🔴 Live Stage #{stage_vc.name} is currently empty.")
+            return False
+
+        # 1. Check configured Discord User IDs
+        creator_user_ids = {
+            "Manket": YouTube.USER_MANKET,
+            "KnownasDK": YouTube.USER_KNOWNASDK,
+            "TheOnlyBaddy": YouTube.USER_THEONLYBADDY,
+        }
+        target_id = creator_user_ids.get(creator_name)
+        if target_id and any(m.id == target_id for m in stage_vc.members):
+            log.info(f"✅ Verified {creator_name} (ID: {target_id}) is in #{stage_vc.name}.")
+            return True
+
+        # 2. Match by username, global name, nickname, or display name
+        c_clean = creator_name.lower().replace(" ", "").replace("_", "").replace("-", "")
+        for m in stage_vc.members:
+            m_names = [
+                m.name.lower(),
+                (m.global_name or "").lower(),
+                (m.nick or "").lower(),
+                m.display_name.lower(),
+            ]
+            if any(c_clean in n.replace(" ", "").replace("_", "").replace("-", "") for n in m_names):
+                log.info(f"✅ Verified {creator_name} is in #{stage_vc.name} (matched {m}).")
+                return True
+
+            if creator_name.lower() == "knownasdk":
+                if any(x in ("dk", "knownasdk", "mohymin") for x in m_names) or any("dk" in x.split() for x in m_names):
+                    log.info(f"✅ Verified KnownasDK is in #{stage_vc.name} (matched {m}).")
+                    return True
+            elif creator_name.lower() == "theonlybaddy":
+                if any("baddy" in x for x in m_names):
+                    log.info(f"✅ Verified TheOnlyBaddy is in #{stage_vc.name} (matched {m}).")
+                    return True
+            elif creator_name.lower() == "manket":
+                if any("manket" in x for x in m_names):
+                    log.info(f"✅ Verified Manket is in #{stage_vc.name} (matched {m}).")
+                    return True
+
+        log.info(
+            f"❌ Streamer {creator_name} is NOT in #{stage_vc.name}. "
+            f"Active members: {[m.display_name for m in stage_vc.members]}"
+        )
+        return False
+
     async def _check_and_post(
         self,
         session: aiohttp.ClientSession,
@@ -663,21 +728,25 @@ class YouTubeCog(commands.Cog):
                 if broadcast_ch_id:
                     broadcast_ch = self.bot.get_channel(broadcast_ch_id)
                     if broadcast_ch:
-                        try:
-                            b_embed = build_broadcast_alert_embed(name, video_type, title, video_url, video_id, thumbnail_url)
-                            pings = []
-                            creator_role_id = getattr(Roles, "CREATOR", None)
-                            if creator_role_id:
-                                pings.append(f"<@&{creator_role_id}>")
-                            ping_role_id = getattr(Roles, "PING_CREATORS", None)
-                            if ping_role_id and ping_role_id != creator_role_id:
-                                pings.append(f"<@&{ping_role_id}>")
-                            b_content = " ".join(pings) if pings else None
+                        # Verify the streamer is actively inside the Live Stage voice channel
+                        if not self._is_streamer_in_live_stage(broadcast_ch.guild, name):
+                            log.info(f"⏭️ Skipping broadcast alert for {name} ({title}): streamer is not in Live Stage voice channel.")
+                        else:
+                            try:
+                                b_embed = build_broadcast_alert_embed(name, video_type, title, video_url, video_id, thumbnail_url)
+                                pings = []
+                                creator_role_id = getattr(Roles, "CREATOR", None)
+                                if creator_role_id:
+                                    pings.append(f"<@&{creator_role_id}>")
+                                ping_role_id = getattr(Roles, "PING_CREATORS", None)
+                                if ping_role_id and ping_role_id != creator_role_id:
+                                    pings.append(f"<@&{ping_role_id}>")
+                                b_content = " ".join(pings) if pings else None
 
-                            await broadcast_ch.send(content=b_content, embed=b_embed)
-                            log.info(f"📡  Live broadcast alert sent for {name} to #{broadcast_ch.name}")
-                        except Exception as b_err:
-                            log.error(f"Failed to post broadcast alert for {name}: {b_err}")
+                                await broadcast_ch.send(content=b_content, embed=b_embed)
+                                log.info(f"📡  Live broadcast alert sent for {name} to #{broadcast_ch.name}")
+                            except Exception as b_err:
+                                log.error(f"Failed to post broadcast alert for {name}: {b_err}")
             
             # Save to database
             try:
@@ -730,6 +799,74 @@ class YouTubeCog(commands.Cog):
         )
         embed.set_footer(text="The Richmen's · Spotlight")
         await ctx.respond(embed=embed, ephemeral=True)
+
+    # ── /spotlight test ───────────────────────────────────────
+
+    @spotlight_group.command(name="test", description="Force check and post latest YouTube video for a creator. Staff only.")
+    @is_staff()
+    async def test(
+        self,
+        ctx: discord.ApplicationContext,
+        creator: discord.Option(str, "Creator name", choices=["Manket", "KnownasDK", "TheOnlyBaddy"]),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        target = next((c for c in CREATORS if c[1] == creator), None)
+        if not target:
+            return await ctx.respond(f"❌ Creator **{creator}** not found in registry.", ephemeral=True)
+        async with aiohttp.ClientSession() as session:
+            posted = await self._check_and_post(session, target[0], target[1], target[2], force=True)
+        if posted:
+            await ctx.respond(f"✅ Successfully dispatched latest video for **{creator}**!", ephemeral=True)
+        else:
+            await ctx.respond(f"⚠️ Checked **{creator}** but no new video was posted (check bot logs).", ephemeral=True)
+
+    # ── /spotlight test_broadcast ─────────────────────────────
+
+    @spotlight_group.command(name="test_broadcast", description="Simulate a live broadcast alert. Staff only.")
+    @is_staff()
+    async def test_broadcast(
+        self,
+        ctx: discord.ApplicationContext,
+        creator: discord.Option(str, "Creator name", choices=["Manket", "KnownasDK", "TheOnlyBaddy"]),
+        check_stage: discord.Option(bool, "Enforce streamer in Live Stage check (default True)", default=True),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        broadcast_ch_id = Channels.BROADCAST_ALERTS
+        if not broadcast_ch_id:
+            return await ctx.respond("❌ Broadcast Alerts channel is not configured in environment.", ephemeral=True)
+        broadcast_ch = self.bot.get_channel(broadcast_ch_id)
+        if not broadcast_ch:
+            return await ctx.respond(f"❌ Broadcast Alerts channel (`{broadcast_ch_id}`) not found in guild.", ephemeral=True)
+
+        # Live Stage check
+        if check_stage and not self._is_streamer_in_live_stage(ctx.guild, creator):
+            stage_id = Channels.VC_LIVE_STAGE
+            stage_mention = f"<#{stage_id}>" if stage_id else "`🔴 Live Stage`"
+            return await ctx.respond(
+                f"⚠️ **Broadcast Alert Suppressed:** Streamer **{creator}** is not currently inside {stage_mention}.\n"
+                f"*(Tip: Join {stage_mention} to test live detection, or run `/spotlight test_broadcast check_stage:False` to bypass.)*",
+                ephemeral=True,
+            )
+
+        embed = build_broadcast_alert_embed(
+            creator,
+            "live",
+            f"🔴 [TEST STREAM] {creator} Live Broadcast",
+            "https://youtube.com",
+            "test_live_broadcast",
+            "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+        )
+        pings = []
+        creator_role_id = getattr(Roles, "CREATOR", None)
+        if creator_role_id:
+            pings.append(f"<@&{creator_role_id}>")
+        ping_role_id = getattr(Roles, "PING_CREATORS", None)
+        if ping_role_id and ping_role_id != creator_role_id:
+            pings.append(f"<@&{ping_role_id}>")
+        b_content = " ".join(pings) if pings else None
+
+        await broadcast_ch.send(content=b_content, embed=embed)
+        await ctx.respond(f"✅ Live broadcast alert successfully posted to {broadcast_ch.mention} for **{creator}**!", ephemeral=True)
 
     # ── /creators ─────────────────────────────────────────────
 

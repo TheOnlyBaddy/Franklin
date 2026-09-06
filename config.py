@@ -356,6 +356,9 @@ class YouTube:
     DISCORD_MANKET       = _int("DISCORD_CH_MANKET")
     DISCORD_KNOWNASDK    = _int("DISCORD_CH_KNOWNASDK")
     DISCORD_THEONLYBADDY = _int("DISCORD_CH_THEONLYBADDY")
+    USER_MANKET          = _int("DISCORD_USER_MANKET")
+    USER_KNOWNASDK       = _int("DISCORD_USER_KNOWNASDK")
+    USER_THEONLYBADDY    = _int("DISCORD_USER_THEONLYBADDY")
 
 # ── Brand Colours ─────────────────────────────────────────────
 class Colours:
