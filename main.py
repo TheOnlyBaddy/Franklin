@@ -539,13 +539,21 @@ async def main() -> None:
     log.info(bot_border)
     log.info(f"  🏛️   Guild ID       : {config.GUILD_ID}")
 
-    log.info("  🗄️   Database       : Connecting to Supabase...")
-    try:
-        await db.setup()
-        log.info("  ✅  Database       : Connected & Synchronized (Supabase PostgreSQL)")
-    except Exception as e:
-        log.critical(f"  ❌  Database       : Connection failed — {e}")
-        sys.exit(1)
+    max_db_attempts = 5
+    for attempt in range(1, max_db_attempts + 1):
+        try:
+            retry_note = f" (Attempt {attempt}/{max_db_attempts})" if attempt > 1 else ""
+            log.info(f"  🗄️   Database       : Connecting to Supabase...{retry_note}")
+            await db.setup()
+            log.info("  ✅  Database       : Connected & Synchronized (Supabase PostgreSQL)")
+            break
+        except Exception as e:
+            if attempt < max_db_attempts:
+                log.warning(f"  ⚠️   Database       : Connection attempt {attempt} failed ({e}) — retrying in 3s...")
+                await asyncio.sleep(3)
+            else:
+                log.critical(f"  ❌  Database       : Connection failed after {max_db_attempts} attempts — {e}")
+                sys.exit(1)
 
     bot = ArchitectBot()
 

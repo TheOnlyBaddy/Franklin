@@ -35,6 +35,13 @@ async def setup() -> None:
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL is not set in .env")
 
+    if engine:
+        try:
+            await engine.dispose()
+        except Exception:
+            pass
+        engine = None
+
     url = DATABASE_URL
     if "prepared_statement_cache_size" not in url:
         separator = "&" if "?" in url else "?"
@@ -102,5 +109,10 @@ async def close() -> None:
     """Cleanly dispose the engine on bot shutdown."""
     global engine
     if engine:
-        await engine.dispose()
+        try:
+            await engine.dispose()
+        except Exception:
+            pass
+        finally:
+            engine = None
         log.debug("Database connection closed.")
