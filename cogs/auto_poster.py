@@ -28,6 +28,9 @@ from utils.estate_posters import (
     post_music_commands_guide,
     post_faq_embeds,
     post_giveaway_info_embeds,
+    post_game_briefing_embeds,
+    post_house_rules_embeds,
+    post_competition_handbook_embeds,
 )
 
 log = logging.getLogger("architect.auto_poster")
@@ -142,6 +145,27 @@ MANAGED_CHANNELS = [
         "aliases": ["giveaway-info", "giveawayinfo"],
         "label": "📋 Giveaway Codex",
         "poster": post_giveaway_info_embeds,
+    },
+    {
+        "key": "GAME_BRIEFING",
+        "channel_id": config.Channels.GAME_BRIEFING,
+        "aliases": ["the-briefing", "game-briefing", "briefing"],
+        "label": "🎮 The Game Floor Briefing",
+        "poster": post_game_briefing_embeds,
+    },
+    {
+        "key": "ARCADE_HOUSE_RULES",
+        "channel_id": config.Channels.ARCADE_HOUSE_RULES,
+        "aliases": ["house-rules", "arcade-house-rules", "rules"],
+        "label": "🎲 The Arcade House Rules",
+        "poster": post_house_rules_embeds,
+    },
+    {
+        "key": "COMPETITION_HANDBOOK",
+        "channel_id": config.Channels.COMPETITION_HANDBOOK,
+        "aliases": ["competition-handbook", "handbook", "event-handbook"],
+        "label": "🏆 The Grand Hall Competition Handbook",
+        "poster": post_competition_handbook_embeds,
     },
 ]
 

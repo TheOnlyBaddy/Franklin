@@ -1184,3 +1184,310 @@ async def post_giveaway_info_embeds(target: discord.abc.Messageable, guild: disc
     gw_embed.set_footer(text="The Richmen's Estate · The Prize Room")
     await target.send(embed=gw_embed)
 
+
+async def post_game_briefing_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send The Game Floor master briefing, directory, and LFG rules."""
+    top_gif = config.RULES_TOP_GIF
+    if top_gif:
+        top_embed = discord.Embed(colour=0xC9A84C)
+        top_embed.set_image(url=top_gif)
+        await target.send(embed=top_embed)
+
+    general_ch = guild.get_channel(config.Channels.GAME_FLOOR_GENERAL)
+    lfg_ch = guild.get_channel(config.Channels.FIND_A_SQUAD)
+    loot_ch = guild.get_channel(config.Channels.FREE_LOOT_PUBLIC)
+    deals_ch = guild.get_channel(config.Channels.DEAL_ALERTS_PUBLIC)
+    releases_ch = guild.get_channel(config.Channels.NEW_RELEASES_PUBLIC)
+    headlines_ch = guild.get_channel(config.Channels.GAMING_HEADLINES_PUBLIC)
+    gta_ch = guild.get_channel(config.Channels.GTA_CHAT)
+    val_ch = guild.get_channel(config.Channels.VALORANT_CHAT)
+    mc_ch = guild.get_channel(config.Channels.MINECRAFT_CHAT)
+    roles_ch = guild.get_channel(config.Channels.CLAIM_STATUS)
+
+    gen_m = general_ch.mention if general_ch else "#game-floor-general"
+    lfg_m = lfg_ch.mention if lfg_ch else "#find-a-squad"
+    loot_m = loot_ch.mention if loot_ch else "#free-loot"
+    deals_m = deals_ch.mention if deals_ch else "#deal-alerts"
+    rel_m = releases_ch.mention if releases_ch else "#new-releases"
+    head_m = headlines_ch.mention if headlines_ch else "#gaming-headlines"
+    gta_m = gta_ch.mention if gta_ch else "#gta-chat"
+    val_m = val_ch.mention if val_ch else "#valorant-chat"
+    mc_m = mc_ch.mention if mc_ch else "#minecraft-chat"
+    roles_m = roles_ch.mention if roles_ch else "#claim-your-status"
+
+    embed = discord.Embed(
+        title="🎮  𝐓𝐇𝐄 𝐆𝐀𝐌𝐄 𝐅𝐋𝐎𝐎𝐑 𝐁𝐑𝐈𝐄𝐅𝐈𝐍𝐆  🎮",
+        description=(
+            "*Welcome to the central tactical briefing room of The Richmen's Game Floor. "
+            "Whether you deploy on high-FPS desktop rigs, living room consoles, or portable handhelds, "
+            "this wing is your cross-platform hub for squads, free loot alerts, and gaming discourse.*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+
+    embed.add_field(
+        name="🕹️  Ⅰ.  CROSS-PLATFORM CULTURE",
+        value=(
+            f"The Game Floor unites players across all ecosystems:\n"
+            f"• **Platforms Welcomed:** PC Master Race, PlayStation, Xbox, Nintendo Switch & Handhelds.\n"
+            f"• **Main Discussion:** Join {gen_m} for casual gameplay chatter, setups, theorycrafting, and game reviews.\n"
+            f"• **Zero Platform Elitism:** Console war toxicity and hardware elitism are strictly prohibited under estate bylaws."
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🎯  Ⅱ.  SQUAD RECRUITMENT (LFG) PROTOCOL",
+        value=(
+            f"Need teammates for raids, ranked climb, or co-op sessions? Post in {lfg_m} using this standard format:\n"
+            f"```\n"
+            f"[Game Name] · [Platform] · [Region/Server]\n"
+            f"Slots Needed: 2/4 · Mic: Required · Rank/Goal: Casual / Comp\n"
+            f"```\n"
+            f"• **No Ghosting:** If your lobby is full or session has ended, update or delete your post."
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🆓  Ⅲ.  FREE LOOT & DEAL DISPATCHES",
+        value=(
+            f"Never pay full price for games again:\n"
+            f"• **100% Free Games:** Automated feeds in {loot_m} broadcast verified 100% free drops (Epic Games, Steam, GOG, Prime Gaming).\n"
+            f"• **Curated Price Drops:** {deals_m} alerts the estate to historic price drops, Humble Bundles, and hardware sales.\n"
+            f"• **Upcoming Radar:** Track launch countdowns in {rel_m} and breaking industry scoops in {head_m}."
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🚗  Ⅳ.  DEDICATED FRANCHISE SANCTUARIES",
+        value=(
+            f"Deep-dive into our dedicated game communities:\n"
+            f"• **Los Santos Syndicate:** {gta_m} — Heists, businesses, car meets & Rockstar updates.\n"
+            f"• **Radiant Arena:** {val_m} — Comp lineups, scrim coordination & crosshair setups.\n"
+            f"• **The Builder's Guild:** {mc_m} — Megabuild showcases, redstone contraptions & survival seeds.\n"
+            f"• *Claim your game title & competitive skill ranks directly in {roles_m}!*"
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🎧  Ⅴ.  GAMING VOICE ROOM ETIQUETTE",
+        value=(
+            "• **Competitive Suite:** Low-latency voice room reserved strictly for ranked scrims and tournament comms. Keep callouts clean.\n"
+            "• **The Private Booth & Card Table:** Ideal for small squads (2–6 players) grinding multiplayer lobbies.\n"
+            "• **Audio Etiquette:** Use push-to-talk or configure noise suppression to keep background keyboard clatter to a minimum."
+        ),
+        inline=False,
+    )
+
+    embed.set_footer(text="The Richmen's Estate · The Game Floor Command")
+    await target.send(embed=embed)
+
+    bot_gif = config.RULES_BOTTOM_GIF
+    if bot_gif:
+        bot_embed = discord.Embed(colour=0xC9A84C)
+        bot_embed.set_image(url=bot_gif)
+        await target.send(embed=bot_embed)
+
+
+async def post_house_rules_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send The Arcade & Casino official house rules, bot guide, and fair-play bylaws."""
+    top_gif = config.RULES_TOP_GIF
+    if top_gif:
+        top_embed = discord.Embed(colour=0xC9A84C)
+        top_embed.set_image(url=top_gif)
+        await target.send(embed=top_embed)
+
+    casino_ch = guild.get_channel(config.Channels.CASINO)
+    owo_ch = guild.get_channel(config.Channels.OWO)
+    ship_ch = guild.get_channel(config.Channels.SHIP)
+    dank_ch = guild.get_channel(config.Channels.DANK_MEMER)
+    poke_ch = guild.get_channel(config.Channels.POKEMON)
+    tod_ch = guild.get_channel(config.Channels.TRUTH_OR_DARE)
+    bday_ch = guild.get_channel(config.Channels.BIRTHDAY)
+
+    cas_m = casino_ch.mention if casino_ch else "#casino"
+    owo_m = owo_ch.mention if owo_ch else "#owo"
+    ship_m = ship_ch.mention if ship_ch else "#ship"
+    dank_m = dank_ch.mention if dank_ch else "#dank-memer"
+    poke_m = poke_ch.mention if poke_ch else "#pokemon"
+    tod_m = tod_ch.mention if tod_ch else "#truth-or-dare"
+    bday_m = bday_ch.mention if bday_ch else "#birthdays"
+
+    embed = discord.Embed(
+        title="🎲  𝐓𝐇𝐄 𝐀𝐑𝐂𝐀𝐃𝐄  ·  𝐓𝐇𝐄 𝐇𝐎𝐔𝐒𝐄 𝐑𝐔𝐋𝐄𝐒  🎲",
+        description=(
+            "*Welcome to The Arcade & Casino at The Richmen's Estate. "
+            "Our entertainment wing features high-stakes betting games, pet simulators, economy bots, and social party games. "
+            "To preserve the prestige of the estate, all residents must abide by the house rules below.*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+
+    embed.add_field(
+        name="🎰  Ⅰ.  THE HIGH-STAKES CASINO",
+        value=(
+            f"Test your fortune in {cas_m}:\n"
+            f"• **Games Available:** Blackjack, Roulette, Coinflips, and Slot Machines.\n"
+            f"• **Wagering Etiquette:** Play responsibly. Bot currency is for fun and estate bragging rights.\n"
+            f"• **Command Etiquette:** Keep all casino commands inside this room — never in general social lounges."
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🌿  Ⅱ.  DANK MEMER UNDERWORLD",
+        value=(
+            f"Build your empire in {dank_m}:\n"
+            f"• **Core Commands:** `/daily`, `/work`, `/beg`, `/deposit`, `/inventory`.\n"
+            f"• **Stealing & Heists:** Robbery settings follow server bylaws. Enable passive mode if you prefer secure bank accounts.\n"
+            f"• **Fair Trading:** Scamming during item trades will result in an immediate estate ban."
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🐾  Ⅲ.  POKÉMON LEAGUE & OWO SAFARI",
+        value=(
+            f"Catch, battle, and trade in our wildlife chambers:\n"
+            f"• **Pokémon League ({poke_m}):** Wild spawns appear as chat flows! Catch rare shinies, level up your team, and challenge trainers.\n"
+            f"• **OwO Safari ({owo_m}):** Hunt beasts (`owo hunt`), battle bosses (`owo battle`), and collect zoo species.\n"
+            f"• **Zero Spam:** Do not spam single letters or gibberish to trigger spawns."
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🚢  Ⅳ.  PARTY GAMES & BIRTHDAYS",
+        value=(
+            f"Casual fun and relationship chemistry:\n"
+            f"• **Compatibility Lab ({ship_m}):** Calculate love and friendship affinity scores between residents.\n"
+            f"• **Truth or Dare ({tod_m}):** Spin the bottle for daring challenges. All prompts must remain SFW and respectful.\n"
+            f"• **Birthday Registry ({bday_m}):** Set your birthday using `/birthday set` to receive automated server celebrations and the `@Celebrated` role on your special day!"
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="⚖️  Ⅴ.  HOUSE BYLAWS & ZERO-TOLERANCE EXPLOITS",
+        value=(
+            "• **No Automated Farming:** Using auto-clickers, macros, or selfbots to farm currency or spawns is strictly forbidden.\n"
+            "• **No Alt Account Abuse:** Multi-accounting to funnel bot coins, bypass cooldowns, or abuse giveaways will trigger a permanent ban.\n"
+            "• **Keep Bot Spam Contained:** All commands must stay within The Arcade. Never invoke casino or game bots in conversational halls."
+        ),
+        inline=False,
+    )
+
+    embed.set_footer(text="The Richmen's Estate · The Arcade Pit Boss")
+    await target.send(embed=embed)
+
+    bot_gif = config.RULES_BOTTOM_GIF
+    if bot_gif:
+        bot_embed = discord.Embed(colour=0xC9A84C)
+        bot_embed.set_image(url=bot_gif)
+        await target.send(embed=bot_embed)
+
+
+async def post_competition_handbook_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
+    """Send The Grand Hall competition handbook, event guidelines, and tournament rules."""
+    top_gif = config.BOOST_PERKS_GIF or config.RULES_TOP_GIF
+    if top_gif:
+        top_embed = discord.Embed(colour=0xC9A84C)
+        top_embed.set_image(url=top_gif)
+        await target.send(embed=top_embed)
+
+    cal_ch = guild.get_channel(config.Channels.EVENT_CALENDAR)
+    tourn_ch = guild.get_channel(config.Channels.TOURNAMENTS)
+    nights_ch = guild.get_channel(config.Channels.GAME_NIGHTS)
+    live_ch = guild.get_channel(config.Channels.LIVE_EVENTS)
+    wars_ch = guild.get_channel(config.Channels.SETUP_WARS)
+    results_ch = guild.get_channel(config.Channels.COMPETITION_RESULTS)
+    polls_ch = guild.get_channel(config.Channels.POLLS_AND_VOTES)
+    tickets_ch = guild.get_channel(config.Channels.SUPPORT)
+
+    cal_m = cal_ch.mention if cal_ch else "#event-calendar"
+    tourn_m = tourn_ch.mention if tourn_ch else "#tournaments"
+    nights_m = nights_ch.mention if nights_ch else "#game-nights"
+    live_m = live_ch.mention if live_ch else "#live-events"
+    wars_m = wars_ch.mention if wars_ch else "#setup-wars"
+    res_m = results_ch.mention if results_ch else "#competition-results"
+    polls_m = polls_ch.mention if polls_ch else "#polls-and-votes"
+    t_m = tickets_ch.mention if tickets_ch else "#open-a-request"
+
+    embed = discord.Embed(
+        title="🏆  𝐓𝐇𝐄 𝐆𝐑𝐀𝐍𝐃 𝐇𝐀𝐋𝐋  ·  𝐂𝐎𝐌𝐏𝐄𝐓𝐈𝐓𝐈𝐎𝐍 𝐇𝐀𝐍𝐃𝐁𝐎𝐎𝐊  🏆",
+        description=(
+            "*Welcome to The Grand Hall, the official competitive arena and assembly theater of The Richmen's Estate. "
+            "From high-stakes esports tournaments and battlestation showdowns to community game nights and executive town halls, "
+            "this codex outlines our official competitive bylaws and event schedules.*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
+        ),
+        colour=0xC9A84C,
+    )
+
+    embed.add_field(
+        name="📅  Ⅰ.  MASTER EVENT TIMELINE & RSVPS",
+        value=(
+            f"Never miss an estate gathering:\n"
+            f"• **Event Calendar ({cal_m}):** Features scheduled dates, start times, and direct Discord Event RSVPs for upcoming activities.\n"
+            f"• **Automatic Pings:** Opt-in to the `@Event Notifications` or `@Tournament Notifications` role in `#claim-your-status` to receive reminders 1 hour before showtime."
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🎮  Ⅱ.  CASUAL COMMUNITY GAME NIGHTS",
+        value=(
+            f"Weekend entertainment for all residents:\n"
+            f"• **Room ({nights_m}):** Features casual party lobbies including Jackbox Party Packs, Among Us, Skribbl.io, Gartic Phone, and party games.\n"
+            f"• **Zero Rank Pressure:** Everyone is invited regardless of gaming skill. Jump into the voice room and enjoy the banter!"
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="⚔️  Ⅲ.  CHAMPIONSHIP ESPORTS TOURNAMENTS",
+        value=(
+            f"High-stakes competition across GTA, Valorant, and major titles in {tourn_m}:\n"
+            f"• **Registrations:** Sign-up announcements specify team caps, formats (Single/Double Elimination), and check-in windows.\n"
+            f"• **Sportsmanship:** Cheating, smurfing, toxicity, or delaying bracket matches results in an immediate disqualification and competitive ban.\n"
+            f"• **Check-In Mandate:** Captains must check in 15 minutes prior to match launch."
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🖥️  Ⅳ.  SETUP WARS & RIG SHOWDOWNS",
+        value=(
+            f"Battle of the aesthetic battlestations in {wars_m}:\n"
+            f"• **Submission Windows:** Submit your setup photos following the monthly criteria.\n"
+            f"• **Democratic Voting:** The entire community casts votes via emoji reactions or poll ballots.\n"
+            f"• **The Prize:** Victor earns the prestigious `@Champion` role and permanent enshrinement in {res_m}!"
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🏅  Ⅴ.  PRIZE CLAIMS & REFERENDUMS",
+        value=(
+            f"• **Hall of Champions ({res_m}):** Immutable victory archive celebrating tournament victors and historical standings.\n"
+            f"• **Claim Window:** Tournament prize winners must open a ticket in {t_m} within 48 hours to claim rewards.\n"
+            f"• **Citizen Referendums ({polls_m}):** Direct community ballots deciding new server events, game hubs, and rule adjustments."
+        ),
+        inline=False,
+    )
+
+    embed.set_footer(text="The Richmen's Estate · The Grand Hall Board")
+    await target.send(embed=embed)
+
+    bot_gif = config.RULES_BOTTOM_GIF
+    if bot_gif:
+        bot_embed = discord.Embed(colour=0xC9A84C)
+        bot_embed.set_image(url=bot_gif)
+        await target.send(embed=bot_embed)
+
+
