@@ -242,6 +242,12 @@ class FranklinRecordsPlayer:
 
             await self._cancel_idle_disconnect()
 
+            # Ensure humans are in VC before streaming next song
+            if self.count_human_listeners() == 0:
+                log.info("Franklin Records: Empty VC detected before starting track. Disconnecting.")
+                await self.disconnect()
+                break
+
             # Ensure voice client is connected
             if not self.voice_client or not self.voice_client.is_connected():
                 if self.current_channel:
@@ -428,16 +434,37 @@ class FranklinRecordsPlayer:
         await self.disconnect()
         await ctx.respond(f"👋 **{self.name}** has left **{vc_name}**.")
 
+    def count_human_listeners(self, leaving_member_id: int | None = None) -> int:
+        """Count human (non-bot) members currently inside Franklin Records' active VC."""
+        if not self.current_channel:
+            return 0
+        channel = self.bot.get_channel(self.current_channel.id) or self.current_channel
+        members = getattr(channel, "members", [])
+        count = 0
+        for m in members:
+            if m.bot:
+                continue
+            if leaving_member_id and m.id == leaving_member_id:
+                continue
+            if m.voice and m.voice.channel and m.voice.channel.id == self.current_channel.id:
+                count += 1
+        return count
+
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
-        """Auto-leave if all humans leave the VC."""
+        """Auto-leave and stop playback immediately if all humans leave the VC."""
         if not self.voice_client or not self.voice_client.is_connected() or not self.current_channel:
             return
 
         # Check if the update is related to our VC
-        if (before.channel and before.channel.id == self.current_channel.id) or (after.channel and after.channel.id == self.current_channel.id):
-            humans = sum(1 for m in self.current_channel.members if not m.bot)
-            if humans == 0:
-                log.info(f"Franklin Records: All humans left VC '{self.current_channel.name}'. Auto-disconnecting.")
+        was_in_ch = before.channel and before.channel.id == self.current_channel.id
+        is_in_ch = after.channel and after.channel.id == self.current_channel.id
+
+        if not was_in_ch and not is_in_ch:
+            return
+
+        if was_in_ch and not is_in_ch:
+            if self.count_human_listeners(leaving_member_id=member.id) == 0:
+                log.info(f"Franklin Records: All humans left VC '{self.current_channel.name}'. Auto-stopping and disconnecting.")
                 await self.disconnect()
 
 
@@ -467,9 +494,14 @@ class FranklinRecordsBot(discord.Bot):
         await asyncio.sleep(1.2)
         log.info("  🎙️   Audio Studio   : Franklin Records ── Ready for /music anywhere")
 
+    async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
+        """Direct listener for voice state events on dedicated Franklin Records bot."""
+        if self.player:
+            await self.player.on_voice_state_update(member, before, after)
+
     @tasks.loop(seconds=15)
     async def deafen_watchdog(self):
-        """Ensure Franklin Records stays self-deafened when inside a VC."""
+        """Ensure Franklin Records stays self-deafened and disconnects if VC is empty."""
         if not self.is_ready() or self.is_closed():
             return
         if self.player.voice_client and self.player.voice_client.is_connected() and self.player.voice_client.channel:
@@ -479,6 +511,11 @@ class FranklinRecordsBot(discord.Bot):
                     await guild.change_voice_state(channel=self.player.voice_client.channel, self_mute=False, self_deaf=True)
                 except Exception:
                     pass
+
+            # Failsafe: Disconnect if VC is empty of humans
+            if self.player.count_human_listeners() == 0:
+                log.info("Franklin Records: Watchdog detected empty VC. Disconnecting.")
+                await self.player.disconnect()
 
     async def close(self):
         """Cleanly cancel loops and disconnect when shutting down."""
@@ -849,10 +886,20 @@ class MusicCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
-        """Auto-leave VC when empty for Franklin Records."""
+        """Auto-stop/leave when VC is empty for Franklin Records and Radio Stations."""
         player = self._get_franklin_player()
         if player:
             await player.on_voice_state_update(member, before, after)
+
+        try:
+            from radio.manager import ACTIVE_RADIO_BOTS
+            for ch_id, r_bot in ACTIVE_RADIO_BOTS.items():
+                was_in_ch = before.channel and before.channel.id == ch_id
+                is_in_ch = after.channel and after.channel.id == ch_id
+                if was_in_ch or is_in_ch:
+                    await r_bot.on_voice_state_update(member, before, after)
+        except Exception:
+            pass
 
 
 def setup(bot: discord.Bot):

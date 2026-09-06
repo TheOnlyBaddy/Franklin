@@ -214,6 +214,49 @@ class RadioStationBot(discord.Bot):
             except Exception as e:
                 log.warning(f"[{self.station_name}] Voice connection retry notice: {e}")
 
+    def count_human_listeners(self, leaving_member_id: int | None = None) -> int:
+        """Count human (non-bot) members currently inside the radio's assigned Voice Channel."""
+        channel = self.get_channel(self.channel_id)
+        if not channel:
+            return 0
+        members = getattr(channel, "members", [])
+        count = 0
+        for m in members:
+            if m.bot:
+                continue
+            if leaving_member_id and m.id == leaving_member_id:
+                continue
+            if m.voice and m.voice.channel and m.voice.channel.id == self.channel_id:
+                count += 1
+        return count
+
+    async def stop_playback(self):
+        """Immediately stop playback and purge queue when no listeners remain."""
+        self.queue.clear()
+        self.current_song = None
+        self.loop_mode = False
+        if self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused()):
+            try:
+                self.voice_client.stop()
+            except Exception:
+                pass
+        self.next_song_event.set()
+
+    async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
+        """Stop playback immediately if all humans leave this radio station's Voice Channel."""
+        was_in_ch = before.channel and before.channel.id == self.channel_id
+        is_in_ch = after.channel and after.channel.id == self.channel_id
+
+        if not was_in_ch and not is_in_ch:
+            return
+
+        if was_in_ch and not is_in_ch:
+            humans_left = self.count_human_listeners(leaving_member_id=member.id)
+            if humans_left == 0:
+                if self.current_song or (self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused())):
+                    log.info(f"[{self.station_name}] VC is empty (except bots). Stopping playback immediately.")
+                    await self.stop_playback()
+
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):
         """24/7 Watchdog: Ensures the bot stays connected and self-deafened in its assigned Voice Channel."""
@@ -250,6 +293,12 @@ class RadioStationBot(discord.Bot):
                 except Exception:
                     pass
 
+            # Failsafe: If playing but VC is empty of humans, stop playback to conserve resources
+            if self.voice_client.is_playing() or self.voice_client.is_paused():
+                if self.count_human_listeners() == 0:
+                    log.info(f"[{self.station_name}] Watchdog detected empty VC while playing. Stopping playback.")
+                    await self.stop_playback()
+
     async def _player_worker(self):
         """Continuous background worker that streams songs from the queue."""
         await self.wait_until_ready()
@@ -265,6 +314,14 @@ class RadioStationBot(discord.Bot):
                     self.current_song = song
                 else:
                     self.current_song = None
+                    await asyncio.sleep(2)
+                    continue
+
+                # Ensure humans are in VC before streaming next song
+                if self.count_human_listeners() == 0:
+                    if self.current_song or self.queue:
+                        log.info(f"[{self.station_name}] No humans in VC before starting track. Stopping playback.")
+                        await self.stop_playback()
                     await asyncio.sleep(2)
                     continue
 
@@ -413,11 +470,7 @@ class RadioStationBot(discord.Bot):
 
     async def handle_stop(self, ctx: discord.ApplicationContext):
         """Called by main bot slash command to stop playback and clear queue."""
-        self.queue.clear()
-        self.current_song = None
-        self.loop_mode = False
-        if self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused()):
-            self.voice_client.stop()
+        await self.stop_playback()
         await ctx.respond(f"⏹️ Stopped **{self.station_name}** and cleared the queue.")
 
     async def close(self):
