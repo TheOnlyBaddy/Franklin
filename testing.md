@@ -645,19 +645,19 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 **Commands Tested:** `/records`, `/music join`, `/music play`, `/music pause`, `/music resume`, `/music skip`, `/music stop`, `/music queue`, `/music nowplaying`, `/music loop`, `/music leave`, `/setup-music-info`
 
 1. **Dedicated Channel Constraint (#music-commands 1545642874358472715):**
-   * Run `/music play query:test` in a regular text channel (e.g. `#the-lounge`) or inside a VC built-in chat.
+   * Run `/music play song:test` in a regular text channel (e.g. `#the-lounge`) or inside a VC built-in chat.
    * *Expected:* Ephemerally rejects: `❌ Command Restricted! Franklin Records /music commands can only be executed in <#1545642874358472715>!`.
    * Run `/music play` inside `#music-commands` (`1545642874358472715`) while NOT connected to any VC.
    * *Expected:* Ephemerally rejects: `❌ You must be connected to a Voice Channel for Franklin Records to join!`.
 2. **Reserved 24/7 Radio Station Protection:**
    * Connect to one of the 3 designated Radio Voice Channels (e.g. `Radio Los Santos`).
-   * Run `/music play query:test` in `#music-commands`.
+   * Run `/music play song:test` in `#music-commands`.
    * *Expected:* Ephemerally rejects: `❌ Reserved Radio Channel! Franklin Records cannot join Radio Los Santos because it is permanently reserved for GTA V 24/7 Radio. Connect to that channel and use /play in its voice chat!`.
 3. **Any-VC Music Playback via #music-commands:**
    * Join any other Voice Channel (e.g. `🔊 Chill Lounge` or `🔊 Squad 1`).
    * In `#music-commands` (`1545642874358472715`), run:
      ```text
-     /music play query:The Weeknd - Blinding Lights
+     /music play song:The Weeknd - Blinding Lights
      ```
    * *Expected:* Franklin Records connects to your active VC, self-deafens (`🎧`), and posts the gold-branded vinyl album player card with interactive buttons (`⏯️ Pause/Resume`, `⏭️ Skip`, `🔁 Loop Track`, `📜 Queue`, `⏹️ Stop`) in `#music-commands`!
 4. **Interactive Controls & Auto-Leave:**

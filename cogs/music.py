@@ -533,7 +533,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             f"📍 **Command Channel:** <#{config.Channels.MUSIC_COMMANDS}>\n"
             f"*(All Franklin Records commands must be run in <#{config.Channels.MUSIC_COMMANDS}>)*\n\n"
             "**Commands:**\n"
-            "• `/music play <query>` — Join your VC & play/queue tracks (YouTube, SoundCloud, URLs)\n"
+            "• `/music play <song>` — Join your VC & play/queue tracks (YouTube, SoundCloud, URLs)\n"
             "• `/music join` or `/records` — Summon Franklin Records to your current Voice Channel\n"
             "• `/music pause` / `/music resume` — Pause or resume active audio playback\n"
             "• `/music skip` — Skip the current playing track\n"
@@ -553,7 +553,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             "📍 **How to Control Radio Stations:**\n"
             "1. Connect inside one of the 3 radio Voice Channels above.\n"
             "2. Click the **speech bubble icon** on the Voice Channel to open its built-in text chat.\n"
-            "3. Use `/play <query>` directly inside that VC chat to add songs to the radio queue.\n"
+            "3. Use `/play <song>` directly inside that VC chat to add songs to the radio queue.\n"
             "4. Use `/pause`, `/resume`, `/skip`, `/stop`, `/queue`, and `/nowplaying` inside that VC chat.\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "### 🎤 3. VOICE CHANNEL TEXT-TO-SPEECH (Franklin TTS)\n"
@@ -636,7 +636,7 @@ class MusicCog(commands.Cog):
     async def play(
         self,
         ctx: discord.ApplicationContext,
-        query: discord.Option(str, "Song title or URL (YouTube/SoundCloud)", required=True)
+        song: discord.Option(str, "Song title or URL (YouTube/SoundCloud)", required=True)
     ):
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -658,7 +658,7 @@ class MusicCog(commands.Cog):
             )
             return
 
-        await target_bot.handle_play(ctx, query)
+        await target_bot.handle_play(ctx, song)
 
     @discord.slash_command(name="skip", description="Skip the current song playing on this station")
     async def skip(self, ctx: discord.ApplicationContext):
@@ -777,12 +777,12 @@ class MusicCog(commands.Cog):
     async def music_play(
         self,
         ctx: discord.ApplicationContext,
-        query: discord.Option(str, "Song title or URL (YouTube/SoundCloud)", required=True)
+        song: discord.Option(str, "Song title or URL (YouTube/SoundCloud)", required=True)
     ):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
-        await player.handle_play(ctx, query)
+        await player.handle_play(ctx, song)
 
     @music_group.command(name="pause", description="Pause Franklin Records playback")
     async def music_pause(self, ctx: discord.ApplicationContext):
