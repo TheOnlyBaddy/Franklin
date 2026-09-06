@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
-log = logging.getLogger("architect.db")
+log = logging.getLogger("architect")
 
 # Global engine and session factory — initialised in setup()
 engine: AsyncEngine | None = None
@@ -103,4 +103,4 @@ async def close() -> None:
     global engine
     if engine:
         await engine.dispose()
-        log.info("Database connection closed.")
+        log.debug("Database connection closed.")
