@@ -457,15 +457,33 @@ class ArchitectBot(discord.Bot):
         args_str = f" | {', '.join(args)}" if args else ""
         log.info(f"⚡ [COMMAND] /{cmd_name} by @{ctx.author} ({ctx.author.id}) in #{channel_name}{args_str}")
 
+    async def on_application_command_completion(self, ctx: discord.ApplicationContext) -> None:
+        if getattr(ctx, "action_denied", False):
+            return
+        cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
+        channel_name = getattr(ctx.channel, "name", "DM")
+        log.info(f"✅ [EXECUTED] /{cmd_name} by @{ctx.author} in #{channel_name}")
+
     async def on_command(self, ctx: commands.Context) -> None:
         channel_name = getattr(ctx.channel, "name", "DM")
         log.info(f"⚡ [COMMAND] {ctx.message.content} by @{ctx.author} ({ctx.author.id}) in #{channel_name}")
+
+    async def on_command_completion(self, ctx: commands.Context) -> None:
+        channel_name = getattr(ctx.channel, "name", "DM")
+        log.info(f"✅ [EXECUTED] {ctx.command} by @{ctx.author} in #{channel_name}")
+
+    async def on_command_error(self, ctx: commands.Context, error: commands.CommandError) -> None:
+        cmd_name = getattr(ctx.command, "qualified_name", ctx.message.content.split()[0] if ctx.message.content else "unknown")
+        channel_name = getattr(ctx.channel, "name", "DM")
+        log.error(f"❌ [FAILED] {cmd_name} by @{ctx.author} in #{channel_name} — {error}")
 
     async def on_application_command_error(
         self,
         ctx: discord.ApplicationContext,
         error: discord.DiscordException,
     ) -> None:
+        cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
+        channel_name = getattr(ctx.channel, "name", "DM")
         original_error = getattr(error, "original", error)
 
         # Check if the interaction has expired or is already acknowledged/invalid
@@ -477,7 +495,7 @@ class ArchitectBot(discord.Bot):
                     break
 
         if is_expired_or_ack:
-            log.warning(f"Interaction expired, already acknowledged, or not found for command /{ctx.command}")
+            log.warning(f"⚠️ [EXPIRED] /{cmd_name} by @{ctx.author} in #{channel_name} — Interaction expired or already acknowledged")
             return
 
         from utils.checks import (
@@ -501,6 +519,7 @@ class ArchitectBot(discord.Bot):
                     description=f"The {mention} channel is strictly reserved for the `/status` command.\nPlease run other bot commands in {butler_mention}.",
                     colour=0xE74C3C,
                 )
+                log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for /status")
             elif isinstance(original_error, StatusCommandRestrictedError):
                 bot_status_ch = None
                 if config.Channels.BOT_STATUS:
@@ -513,6 +532,7 @@ class ArchitectBot(discord.Bot):
                     description=f"The `/status` command can **only** be executed in the {mention} channel.",
                     colour=0xC9A84C,
                 )
+                log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Command restricted to {mention}")
             elif isinstance(original_error, ChannelRestrictionError):
                 butler_ch = None
                 if config.Channels.BUTLER_COMMANDS:
@@ -526,37 +546,43 @@ class ArchitectBot(discord.Bot):
                     description=f"Bot commands can only be used in the {mention} channel.",
                     colour=0xC9A84C,
                 )
+                log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel restricted: bot commands must be executed in {mention}")
             elif isinstance(original_error, StaffRestrictionError):
                 embed = discord.Embed(
                     title="🚫  Access Denied",
                     description="This command is for staff only.",
                     colour=0xE74C3C,
                 )
+                log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Staff only")
             elif isinstance(original_error, ModeratorRestrictionError):
                 embed = discord.Embed(
                     title="🚫  Access Denied",
                     description="This command requires Moderator rank or above.",
                     colour=0xE74C3C,
                 )
+                log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Requires Moderator rank or above")
             elif isinstance(original_error, GodfatherRestrictionError):
                 embed = discord.Embed(
                     title="🚫  Access Denied",
                     description="This command is restricted to The Godfather only.",
                     colour=0xE74C3C,
                 )
-            elif isinstance(error, discord.errors.CheckFailure):
+                log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to The Godfather only")
+            elif isinstance(error, discord.errors.CheckFailure) or isinstance(original_error, discord.errors.CheckFailure):
+                err_msg = str(original_error) if str(original_error) else "Required rank not met"
                 embed = discord.Embed(
                     title="🚫  Access Denied",
                     description="You don't have the required rank to use this command.",
                     colour=0xE74C3C,
                 )
+                log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Access Denied: {err_msg}")
             else:
                 if hasattr(original_error, "__traceback__") and original_error.__traceback__:
-                    log.error(f"Command error in /{ctx.command}: {original_error}", exc_info=original_error)
+                    log.error(f"❌ [FAILED] /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}", exc_info=original_error)
                 elif hasattr(error, "__traceback__") and error.__traceback__:
-                    log.error(f"Command error in /{ctx.command}: {error}", exc_info=error)
+                    log.error(f"❌ [FAILED] /{cmd_name} by @{ctx.author} in #{channel_name} — {error}", exc_info=error)
                 else:
-                    log.error(f"Command error in /{ctx.command}: {original_error}")
+                    log.error(f"❌ [FAILED] /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}")
                 embed = discord.Embed(
                     title="Something Went Wrong",
                     description="An unexpected error occurred.",
@@ -569,9 +595,9 @@ class ArchitectBot(discord.Bot):
                 else:
                     await ctx.respond(embed=embed, ephemeral=True)
         except discord.NotFound:
-            log.warning(f"Interaction expired or not found handling error for command /{ctx.command}")
+            log.warning(f"⚠️ [EXPIRED] Interaction expired or not found handling error for command /{cmd_name}")
         except Exception as e:
-            log.error(f"Failed to handle error for command /{ctx.command}: {e}", exc_info=e)
+            log.error(f"❌ [FAILED] Failed to handle error for command /{cmd_name}: {e}", exc_info=e)
 
 
 

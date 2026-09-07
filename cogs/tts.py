@@ -371,12 +371,14 @@ class TTSCog(commands.Cog):
                 colour=0xC9A84C,
             )
             embed.set_footer(text="The Richmen's Estate · TTS System")
-            await ctx.respond(embed=embed, ephemeral=True)
-            log.info(f"{ctx.author} stopped TTS via /tts leave:True in guild {ctx.guild.name}")
+            await ctx.respond("👋 Franklin has left the Voice Channel and TTS is deactivated.", ephemeral=True)
+            log.info(f"✅ [ACTION] /tts (leave) by @{ctx.author} in guild {ctx.guild.name}")
             return
 
         # ── 2. DEFAULT JOIN & VOICE CONFIGURATION Flow ─────────────
         if not ctx.author.voice or not ctx.author.voice.channel:
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /tts by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Must be connected to a voice channel")
             await ctx.respond("❌ You must be connected to a Voice Channel to use `/tts`.", ephemeral=True)
             return
 
@@ -384,6 +386,8 @@ class TTSCog(commands.Cog):
 
         # Enforce that /tts can ONLY be run from inside the Voice Channel's built-in text chat
         if ctx.channel.id != target_vc.id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /tts by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Must be executed inside #{target_vc.name}'s VC chat")
             await ctx.respond(
                 f"❌ `/tts` must be executed inside **{target_vc.name}**'s built-in text chat, not in regular text channels!\n"
                 f"*(Click the speech bubble icon on **{target_vc.name}** to open its chat)*",
@@ -394,6 +398,8 @@ class TTSCog(commands.Cog):
         # Check if allotted 24/7 GTA V radio channel
         if ctx.channel.id in ALLOTTED_RADIO_VCS:
             station_name = ALLOTTED_RADIO_VCS[ctx.channel.id]
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /tts by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Reserved radio channel ({station_name})")
             await ctx.respond(
                 f"❌ **Reserved Radio Channel!**\n"
                 f"Franklin TTS cannot join this Voice Channel because it is permanently reserved for **{station_name}**.\n"
@@ -438,6 +444,7 @@ class TTSCog(commands.Cog):
                 )
                 embed.set_footer(text="The Richmen's Estate · TTS System")
                 await ctx.respond(embed=embed, ephemeral=True)
+                log.info(f"✅ [ACTION] /tts updated voice/preferences for @{ctx.author} in #{target_vc.name}")
                 return
             else:
                 try:
@@ -455,7 +462,8 @@ class TTSCog(commands.Cog):
             try:
                 vc = await target_vc.connect(timeout=15.0, reconnect=True)
             except Exception as e:
-                log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
+                ctx.action_denied = True
+                log.error(f"❌ [FAILED] /tts to connect to VC '{target_vc.name}': {e}")
                 await ctx.respond(f"❌ Failed to join Voice Channel: {e}", ephemeral=True)
                 return
 
@@ -486,7 +494,7 @@ class TTSCog(commands.Cog):
         )
         embed.set_footer(text="The Richmen's Estate · TTS System")
         await ctx.respond(embed=embed, ephemeral=True)
-        log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound strictly to VC chat")
+        log.info(f"✅ [ACTION] /tts joined #{target_vc.name} for @{ctx.author} (Voice: {user_voice_display})")
 
     # ── Programmatic TTS Control ──────────────────────────────────
 

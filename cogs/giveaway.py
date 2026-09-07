@@ -85,7 +85,7 @@ class GiveawayCog(commands.Cog):
         self.bot.loop.create_task(
             self._end_giveaway(msg, prize, winners, ctx.author, delta)
         )
-        log.info(f"{ctx.author} started giveaway: {prize} ({duration})")
+        log.info(f"✅ [ACTION] Giveaway started: '{prize}' ({duration}) by @{ctx.author} in #{target.name}")
 
     async def _end_giveaway(
         self,
@@ -143,7 +143,7 @@ class GiveawayCog(commands.Cog):
                 colour=0xC9A84C,
             )
         )
-        log.info(f"Giveaway ended: {prize} — winners: {[str(w) for w in winners]}")
+        log.info(f"🏆 [ACTION] Giveaway ended: '{prize}' — Winner(s): {[str(w) for w in winners]}")
 
     @giveaway_group.command(name="reroll", description="Reroll a giveaway winner. Staff only.")
     @is_staff()
@@ -156,6 +156,8 @@ class GiveawayCog(commands.Cog):
         try:
             msg = await ctx.channel.fetch_message(int(message_id))
         except (discord.NotFound, ValueError):
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /giveaway reroll by @{ctx.author} — Message ID {message_id} not found")
             await ctx.respond("❌ Could not find that message.", ephemeral=True)
             return
 
@@ -167,6 +169,8 @@ class GiveawayCog(commands.Cog):
                         entrants.append(user)
 
         if not entrants:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /giveaway reroll by @{ctx.author} — No valid entrants found")
             await ctx.respond("❌ No valid entrants found.", ephemeral=True)
             return
 
@@ -178,6 +182,7 @@ class GiveawayCog(commands.Cog):
             )
         )
         await ctx.respond("✅ Rerolled.", ephemeral=True)
+        log.info(f"🎲 [ACTION] Giveaway rerolled by @{ctx.author} — New winner: {winner}")
 
 
 def setup(bot: discord.Bot):

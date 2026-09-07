@@ -105,7 +105,7 @@ class OpenTicketButton(discord.ui.View):
             f"✅ Your ticket has been opened: {thread.mention}",
             ephemeral=True,
         )
-        log.info(f"Ticket opened by {member}")
+        log.info(f"✅ [ACTION] Ticket #{thread.name} opened by @{member}")
 
 
 class TicketControlView(discord.ui.View):
@@ -119,6 +119,7 @@ class TicketControlView(discord.ui.View):
         is_staff_member = any(r.name in STAFF_ROLES for r in member.roles)
 
         if not is_staff_member:
+            log.warning(f"🚫 [DENIED] Ticket claim attempt by non-staff @{member}")
             await interaction.followup.send("❌ Only staff can claim tickets.", ephemeral=True)
             return
 
@@ -129,7 +130,7 @@ class TicketControlView(discord.ui.View):
             )
         )
         await interaction.followup.send("✅ You have claimed this ticket.", ephemeral=True)
-        log.info(f"{member} claimed ticket {interaction.channel.name}")
+        log.info(f"✅ [ACTION] {member} claimed ticket #{interaction.channel.name}")
 
     @discord.ui.button(label="Close Ticket", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="close_ticket")
     async def close_ticket(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
@@ -138,6 +139,7 @@ class TicketControlView(discord.ui.View):
         is_staff_member = any(r.name in STAFF_ROLES for r in member.roles)
 
         if not is_staff_member:
+            log.warning(f"🚫 [DENIED] Ticket close attempt by non-staff @{member}")
             await interaction.followup.send("❌ Only staff can close tickets.", ephemeral=True)
             return
 
@@ -179,8 +181,8 @@ class TicketControlView(discord.ui.View):
                 colour=0xE74C3C,
             )
         )
+        log.info(f"✅ [ACTION] Ticket #{thread.name} closed and archived by {member}")
         await thread.archive(locked=True)
-        log.info(f"{member} closed ticket {thread.name}")
 
 
 class TicketsCog(commands.Cog):

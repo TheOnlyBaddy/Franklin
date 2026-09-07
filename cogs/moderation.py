@@ -282,14 +282,20 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, ALL_STAFF):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /warn on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Staff permission required")
             await ctx.respond("❌ You don't have permission to issue warnings.", ephemeral=True)
             return
 
         if member.bot:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /warn by @{ctx.author} — Cannot warn a bot ({member})")
             await ctx.respond("❌ You cannot warn a bot.", ephemeral=True)
             return
 
         if member.id == ctx.author.id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /warn by @{ctx.author} — Cannot warn self")
             await ctx.respond("❌ You cannot warn yourself.", ephemeral=True)
             return
 
@@ -351,7 +357,7 @@ class ModerationCog(commands.Cog):
             f"✅ **{member.display_name}** warned. Strike **{strike}/5**. {action_taken}",
             ephemeral=True,
         )
-        log.info(f"{ctx.author} warned {member} (strike {strike}) — {reason}")
+        log.info(f"✅ [ACTION] {ctx.author} warned {member} (strike {strike}/5) — {reason}")
 
     # ── /warnings ─────────────────────────────────────────────
 
@@ -364,6 +370,8 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, ALL_STAFF):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /warnings on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Staff only")
             await ctx.respond("❌ Staff only.", ephemeral=True)
             return
 
@@ -378,6 +386,7 @@ class ModerationCog(commands.Cog):
 
         if not warns:
             await ctx.respond(f"✅ **{member.display_name}** has no warnings.", ephemeral=True)
+            log.info(f"✅ [ACTION] {ctx.author} checked warnings for {member} (0 warnings)")
             return
 
         embed = discord.Embed(
@@ -394,6 +403,7 @@ class ModerationCog(commands.Cog):
             )
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed, ephemeral=True)
+        log.info(f"✅ [ACTION] {ctx.author} checked warnings for {member} ({len(warns)} warning(s))")
 
     # ── /clearwarnings ────────────────────────────────────────
 
@@ -406,6 +416,8 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, SENIOR_ADMIN):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /clearwarnings on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Consigliere or above only")
             await ctx.respond("❌ Consigliere or above only.", ephemeral=True)
             return
 
@@ -429,6 +441,7 @@ class ModerationCog(commands.Cog):
         )
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ Cleared **{count}** warning(s) for **{member.display_name}**.", ephemeral=True)
+        log.info(f"✅ [ACTION] {ctx.author} cleared {count} warning(s) for {member}")
 
     # ── /timeout ──────────────────────────────────────────────
 
@@ -443,6 +456,8 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, MOD):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /timeout on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Soldier or above only")
             await ctx.respond("❌ Soldier or above only.", ephemeral=True)
             return
 
@@ -451,6 +466,8 @@ class ModerationCog(commands.Cog):
         try:
             amount = int(duration[:-1])
         except ValueError:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /timeout by @{ctx.author} — Invalid duration format: {duration}")
             await ctx.respond("❌ Invalid duration. Use format: `10m`, `1h`, `12h`, `24h`", ephemeral=True)
             return
 
@@ -461,20 +478,38 @@ class ModerationCog(commands.Cog):
         elif unit == "d":
             delta = timedelta(days=amount)
         else:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /timeout by @{ctx.author} — Invalid duration unit: {unit}")
             await ctx.respond("❌ Use `m` for minutes, `h` for hours, `d` for days.", ephemeral=True)
             return
 
         # Soldiers capped at 1 hour
         if has_any(ctx.author, {ROLE_SOLDIER}) and not has_any(ctx.author, SENIOR_MOD):
             if delta > timedelta(hours=1):
+                ctx.action_denied = True
+                log.warning(f"🚫 [DENIED] /timeout on {member} by @{ctx.author} — Soldiers can only timeout up to 1 hour")
                 await ctx.respond("❌ Soldiers can only timeout up to 1 hour.", ephemeral=True)
                 return
 
         # Enforcers capped at 24 hours
         if has_any(ctx.author, {ROLE_ENFORCER}) and not has_any(ctx.author, ADMIN):
             if delta > timedelta(hours=24):
+                ctx.action_denied = True
+                log.warning(f"🚫 [DENIED] /timeout on {member} by @{ctx.author} — Enforcers can only timeout up to 24 hours")
                 await ctx.respond("❌ Enforcers can only timeout up to 24 hours.", ephemeral=True)
                 return
+
+        if member.id == ctx.author.id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /timeout by @{ctx.author} — Cannot timeout self")
+            await ctx.respond("❌ You cannot timeout yourself.", ephemeral=True)
+            return
+
+        if member.top_role >= ctx.author.top_role and ctx.author.id != ctx.guild.owner_id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /timeout on {member} by @{ctx.author} — Target has equal or higher role")
+            await ctx.respond("❌ You cannot timeout a member with an equal or higher role.", ephemeral=True)
+            return
 
         until = datetime.now(timezone.utc) + delta
 
@@ -491,6 +526,8 @@ class ModerationCog(commands.Cog):
         try:
             await member.timeout(until, reason=reason)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /timeout on {member} by @{ctx.author} — Bot lacks Discord timeout permissions")
             await ctx.respond("❌ Missing permissions to timeout this member.", ephemeral=True)
             return
 
@@ -499,7 +536,7 @@ class ModerationCog(commands.Cog):
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{member.display_name}** timed out for **{duration}**.\n*{dm_note}*", ephemeral=True)
-        log.info(f"{ctx.author} timed out {member} for {duration} — {reason} [{dm_note}]")
+        log.info(f"✅ [ACTION] {ctx.author} timed out {member} for {duration} — {reason} [{dm_note}]")
 
     # ── /untimeout ────────────────────────────────────────────
 
@@ -513,18 +550,23 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, MOD):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /untimeout on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Soldier or above only")
             await ctx.respond("❌ Soldier or above only.", ephemeral=True)
             return
 
         try:
             await member.timeout(None, reason=reason)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /untimeout on {member} by @{ctx.author} — Bot lacks Discord permissions")
             await ctx.respond("❌ Missing permissions.", ephemeral=True)
             return
 
         log_embed = mod_embed("unmute", member, ctx.author, reason)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ Timeout removed from **{member.display_name}**.", ephemeral=True)
+        log.info(f"✅ [ACTION] {ctx.author} removed timeout from {member} — {reason}")
 
     # ── /kick ─────────────────────────────────────────────────
 
@@ -538,7 +580,21 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, SENIOR_MOD):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /kick on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Enforcer or above only")
             await ctx.respond("❌ Enforcer or above only.", ephemeral=True)
+            return
+
+        if member.id == ctx.author.id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /kick by @{ctx.author} — Cannot kick self")
+            await ctx.respond("❌ You cannot kick yourself.", ephemeral=True)
+            return
+
+        if member.top_role >= ctx.author.top_role and ctx.author.id != ctx.guild.owner_id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /kick on {member} by @{ctx.author} — Target has equal or higher role")
+            await ctx.respond("❌ You cannot kick a member with an equal or higher role.", ephemeral=True)
             return
 
         # Send formal luxury DM before kicking while member is still in guild
@@ -556,6 +612,8 @@ class ModerationCog(commands.Cog):
         try:
             await member.kick(reason=reason)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /kick on {member} by @{ctx.author} — Bot lacks Discord permissions to kick this member")
             await ctx.respond("❌ Missing permissions to kick this member.", ephemeral=True)
             return
 
@@ -580,7 +638,7 @@ class ModerationCog(commands.Cog):
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{member.display_name}** has been kicked.\n*{dm_note}*", ephemeral=True)
-        log.info(f"{ctx.author} kicked {member} — {reason} [{dm_note}]")
+        log.info(f"✅ [ACTION] {ctx.author} kicked {member} — {reason} [{dm_note}]")
 
     # ── /ban ──────────────────────────────────────────────────
 
@@ -595,7 +653,21 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, ADMIN):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /ban on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Lawyer or above only")
             await ctx.respond("❌ Lawyer or above only.", ephemeral=True)
+            return
+
+        if member.id == ctx.author.id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /ban by @{ctx.author} — Cannot ban self")
+            await ctx.respond("❌ You cannot ban yourself.", ephemeral=True)
+            return
+
+        if member.top_role >= ctx.author.top_role and ctx.author.id != ctx.guild.owner_id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /ban on {member} by @{ctx.author} — Target has equal or higher role")
+            await ctx.respond("❌ You cannot ban a member with an equal or higher role.", ephemeral=True)
             return
 
         # Send formal luxury DM before banning while member is still in guild
@@ -613,6 +685,8 @@ class ModerationCog(commands.Cog):
         try:
             await member.ban(reason=reason, delete_message_days=delete_days)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /ban on {member} by @{ctx.author} — Bot lacks Discord permissions to ban this member")
             await ctx.respond("❌ Missing permissions to ban this member.", ephemeral=True)
             return
 
@@ -637,7 +711,7 @@ class ModerationCog(commands.Cog):
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{member.display_name}** has been banned.\n*{dm_note}*", ephemeral=True)
-        log.info(f"{ctx.author} banned {member} — {reason} [{dm_note}]")
+        log.info(f"✅ [ACTION] {ctx.author} banned {member} — {reason} [{dm_note}]")
 
     # ── /unban ────────────────────────────────────────────────
 
@@ -651,6 +725,8 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, ADMIN):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /unban by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Lawyer or above only")
             await ctx.respond("❌ Lawyer or above only.", ephemeral=True)
             return
 
@@ -660,12 +736,18 @@ class ModerationCog(commands.Cog):
             self._mark_handled(user.id, "unban")
             await ctx.guild.unban(user, reason=reason)
         except ValueError:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /unban by @{ctx.author} — Invalid user ID: {user_id}")
             await ctx.respond("❌ Invalid user ID.", ephemeral=True)
             return
         except discord.NotFound:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /unban by @{ctx.author} — User ID {user_id} not found or not banned")
             await ctx.respond("❌ User not found or not banned.", ephemeral=True)
             return
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /unban by @{ctx.author} — Bot lacks Discord permissions to unban")
             await ctx.respond("❌ Missing permissions to unban.", ephemeral=True)
             return
 
@@ -688,7 +770,7 @@ class ModerationCog(commands.Cog):
         log_embed = mod_embed("unban", user, ctx.author, reason)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{user}** has been unbanned.", ephemeral=True)
-        log.info(f"{ctx.author} unbanned {user} — {reason}")
+        log.info(f"✅ [ACTION] {ctx.author} unbanned {user} — {reason}")
 
     # ── /purge ────────────────────────────────────────────────
 
@@ -701,11 +783,15 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, MOD):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /purge by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Soldier or above only")
             await ctx.respond("❌ Soldier or above only.", ephemeral=True)
             return
 
         target = ctx.channel
         if not hasattr(target, "purge"):
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /purge by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Channel does not support message purge")
             await ctx.respond("❌ This channel does not support message purging.", ephemeral=True)
             return
 
@@ -713,9 +799,13 @@ class ModerationCog(commands.Cog):
         try:
             deleted = await target.purge(limit=amount)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /purge by @{ctx.author} in #{getattr(target, 'name', 'chat')} — Bot lacks manage messages permission")
             await ctx.respond(f"❌ Permission Denied: I lack permission to manage messages in {target.mention}.", ephemeral=True)
             return
         except discord.HTTPException as e:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /purge by @{ctx.author} in #{getattr(target, 'name', 'chat')} — {e}")
             await ctx.respond(f"❌ Failed to purge messages in {target.mention}: {e}", ephemeral=True)
             return
 
@@ -727,8 +817,7 @@ class ModerationCog(commands.Cog):
         )
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ Deleted **{len(deleted)}** messages in {target.mention}.", ephemeral=True)
-
-
+        log.info(f"✅ [ACTION] {ctx.author} purged {len(deleted)} messages in #{getattr(target, 'name', 'chat')}")
 
     # ── /report ───────────────────────────────────────────────
 
@@ -743,7 +832,10 @@ class ModerationCog(commands.Cog):
 
         channel = ctx.guild.get_channel(CH_REPORTS_INBOX)
         if not channel:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /report by @{ctx.author} — Reports inbox channel not configured")
             await ctx.respond("❌ Reports channel not found. Contact staff directly.", ephemeral=True)
+            return
             return
 
         embed = discord.Embed(
@@ -1179,6 +1271,8 @@ class ModerationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, ADMIN):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /tempban on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Lawyer or above only")
             await ctx.respond("❌ Lawyer or above only.", ephemeral=True)
             return
 
@@ -1186,6 +1280,8 @@ class ModerationCog(commands.Cog):
         try:
             amount = int(duration[:-1])
         except ValueError:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /tempban by @{ctx.author} — Invalid duration format: {duration}")
             await ctx.respond("❌ Invalid duration. Use: 1h, 12h, 1d, 7d", ephemeral=True)
             return
 
@@ -1194,6 +1290,8 @@ class ModerationCog(commands.Cog):
         elif unit == "d":
             delta = timedelta(days=amount)
         else:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /tempban by @{ctx.author} — Invalid duration unit: {unit}")
             await ctx.respond("❌ Use h for hours or d for days. Example: 12h or 7d", ephemeral=True)
             return
 
@@ -1213,6 +1311,8 @@ class ModerationCog(commands.Cog):
         try:
             await member.ban(reason=f"Temp-ban ({duration}) | {reason}", delete_message_days=0)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /tempban on {member} by @{ctx.author} — Bot lacks Discord permissions to ban")
             await ctx.respond("❌ Missing permissions to ban.", ephemeral=True)
             return
 
@@ -1239,7 +1339,7 @@ class ModerationCog(commands.Cog):
         log_embed.add_field(name="Unban At", value=f"<t:{int(unban_at.timestamp())}:R>", inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{member.display_name}** temp-banned for **{duration}**.\n*{dm_note}*", ephemeral=True)
-        log.info(f"{ctx.author} temp-banned {member} for {duration} — {reason} [{dm_note}]")
+        log.info(f"✅ [ACTION] {ctx.author} temp-banned {member} for {duration} — {reason} [{dm_note}]")
 
         # Schedule auto-unban
         self.bot.loop.create_task(self._schedule_unban(ctx.guild, member.id, delta, reason))
@@ -1395,6 +1495,8 @@ class AntiSpamCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not has_any(ctx.author, MOD):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /slowsuggest by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Soldier or above only")
             await ctx.respond("❌ Soldier or above only.", ephemeral=True)
             return
 
@@ -1407,6 +1509,8 @@ class AntiSpamCog(commands.Cog):
                 messages.append(msg.created_at)
 
         if len(messages) < 5:
+            ctx.action_denied = True
+            log.warning(f"🚫 [REJECTED] /slowsuggest on #{target.name} by @{ctx.author} — Insufficient message history (< 5 messages)")
             await ctx.respond("❌ Not enough message history to analyse.", ephemeral=True)
             return
 
@@ -1438,3 +1542,4 @@ class AntiSpamCog(commands.Cog):
         embed.add_field(name="Avg Message Gap", value=f"`{avg_gap:.1f}s` (last 50 messages)", inline=False)
         embed.set_footer(text="Use /slowmode to apply the suggestion · The Richmen's")
         await ctx.respond(embed=embed, ephemeral=True)
+        log.info(f"✅ [ACTION] {ctx.author} ran slowmode analysis on #{target.name} (Suggested: {suggestion}s)")

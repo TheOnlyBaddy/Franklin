@@ -103,8 +103,10 @@ class AdminCog(commands.Cog):
         try:
             await target.send(content=content, embed=embed)
             await ctx.respond(f"✅ Announcement posted to {target.mention}.", ephemeral=True)
-            log.info(f"{ctx.author} posted announcement to #{target.name}: {title}")
+            log.info(f"✅ [ACTION] {ctx.author} posted announcement to #{target.name}: {title}")
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /announce by @{ctx.author} — Bot lacks permission to post in #{target.name}")
             await ctx.respond("❌ Missing permissions to post in that channel.", ephemeral=True)
 
     # ── /lock ─────────────────────────────────────────────────
@@ -125,6 +127,8 @@ class AdminCog(commands.Cog):
         try:
             await target.set_permissions(everyone, send_messages=False, reason=reason)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /lock by @{ctx.author} — Bot lacks permission to lock #{target.name}")
             await ctx.respond("❌ Missing permissions to lock that channel.", ephemeral=True)
             return
 
@@ -143,7 +147,7 @@ class AdminCog(commands.Cog):
         )
         await post_incident(ctx.guild, log_embed)
         await ctx.respond(f"✅ {target.mention} locked.", ephemeral=True)
-        log.info(f"{ctx.author} locked #{target.name} — {reason}")
+        log.info(f"✅ [ACTION] {ctx.author} locked #{target.name} — {reason}")
 
     # ── /unlock ───────────────────────────────────────────────
 
@@ -163,6 +167,8 @@ class AdminCog(commands.Cog):
         try:
             await target.set_permissions(everyone, send_messages=None, reason=reason)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /unlock by @{ctx.author} — Bot lacks permission to unlock #{target.name}")
             await ctx.respond("❌ Missing permissions to unlock that channel.", ephemeral=True)
             return
 
@@ -181,6 +187,7 @@ class AdminCog(commands.Cog):
         )
         await post_incident(ctx.guild, log_embed)
         await ctx.respond(f"✅ {target.mention} unlocked.", ephemeral=True)
+        log.info(f"✅ [ACTION] {ctx.author} unlocked #{target.name} — {reason}")
 
     # ── /slowmode ─────────────────────────────────────────────
 
@@ -200,6 +207,8 @@ class AdminCog(commands.Cog):
         try:
             await target.edit(slowmode_delay=seconds)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /slowmode by @{ctx.author} — Bot lacks permission to set slowmode in #{target.name}")
             await ctx.respond("❌ Missing permissions.", ephemeral=True)
             return
 
@@ -207,7 +216,7 @@ class AdminCog(commands.Cog):
             await ctx.respond(f"✅ Slowmode disabled in {target.mention}.", ephemeral=True)
         else:
             await ctx.respond(f"✅ Slowmode set to **{seconds}s** in {target.mention}.", ephemeral=True)
-        log.info(f"{ctx.author} set slowmode to {seconds}s in #{target.name}")
+        log.info(f"✅ [ACTION] {ctx.author} set slowmode to {seconds}s in #{target.name}")
 
     # ── /setnick ──────────────────────────────────────────────
 
@@ -224,13 +233,17 @@ class AdminCog(commands.Cog):
         try:
             await member.edit(nick=nickname)
         except discord.Forbidden:
+            ctx.action_denied = True
+            log.error(f"❌ [FAILED] /setnick by @{ctx.author} on {member} — Bot lacks permission to edit nickname")
             await ctx.respond("❌ Cannot change nickname for this member — they may outrank the bot.", ephemeral=True)
             return
 
         if nickname:
             await ctx.respond(f"✅ **{member.display_name}**'s nickname set to **{nickname}**.", ephemeral=True)
+            log.info(f"✅ [ACTION] {ctx.author} changed {member}'s nickname to '{nickname}'")
         else:
             await ctx.respond(f"✅ **{member.name}**'s nickname reset.", ephemeral=True)
+            log.info(f"✅ [ACTION] {ctx.author} reset {member}'s nickname")
 
     # ── /memberinfo ───────────────────────────────────────────
 

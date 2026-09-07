@@ -179,9 +179,9 @@ async def assign_castaway_if_needed(member: discord.Member, guild: discord.Guild
     if not has_any_rank:
         try:
             await member.add_roles(castaway, reason="First role claim — Level 0 Castaway")
-            log.info(f"Assigned Castaway to {member} via claim-your-status")
+            log.info(f"✅ [ACTION] Assigned Castaway to {member} via claim-your-status")
         except discord.Forbidden:
-            log.error(f"Missing permissions to assign Castaway to {member}")
+            log.error(f"❌ [FAILED] Missing permissions to assign Castaway to {member}")
 
 
 # ── Button View Builders ──────────────────────────────────────
@@ -213,6 +213,7 @@ def _role_button(role_id: int, emoji: str, label: str, style=discord.ButtonStyle
 
             if role in member.roles:
                 await member.remove_roles(role, reason="Self-removed via role menu")
+                log.info(f"🔄 [ACTION] Removed role '{role.name}' from {member} via role menu")
                 
                 # If they removed a game role, also remove their rank roles for that game to be clean!
                 all_game_ranks = []
@@ -239,6 +240,7 @@ def _role_button(role_id: int, emoji: str, label: str, style=discord.ButtonStyle
                 await interaction.followup.send(f"✅ **{role.name}** removed from your profile.", ephemeral=True)
             else:
                 await member.add_roles(role, reason="Self-assigned via role menu")
+                log.info(f"✅ [ACTION] Assigned role '{role.name}' to {member} via role menu")
                 
                 # Auto-assign Gamer role if they add any specific game role
                 if self._role_id in (Roles.GTA, Roles.VALORANT, Roles.MINECRAFT):
@@ -324,6 +326,7 @@ def _exclusive_role_button(role_id: int, emoji: str, label: str, exclusive_ids: 
 
             if role in member.roles:
                 await member.remove_roles(role, reason="Self-removed via role menu")
+                log.info(f"🔄 [ACTION] Removed exclusive role '{role.name}' from {member}")
                 await interaction.followup.send(f"✅ **{role.name}** removed from your profile.", ephemeral=True)
                 return
 
@@ -333,6 +336,7 @@ def _exclusive_role_button(role_id: int, emoji: str, label: str, exclusive_ids: 
                 await member.remove_roles(*to_remove, reason="Exclusive role group — replacing")
 
             await member.add_roles(role, reason="Self-assigned via exclusive role menu")
+            log.info(f"✅ [ACTION] Assigned exclusive role '{role.name}' to {member}")
             await interaction.followup.send(f"✅ You are now **{role.name}**.", ephemeral=True)
 
     return ExclusiveRoleButton()
@@ -417,6 +421,7 @@ class RankButton(discord.ui.Button):
             
             if self.role not in member.roles:
                 await member.add_roles(self.role, reason=f"Self-assigned {self.game_name} rank role")
+                log.info(f"✅ [ACTION] Assigned {self.game_name} rank '{self.role.name}' to {member}")
                 await interaction.followup.send(
                     f"✅ **{self.role.name}** has been added to your profile!",
                     ephemeral=True
@@ -427,6 +432,7 @@ class RankButton(discord.ui.Button):
                     ephemeral=True
                 )
         except discord.Forbidden:
+            log.error(f"❌ [FAILED] Missing permissions to modify {self.game_name} rank for {member}")
             await interaction.followup.send(
                 "❌ I don't have permission to modify your roles. Please check my bot role hierarchy position.",
                 ephemeral=True
@@ -462,11 +468,13 @@ class ClearRankButton(discord.ui.Button):
         if roles_to_remove:
             try:
                 await member.remove_roles(*roles_to_remove, reason=f"Self-cleared {self.game_name} rank via button")
+                log.info(f"🔄 [ACTION] Cleared {self.game_name} rank roles for {member}")
                 await interaction.followup.send(
                     f"✅ Removed your **{self.game_name.upper()}** rank role from your profile.",
                     ephemeral=True
                 )
             except discord.Forbidden:
+                log.error(f"❌ [FAILED] Missing permissions to clear {self.game_name} rank for {member}")
                 await interaction.followup.send(
                     "❌ I don't have permission to modify your roles. Please contact an admin.",
                     ephemeral=True
@@ -537,6 +545,7 @@ def _gender_role_button(role_key: int, emoji: str, label: str):
             
             if role in member.roles:
                 await member.remove_roles(role, reason="Self-removed gender role")
+                log.info(f"🔄 [ACTION] Removed gender role '{role.name}' from {member}")
                 await interaction.followup.send(f"✅ **{role.name}** removed from your profile.", ephemeral=True)
                 return
                 
@@ -552,6 +561,7 @@ def _gender_role_button(role_key: int, emoji: str, label: str):
                 await member.remove_roles(*to_remove, reason="Exclusive gender group — replacing")
                 
             await member.add_roles(role, reason="Self-assigned gender role")
+            log.info(f"✅ [ACTION] Assigned gender role '{role.name}' to {member}")
             await interaction.followup.send(f"✅ You are now **{role.name}**.", ephemeral=True)
             
     return GenderRoleButton()

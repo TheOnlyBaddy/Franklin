@@ -679,6 +679,8 @@ class MusicCog(commands.Cog):
         is_music_cmd_ch = (music_ch_id and ctx.channel.id == music_ch_id) or ("music-commands" in getattr(ctx.channel, "name", "").lower()) or ("the-deck" in getattr(ctx.channel, "name", "").lower())
 
         if not is_music_cmd_ch and not is_vc_chat:
+            ctx.action_denied = True
+            log.warning(f"🚫 [BLOCKED] /{getattr(ctx.command, 'qualified_name', ctx.command)} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Restricted to #the-deck or VC chat")
             await ctx.respond(
                 "❌ **Command Restricted!**\n"
                 f"Franklin Records `/music` commands can be executed in <#{music_ch_id}> or inside your Voice Channel's built-in chat!\n"
@@ -689,6 +691,8 @@ class MusicCog(commands.Cog):
 
         # Author must be connected to a Voice Channel
         if not ctx.author.voice or not ctx.author.voice.channel:
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /{getattr(ctx.command, 'qualified_name', ctx.command)} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — User not connected to any voice channel")
             await ctx.respond(
                 "❌ You must be connected to a Voice Channel for Franklin Records to join!",
                 ephemeral=True
@@ -699,6 +703,8 @@ class MusicCog(commands.Cog):
         target_vc = ctx.author.voice.channel
         if target_vc.id in ALLOTTED_RADIO_VCS:
             station_name = ALLOTTED_RADIO_VCS[target_vc.id]
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /{getattr(ctx.command, 'qualified_name', ctx.command)} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Channel is permanently reserved for {station_name}")
             await ctx.respond(
                 f"❌ **Reserved Radio Channel!**\n"
                 f"Franklin Records cannot join **{target_vc.name}** because it is permanently reserved for **{station_name}**.\n"
@@ -742,6 +748,8 @@ class MusicCog(commands.Cog):
     ) -> None:
         target_bot = self._get_target_station(ctx)
         if not target_bot:
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /play by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Not in a designated 24/7 radio station voice channel")
             await ctx.respond(
                 "❌ **Wrong Radio Station Channel!**\n"
                 "The `/play` command is for designated 24/7 Radio Voice Channels:\n"
@@ -754,11 +762,15 @@ class MusicCog(commands.Cog):
             return
 
         if not target_bot.is_in_assigned_vc(ctx.author):
+            ctx.action_denied = True
+            log.warning(f"🚫 [DENIED] /play by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Must be connected inside {target_bot.station_name}")
             await ctx.respond(
                 f"❌ You must be connected inside **{target_bot.station_name}** (<#{target_bot.channel_id}>) to use station controls!",
                 ephemeral=True
             )
             return
+
+        log.info(f"✅ [ACTION] /play ({action}) by @{ctx.author} on {target_bot.station_name}")
 
         if action == "play":
             if not song:
@@ -964,29 +976,42 @@ class MusicCog(commands.Cog):
             action = "play"
 
         if action == "join":
+            log.info(f"✅ [ACTION] /music (join) by @{ctx.author} in #{getattr(ctx.author.voice.channel, 'name', 'VC')}")
             await self.music_join(ctx)
         elif action == "play":
             if not song:
+                ctx.action_denied = True
+                log.warning(f"🚫 [REJECTED] /music by @{ctx.author} — Missing song title or URL")
                 await ctx.respond("❌ Please provide a song title or URL to play: `/music song:<title>`.", ephemeral=True)
                 return
+            log.info(f"✅ [ACTION] /music (play) by @{ctx.author} in #{getattr(ctx.author.voice.channel, 'name', 'VC')}: {song}")
             await self.music_play(ctx, song=song)
         elif action == "pause":
+            log.info(f"✅ [ACTION] /music (pause) by @{ctx.author}")
             await self.music_pause(ctx)
         elif action == "resume":
+            log.info(f"✅ [ACTION] /music (resume) by @{ctx.author}")
             await self.music_resume(ctx)
         elif action == "skip":
+            log.info(f"✅ [ACTION] /music (skip) by @{ctx.author}")
             await self.music_skip(ctx)
         elif action == "stop":
+            log.info(f"✅ [ACTION] /music (stop) by @{ctx.author}")
             await self.music_stop(ctx)
         elif action == "queue":
+            log.info(f"✅ [ACTION] /music (queue) by @{ctx.author}")
             await self.music_queue(ctx)
         elif action == "nowplaying":
+            log.info(f"✅ [ACTION] /music (nowplaying) by @{ctx.author}")
             await self.music_nowplaying(ctx)
         elif action == "loop":
+            log.info(f"✅ [ACTION] /music (loop) by @{ctx.author}")
             await self.music_loop(ctx)
         elif action == "leave":
+            log.info(f"✅ [ACTION] /music (leave) by @{ctx.author}")
             await self.music_leave(ctx)
         else:
+            log.info(f"✅ [ACTION] /music (join) by @{ctx.author}")
             await self.music_join(ctx)
 
     @discord.slash_command(
