@@ -181,6 +181,13 @@ CATEGORIES = {
         "description": "The central hub for gamers, squad coordination, industry news, and free game drops.",
         "text_channels": [
             {
+                "id": Channels.GAME_BRIEFING,
+                "name": "the-briefing",
+                "emoji": "🎮",
+                "purpose": "Game Floor navigation, cross-platform protocols, squad standards & loot guides.",
+                "guidelines": "Check here before queuing LFG squads or claiming promotional keys.",
+            },
+            {
                 "id": Channels.GAME_FLOOR_GENERAL,
                 "name": "game-floor-general",
                 "emoji": "🎮",
@@ -327,14 +334,14 @@ CATEGORIES = {
         "text_channels": [
             {
                 "id": Channels.MUSIC_COMMANDS_INFO,
-                "name": "music-commands-info",
+                "name": "the-playbook",
                 "emoji": "🎵",
                 "purpose": "Guide and cheat-sheet for Franklin Records (`/music`) and 24/7 radio bots.",
-                "guidelines": "Read-only guide channel. Use `#music-commands` to execute playback requests.",
+                "guidelines": "Read-only guide channel. Use `#the-deck` to execute playback requests.",
             },
             {
                 "id": Channels.MUSIC_COMMANDS,
-                "name": "music-commands",
+                "name": "the-deck",
                 "emoji": "🎼",
                 "purpose": "Jukebox command terminal to queue, skip, loop, and control music playback.",
                 "guidelines": "Keep all music queue commands inside this channel.",
@@ -370,6 +377,13 @@ CATEGORIES = {
         "color": 0xF1C40F,
         "description": "Interactive bot minigames, virtual economy, anime RPG, and birthday celebrations.",
         "text_channels": [
+            {
+                "id": Channels.ARCADE_HOUSE_RULES,
+                "name": "house-rules",
+                "emoji": "🎲",
+                "purpose": "Casino wagering guidelines, bot command manuals, and anti-macro fair play rules.",
+                "guidelines": "Review before placing wagers in #casino or grinding bot economies.",
+            },
             {
                 "id": Channels.CASINO,
                 "name": "casino",
@@ -567,6 +581,13 @@ CATEGORIES = {
         "color": 0xC9A84C,
         "description": "Server-wide community tournaments, competitive games, stage events, and setup wars.",
         "text_channels": [
+            {
+                "id": Channels.COMPETITION_HANDBOOK,
+                "name": "competition-handbook",
+                "emoji": "🏆",
+                "purpose": "Championship regulations, community game night schedules, and 48h prize claim rules.",
+                "guidelines": "Official rulebook governing all competitive tournaments and community events.",
+            },
             {
                 "id": Channels.EVENT_CALENDAR,
                 "name": "event-calendar",
