@@ -525,6 +525,19 @@ class ArchitectBot(discord.Bot):
 async def main() -> None:
     setup_logging()
 
+    # Configure custom asyncio exception handler to suppress harmless voice-poller / closing-transport noise
+    loop = asyncio.get_running_loop()
+    def _asyncio_exception_handler(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+        exc = context.get("exception")
+        if isinstance(exc, (aiohttp.ClientConnectionResetError, aiohttp.ServerDisconnectedError, ConnectionResetError, BrokenPipeError)):
+            return
+        msg = str(context.get("message", ""))
+        if "Cannot write to closing transport" in msg or "closing transport" in str(exc):
+            return
+        loop.default_exception_handler(context)
+
+    loop.set_exception_handler(_asyncio_exception_handler)
+
     if not config.TOKEN:
         log.critical("❌  DISCORD_TOKEN is not set in .env")
         sys.exit(1)
