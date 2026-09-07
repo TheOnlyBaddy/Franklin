@@ -243,7 +243,7 @@ async def post_estate_news_bulletin(target: discord.abc.Messageable, guild: disc
 
 
 async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:
-    """Send the official master Estate Directory & Compass to #estate-guide, pointing directly to all category guides."""
+    """Send the sleek, compact Master Estate Directory & Compass to #estate-guide, pointing to all category guides."""
     guild_id = guild.id
 
     defaults = {
@@ -263,7 +263,6 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
         "rank-board": config.Channels.RANK_BOARD,
         "faq": config.Channels.FAQ,
         "support": config.Channels.SUPPORT,
-        "welcome": config.Channels.GRAND_ENTRANCE,
         "guide": config.Channels.ESTATE_GUIDE,
     }
 
@@ -272,199 +271,115 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
         if ch_id:
             ch = guild.get_channel(ch_id)
             if ch:
-                return f"{ch.mention} (`#{ch.name}`)"
+                return f"{ch.mention}"
             return f"<#{ch_id}>"
         for channel in guild.text_channels:
             clean_name = channel.name.lower().replace("-", "").replace("_", "")
             clean_key = key.lower().replace("-", "").replace("_", "")
             if clean_key in clean_name:
-                return f"{channel.mention} (`#{channel.name}`)"
+                return f"{channel.mention}"
         return f"`#{key}`"
 
     embeds = []
 
-    # 1. Master Compass Header Card
-    header_embed = discord.Embed(
-        title="🏰  THE RICHMEN'S ESTATE — MASTER COMPASS & DIRECTORY",
+    # 1. Sleek Master Directory Embed
+    dir_embed = discord.Embed(
+        title="🏰  THE RICHMEN'S ESTATE — MASTER DIRECTORY",
         description=(
-            "Welcome to **The Richmen's Estate**, the premier luxury-grade sanctuary engineered exclusively for "
-            "high-tier gamers, hardware architects, content creators, and streamers.\n\n"
-            "⚜️  **THE ESTATE ARCHITECTURE**\n"
-            "Our community operates on a standard of visual excellence, clean organization, and high-status camaraderie. "
-            "To prevent clutter and maintain pristine decorum, **every category wing across the Estate is governed by its own official Guide & Codex channel**.\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🧭 *Use this Master Compass to navigate through the Estate wings. Click on any category guide below for complete room protocols, command manuals, and guidelines.*"
+            "Welcome to **The Richmen's Estate**. To preserve clean server architecture and prevent clutter, "
+            "every specialized wing across the estate is governed by its own official Guide & Codex channel.\n\n"
+            "🧭 *Explore the category directory below to navigate the Estate and access dedicated room manuals:*\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━"
         ),
         colour=0xC9A84C,
     )
+
+    dir_embed.add_field(
+        name="🏛️  GATEWAYS, IDENTITY & SANCTUM",
+        value=(
+            f"• 📜 **The Constitution** ➔ {get_link('constitution')}\n"
+            "  *Supreme legal charter, anti-toxicity rules & decorum bylaws.*\n"
+            f"• 🔐 **Identity Gate & Registry** ➔ {get_link('verify')} · {get_link('claim-status')}\n"
+            "  *Verification gateway & resident role customization.*\n"
+            f"• 💎 **The Vault Perks** ➔ {get_link('vault-perks')}\n"
+            "  *Server Booster benefits, 2x XP multiplier & private suites.*"
+        ),
+        inline=False,
+    )
+
+    dir_embed.add_field(
+        name="🎮  GAMING, AUDIO & HARDWARE",
+        value=(
+            f"• 🎮 **The Briefing Room** ➔ {get_link('the-briefing')}\n"
+            "  *Cross-platform LFG squads, game floors & free loot radar.*\n"
+            f"• 🎵 **The Audio Playbook** ➔ {get_link('the-playbook')}\n"
+            "  *Franklin Records manual (`/music`) & 24/7 GTA radio.*\n"
+            f"• 📐 **The Setup Directory** ➔ {get_link('setup-directory')}\n"
+            "  *Battlestation submission criteria & weekly voting.*"
+        ),
+        inline=False,
+    )
+
+    dir_embed.add_field(
+        name="🥂  SOCIAL, ENTERTAINMENT & PRIZES",
+        value=(
+            f"• 🤖 **Butler's Quarters & Ranks** ➔ {get_link('butler-commands')} · {get_link('rank-board')}\n"
+            "  *Bot command salon & live Citizen Ascension leaderboard.*\n"
+            f"• 🎲 **The Arcade House Rules** ➔ {get_link('house-rules')}\n"
+            "  *Casino wagering rules & bot minigame command cheat-sheets.*\n"
+            f"• 📋 **Imperial Giveaway Codex** ➔ {get_link('giveaway-info')}\n"
+            "  *Giveaway regulations, entry prerequisites & prize claims.*"
+        ),
+        inline=False,
+    )
+
+    dir_embed.add_field(
+        name="🏆  COMPETITIONS, BROADCASTS & SUPPORT",
+        value=(
+            f"• 🏆 **The Competition Handbook** ➔ {get_link('competition-handbook')}\n"
+            "  *Tournament brackets, cash/nitro prizes & party game nights.*\n"
+            f"• 📌 **Creator Spotlight & Broadcasts** ➔ {get_link('spotlight-info')} · {get_link('broadcast-alerts')}\n"
+            "  *Partner creator streams, live alerts & audience discussion.*\n"
+            f"• 🎟️ **Concierge Desk & FAQ** ➔ {get_link('faq')} · {get_link('support')}\n"
+            "  *Knowledge base & confidential support ticket creation.*"
+        ),
+        inline=False,
+    )
+
     if config.RULES_TOP_GIF:
-        header_embed.set_image(url=config.RULES_TOP_GIF)
+        dir_embed.set_image(url=config.RULES_TOP_GIF)
     if guild.icon:
-        header_embed.set_thumbnail(url=guild.icon.url)
-    header_embed.set_footer(text="The Richmen's Estate · Master Navigation Hub", icon_url=guild.icon.url if guild.icon else None)
-    embeds.append(header_embed)
+        dir_embed.set_thumbnail(url=guild.icon.url)
+    dir_embed.set_footer(text="The Richmen's Estate · Master Navigation Hub", icon_url=guild.icon.url if guild.icon else None)
+    embeds.append(dir_embed)
 
-    # 2. Executive Gateways & Identity Card
-    gateways_embed = discord.Embed(
-        title="🏛️  EXECUTIVE GATEWAYS, IDENTITY & SANCTUM",
+    # 2. Concise Citizen Standings & Permanent Gateway Card
+    standings_embed = discord.Embed(
+        title="👑  CITIZEN STANDINGS & ESTATE ACCESS",
         description=(
-            "*The foundational wings governing server entry, citizen credentials, and patron privileges:*\n\n"
-            f"📜 **The Estate Bylaws & Decorum** ➔ {get_link('constitution')}\n"
-            "• **The Supreme Constitution.** Master legal codex, zero-tolerance anti-toxicity charter, hygiene policies, and staff enforcement mandates. All citizens are bound by this code.\n\n"
-            f"🔐 **Identity Gateways & Registries** ➔ {get_link('verify')} & {get_link('claim-status')}\n"
-            "• **Verification & Role Registry.** Cross the automated security gate to unlock the estate halls, then visit the registry to select your gaming titles, platform tags, geographical regions, and notification pings.\n\n"
-            f"💎 **The Booster Sanctum & VIP Perks** ➔ {get_link('vault-perks')}\n"
-            "• **The Patron Benefits Codex.** Dedicated catalog for server boosters and investors. Details **2x XP multipliers**, custom hoisted roles, 384kbps lossless voice lounges, and private salon access in `#vault-chat`."
-        ),
-        colour=0xC9A84C,
-    )
-    if guild.icon:
-        gateways_embed.set_thumbnail(url=guild.icon.url)
-    gateways_embed.set_footer(text="The Richmen's Estate · Gateways & Identity", icon_url=guild.icon.url if guild.icon else None)
-    embeds.append(gateways_embed)
-
-    # 3. Social Commons & Entertainment Wings
-    social_embed = discord.Embed(
-        title="🥂  SOCIAL COMMONS, CASINO & PRIZES",
-        description=(
-            "*The premier gathering corridors for conversation, minigames, and luxury giveaways:*\n\n"
-            f"🤖 **Social Parlor & Ascension** ➔ {get_link('butler-commands')} & {get_link('rank-board')}\n"
-            "• **The Butler's Quarters & Leaderboard.** Run all bot commands, queries, and minigames in Butler Commands to keep general lounges clean. Monitor the real-time server ascension leaderboard in Rank Board.\n\n"
-            f"🎲 **The Arcade & High-Stakes Casino** ➔ {get_link('house-rules')}\n"
-            "• **The House Rules & Bot Codex.** Complete wagering guidelines, command manuals for OwO, Dank Memer, Pokémon, Ship, Truth or Dare, and the community birthday registry.\n\n"
-            f"📋 **Imperial Giveaways & Draws** ➔ {get_link('giveaway-info')}\n"
-            "• **Imperial Prize Protocol.** Transparent giveaway regulations, verified entry requirements, 48-hour prize claim protocols via Concierge, and the permanent Hall of Fortune."
-        ),
-        colour=0xC9A84C,
-    )
-    if guild.icon:
-        social_embed.set_thumbnail(url=guild.icon.url)
-    social_embed.set_footer(text="The Richmen's Estate · Social & Entertainment", icon_url=guild.icon.url if guild.icon else None)
-    embeds.append(social_embed)
-
-    # 4. Gaming, Audio & Hardware Wings
-    gaming_embed = discord.Embed(
-        title="🎮  GAME FLOORS, AUDIO NETWORK & HARDWARE LAB",
-        description=(
-            "*Dedicated suites engineered for competitive players, audiophiles, and PC builders:*\n\n"
-            f"🎮 **Game Floor Operations & LFG** ➔ {get_link('the-briefing')}\n"
-            "• **The Briefing Room.** Cross-platform LFG squad recruitment protocols, matchmaking standards, dedicated floors for **GTA**, **Valorant**, and **Minecraft**, plus automated radars for 100% free games, sales, and news.\n\n"
-            f"🎵 **The Music Locker & Radio Network** ➔ {get_link('the-playbook')}\n"
-            "• **The Audio Playbook.** Official DJ command manual for **Franklin Records** (`/music`), playback queues in `#the-deck`, and interactive tuner for the 24/7 GTA V Radio Stations (Los Santos, West Coast Classics, Non-Stop Pop).\n\n"
-            f"📐 **The Setup Lounge & Battlestations** ➔ {get_link('setup-directory')}\n"
-            "• **The Setup Directory.** Photography submission standards for Gaming, Office, and Creator workspaces, PC part-picking advisory, cable management reviews, and the weekly Setup Champion honor roll."
-        ),
-        colour=0xC9A84C,
-    )
-    if guild.icon:
-        gaming_embed.set_thumbnail(url=guild.icon.url)
-    gaming_embed.set_footer(text="The Richmen's Estate · Gaming & Hardware", icon_url=guild.icon.url if guild.icon else None)
-    embeds.append(gaming_embed)
-
-    # 5. Competitions, Broadcasts & Concierge
-    arenas_embed = discord.Embed(
-        title="🏆  TOURNAMENT ARENA, BROADCASTS & SUPPORT",
-        description=(
-            "*Official competitive stages, partner broadcast suites, and administrative support desks:*\n\n"
-            f"🏆 **Championships & Live Events** ➔ {get_link('competition-handbook')}\n"
-            "• **The Competition Handbook.** Official tournament rulebook, bracket registrations, cash/nitro prize distribution policies, community game night schedules, and the permanent Hall of Champions.\n\n"
-            f"📌 **Creator Spotlight & Broadcast House** ➔ {get_link('spotlight-info')} & {get_link('broadcast-alerts')}\n"
-            "• **Creator Hub & Live Alerts.** Partner creator broadcast suites for **Manket**, **KnownasDK**, and **TheOnlyBaddy**, real-time live dispatches, on-air audience chat, and production studio green rooms.\n\n"
-            f"❓ **Concierge Services & Resident Inquiries** ➔ {get_link('faq')} & {get_link('support')}\n"
-            "• **Knowledge Base & Support Desk.** Comprehensive FAQ covering roles, permissions, and estate systems. Open confidential support tickets for billing, reports, or administrative assistance."
-        ),
-        colour=0xC9A84C,
-    )
-    if guild.icon:
-        arenas_embed.set_thumbnail(url=guild.icon.url)
-    arenas_embed.set_footer(text="The Richmen's Estate · Competitions & Concierge", icon_url=guild.icon.url if guild.icon else None)
-    embeds.append(arenas_embed)
-
-    # 6. Citizen Standing & Roles Card
-    roles_embed = discord.Embed(
-        title="👥  CITIZEN STANDINGS & ROLE PRIVILEGES",
-        description=(
-            "*Your standing reflects your progression, trust, and privileges within the Estate:*\n\n"
-            f"👤  **Stranger (Unverified)**\n"
-            f"• Temporary admission holding status upon joining.\n"
-            f"• Access strictly limited to public entry gates. Complete verification in {get_link('verify')} to unlock.\n\n"
-            f"🤝  **Gentlemen (Verified Citizen)**\n"
-            f"• The recognized baseline citizenship of the Estate.\n"
-            f"• Full reading and speaking rights across all general lounges, gaming floors, bot chambers, and voice lobbies.\n\n"
-            f"🚀  **Patron (Server Booster)**\n"
-            f"• The elite benefactor tier awarded to residents boosting the server.\n"
-            f"• Hoisted role standing, custom color selection, media & sticker embedding rights.\n"
-            f"• Exclusive access to private Vault channels and high-fidelity 384kbps voice suites.\n"
-            f"• Earn experience points at twice the speed (**2x XP Multiplier**)."
-        ),
-        colour=0xC9A84C,
-    )
-    if guild.icon:
-        roles_embed.set_thumbnail(url=guild.icon.url)
-    roles_embed.set_footer(text="The Richmen's Estate · Citizen Standings", icon_url=guild.icon.url if guild.icon else None)
-    embeds.append(roles_embed)
-
-    # 7. Citizenship Rank & Progression Card
-    rank_embed = discord.Embed(
-        title="⚔️  CITIZENSHIP RANK SYSTEM & ASCENSION",
-        description=(
-            "*Active participation across the Estate's text and voice suites earns experience points (XP), advancing your standing:*\n\n"
-            "📈  **THE HIERARCHY OF ASCENSION**\n"
-            "• **Castaway** (Lvl 0) ➔ **Deckhand** (Lvl 1) ➔ **Cabin Boy** (Lvl 5)\n"
-            "• **Rookie** (Lvl 10) ➔ **Supernova** (Lvl 15) ➔ **Vice Admiral** (Lvl 20)\n"
-            "• **Fleet Admiral** (Lvl 25) ➔ **Warlord** (Lvl 30) ➔ **Yonko** (Lvl 35)\n"
-            "• 👑 **The King of The Richmen's** (Lvl 40)\n\n"
-            "🎙️  **Voice Suite Telemetry**\n"
-            "Active time in voice lounges generates passive XP periodically. Streaming or socializing accelerates your ascent!\n\n"
-            "📉  **Inactivity Decay Bylaw**\n"
-            "Citizenship demands active presence. Residents remaining completely silent or inactive for more than **30 days** are assessed a **2% weekly XP decay**."
-        ),
-        colour=0xC9A84C,
-    )
-    if guild.icon:
-        rank_embed.set_thumbnail(url=guild.icon.url)
-    rank_embed.set_footer(text="The Richmen's Estate · Progression System", icon_url=guild.icon.url if guild.icon else None)
-    embeds.append(rank_embed)
-
-    # 8. Staff Governance & Administration Card
-    staff_embed = discord.Embed(
-        title="🛡️  ESTATE COMMAND & GOVERNANCE HIERARCHY",
-        description=(
-            "*The Estate Administration is charged with maintaining decorum, server security, and compliance with the bylaws:*\n\n"
-            "👑  **The Executive Command**\n"
-            "• **The Godfather** ➔ Server Founder & Supreme Commander. Oversees community architecture and supreme estate governance.\n"
-            "• **The Underboss** ➔ Executive Administrator. Directs operational workflows, bot networks, and staff management.\n"
-            "• **The Consigliere** ➔ Senior Counselor & Advisor. Directs legal mediation, dispute arbitration, and staff ethics.\n\n"
-            "💼  **The Administration & Security Corp**\n"
-            "• **The Lawyer** ➔ Senior Auditor & Appeals Magistrate. Conducts disciplinary audits and formal punishment appeals.\n"
-            "• **The Enforcer** ➔ Lead Security Operations. Manages incident responses, security enforcement, kicks, and server lockdowns.\n"
-            "• **The Soldier** ➔ Frontline Moderation. Enforces chat hygiene, assists residents, and moderates social lobbies.\n"
-            "• **The Associate** ➔ Apprentice Moderator. Staff in active training under senior officers.\n"
-            "• **The Prospect** ➔ Staff Candidate. Exemplary residents being evaluated for appointment to the administration."
-        ),
-        colour=0xC9A84C,
-    )
-    if guild.icon:
-        staff_embed.set_thumbnail(url=guild.icon.url)
-    staff_embed.set_footer(text="The Richmen's Estate · Governance Hierarchy", icon_url=guild.icon.url if guild.icon else None)
-    embeds.append(staff_embed)
-
-    # 9. Important Links & Estate Gateway Card
-    footer_embed = discord.Embed(
-        title="🔗  ESTATE CITIZENSHIP & PERMANENT GATEWAYS",
-        description=(
-            f"• **Permanent Server Invitation:** {config.SERVER_INVITE}\n"
-            f"• **Supreme Legal Code:** {get_link('constitution')}\n"
-            f"• **Resident Inquiries & Help:** {get_link('support')}\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "📜 *We recommend pinning this directory for reference. Welcome to luxury, citizen!*"
+            "👥  **CITIZEN STANDINGS**\n"
+            f"• **Stranger** ➔ Temporary entry tier. Authenticate in {get_link('verify')} to unlock.\n"
+            "• **Gentlemen** ➔ Verified citizen with full text & voice lounge access.\n"
+            "• **Patron** ➔ Elite Server Booster (2x XP multiplier, hoisted badge, custom colors).\n\n"
+            "📈  **ASCENSION LEVELS (10 TIERS)**\n"
+            "`Castaway (0)` ➔ `Deckhand (1)` ➔ `Cabin Boy (5)` ➔ `Rookie (10)` ➔ `Supernova (15)` ➔ `Vice Admiral (20)` ➔ `Fleet Admiral (25)` ➔ `Warlord (30)` ➔ `Yonko (35)` ➔ `👑 King (40)`\n"
+            "*Earn XP naturally by conversing in text & voice lounges.*\n\n"
+            "🛡️  **ESTATE GOVERNANCE**\n"
+            f"Governed by **The Godfather**, **The Underboss**, and **The Administration**. "
+            f"Questions, reports, or appeals can be submitted confidentially via {get_link('support')}.\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"🔗  **Permanent Server Invite:** {config.SERVER_INVITE}\n\n"
+            "📜 *Pin this directory for quick navigation. Welcome to luxury, citizen!*"
         ),
         colour=0xC9A84C,
     )
-    footer_embed.set_footer(text="The Richmen's Estate · Est. 2024", icon_url=guild.icon.url if guild.icon else None)
     if config.RULES_BOTTOM_GIF:
-        footer_embed.set_image(url=config.RULES_BOTTOM_GIF)
-    embeds.append(footer_embed)
+        standings_embed.set_image(url=config.RULES_BOTTOM_GIF)
+    if guild.icon:
+        standings_embed.set_thumbnail(url=guild.icon.url)
+    standings_embed.set_footer(text="The Richmen's Estate · Est. 2024", icon_url=guild.icon.url if guild.icon else None)
+    embeds.append(standings_embed)
 
     for embed in embeds:
         await target.send(embed=embed)
