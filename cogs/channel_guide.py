@@ -14,7 +14,7 @@ from config import Channels, Roles, Colours
 from utils.checks import is_staff, check_is_staff
 from cogs.auto_poster import MANAGED_CHANNELS
 
-log = logging.getLogger("architect")
+log = logging.getLogger("architect.channel_guide")
 
 AUTOPOST_MANAGED_IDS = {entry["channel_id"] for entry in MANAGED_CHANNELS if entry.get("channel_id")}
 
@@ -974,7 +974,9 @@ class ChannelGuideCog(commands.Cog):
 
         # ── 1. SINGLE CHANNEL FLOW (Explicit target channel specified) ─────
         if channel is not None:
+            log.info(f"⚡ /new command invoked for #{channel.name} ({channel.id}) (refresh={refresh})")
             if is_autopost_channel(channel):
+                log.warning(f"Rejected /new for #{channel.name} ({channel.id}) — managed by /autopost")
                 await ctx.respond(
                     f"❌ {channel.mention} is an official static panel/codex channel managed exclusively by `/autopost`.\n"
                     f"Please use `/autopost channel:{channel.mention}` instead.",
@@ -988,6 +990,7 @@ class ChannelGuideCog(commands.Cog):
 
             if refresh:
                 try:
+                    log.info(f"🧹 Purging recent messages in #{channel.name} ({channel.id})...")
                     await channel.purge(limit=100)
                     await asyncio.sleep(0.5)
                 except Exception as e:
@@ -995,15 +998,20 @@ class ChannelGuideCog(commands.Cog):
 
             embed = build_channel_intro_embed(guild, channel)
             try:
+                log.info(f"⚡ Auto-posting official content to #{channel.name} ({channel.id})...")
                 await channel.send(embed=embed)
+                log.info(f"✅ Successfully auto-posted content to #{channel.name} ({channel.id})")
                 await ctx.respond(f"✅ Welcoming introduction card successfully posted to {channel.mention}!", ephemeral=True)
             except discord.Forbidden:
+                log.error(f"❌ Missing permissions to send messages in #{channel.name} ({channel.id})")
                 await ctx.respond(f"❌ Missing permissions to send messages in {channel.mention}.", ephemeral=True)
             except Exception as e:
+                log.error(f"❌ Failed auto-posting to #{channel.name} ({channel.id}): {e}", exc_info=True)
                 await ctx.respond(f"❌ Failed to post in {channel.mention}: {e}", ephemeral=True)
             return
 
         # ── 2. BULK ALL-CHANNELS FLOW (bare /new or /new refresh:True) ───────
+        log.info(f"⚡ Starting /new channel guides deployment across all public wings (refresh={refresh})...")
         posted_count = 0
         skipped_count = 0
         failed_count = 0
@@ -1032,20 +1040,24 @@ class ChannelGuideCog(commands.Cog):
                         channels_to_process.append((ch_obj, cat["title"]))
 
         total_targets = len(channels_to_process)
+        log.info(f"📋 Queued {total_targets} channels for introduction deployment.")
 
         for target_ch, cat_title in channels_to_process:
             try:
                 if refresh:
                     try:
+                        log.info(f"🧹 Purging recent messages in #{target_ch.name} ({target_ch.id})...")
                         await target_ch.purge(limit=100)
                         await asyncio.sleep(0.5)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        log.warning(f"Could not purge #{target_ch.name} ({target_ch.id}): {e}")
                 else:
                     # Avoid spamming duplicate intro cards if one is already present
                     already_posted = False
+                    is_empty = True
                     try:
                         async for msg in target_ch.history(limit=15):
+                            is_empty = False
                             if msg.author.id == self.bot.user.id and msg.embeds:
                                 for emb in msg.embeds:
                                     if emb.title and ("Welcome to" in emb.title or "What This Channel Is For" in (emb.description or "") or "What This Voice Room Is For" in (emb.description or "")):
@@ -1057,19 +1069,25 @@ class ChannelGuideCog(commands.Cog):
                         pass
 
                     if already_posted:
+                        log.info(f"⏭️ Skipping #{target_ch.name} ({target_ch.id}) — introduction guide already present")
                         skipped_count += 1
                         continue
 
+                ch_state = "empty channel " if (not refresh and is_empty) else ""
+                log.info(f"⚡ Auto-posting official content to {ch_state}#{target_ch.name} ({target_ch.id})...")
                 embed = build_channel_intro_embed(guild, target_ch)
                 await target_ch.send(embed=embed)
+                log.info(f"✅ Successfully auto-posted content to #{target_ch.name} ({target_ch.id})")
                 posted_count += 1
-                await asyncio.sleep(0.6)  # Rate limit buffer
+                await asyncio.sleep(0.8)  # Rate limit buffer
             except discord.Forbidden:
                 failed_count += 1
-                log.warning(f"Forbidden to post intro in #{target_ch.name}")
+                log.error(f"❌ Missing permissions to send messages in #{target_ch.name} ({target_ch.id})")
             except Exception as e:
                 failed_count += 1
-                log.error(f"Error posting intro to #{target_ch.name}: {e}")
+                log.error(f"❌ Failed auto-posting to #{target_ch.name} ({target_ch.id}): {e}", exc_info=True)
+
+        log.info(f"✅ Finished /new deployment: {posted_count} posted, {skipped_count} skipped, {failed_count} failed out of {total_targets} total channels")
 
         summary = (
             f"📢 **Estate Channel Guides Deployment Complete**\n\n"
