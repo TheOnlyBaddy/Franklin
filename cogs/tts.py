@@ -329,7 +329,172 @@ class TTSCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    # ── Programmatic TTS Control (No Slash Commands Registered) ───
+    # ── Slash Commands ────────────────────────────────────────────
+
+    @discord.slash_command(
+        name="tts",
+        description="Franklin Voice Channel Text-to-Speech system (Join, Leave, or Set Language).",
+    )
+    async def tts(
+        self,
+        ctx: discord.ApplicationContext,
+        action: discord.Option(
+            str,
+            "Action to perform",
+            choices=["join", "leave", "language"],
+            required=False,
+            default="join",
+        ) = "join",
+        language: discord.Option(
+            str,
+            "Narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
+            autocomplete=_language_autocomplete,
+            required=False,
+            default=None,
+        ) = None,
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        guild_id = ctx.guild.id
+
+        # ── 1. LEAVE ACTION ──────────────────────────────────────────
+        if action == "leave":
+            if guild_id not in self.sessions:
+                await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
+                return
+
+            vc_name = self.sessions[guild_id].vc.channel.name
+            await self._stop_session(guild_id)
+
+            embed = discord.Embed(
+                title="🛑  TTS System Deactivated",
+                description=f"Franklin has disconnected from **{vc_name}**.",
+                colour=0xC9A84C,
+            )
+            embed.set_footer(text="The Richmen's Estate · TTS System")
+            await ctx.respond(embed=embed, ephemeral=True)
+            log.info(f"{ctx.author} stopped TTS in guild {ctx.guild.name}")
+            return
+
+        # ── 2. LANGUAGE ONLY ACTION ──────────────────────────────────
+        if action == "language":
+            if not language:
+                await ctx.respond("❌ Please specify a language from the autocomplete list (e.g. `/tts action:language language:Hindi`).", ephemeral=True)
+                return
+            await self._change_language_impl(ctx, language)
+            return
+
+        # ── 3. JOIN ACTION (Default) ─────────────────────────────────
+        if not ctx.author.voice or not ctx.author.voice.channel:
+            await ctx.respond("❌ You must be connected to a Voice Channel to use `/tts`.", ephemeral=True)
+            return
+
+        target_vc = ctx.author.voice.channel
+
+        # Enforce that /tts can ONLY be run from inside the Voice Channel's built-in text chat
+        if ctx.channel.id != target_vc.id:
+            await ctx.respond(
+                f"❌ `/tts` must be executed inside **{target_vc.name}**'s built-in text chat, not in regular text channels!\n"
+                f"*(Click the speech bubble icon on **{target_vc.name}** to open its chat)*",
+                ephemeral=True,
+            )
+            return
+
+        # Check if allotted 24/7 GTA V radio channel
+        if ctx.channel.id in ALLOTTED_RADIO_VCS:
+            station_name = ALLOTTED_RADIO_VCS[ctx.channel.id]
+            await ctx.respond(
+                f"❌ **Reserved Radio Channel!**\n"
+                f"Franklin TTS cannot join this Voice Channel because it is permanently reserved for **{station_name}**.\n"
+                f"• Use `/tts` in any other Voice Channel's built-in text chat!",
+                ephemeral=True,
+            )
+            return
+
+        # If user passed a language, update personal preference
+        voice_desc = None
+        if language:
+            voice_code = TTS_LANGUAGES.get(language)
+            if not voice_code:
+                match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
+                if match:
+                    voice_code = match
+            if voice_code:
+                self.user_voices[ctx.author.id] = voice_code
+                voice_desc = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
+
+        # Check if bot is already connected to voice in this guild
+        vc = ctx.guild.voice_client
+        if vc and vc.is_connected() and guild_id in self.sessions:
+            if vc.channel.id == target_vc.id:
+                desc = f"Franklin is already active in **{target_vc.name}**! 🔊\n\n"
+                desc += f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat)*\n"
+                if voice_desc:
+                    desc += f"**Your Voice Updated:** {voice_desc} 🎙️\n"
+                else:
+                    curr_voice = next((k for k, v in TTS_LANGUAGES.items() if v == self.user_voices.get(ctx.author.id, DEFAULT_VOICE)), "🇮🇳 Indian English")
+                    desc += f"**Your Voice:** {curr_voice} 🎙️\n"
+                desc += (
+                    "**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
+                    "• Send messages in this chat to hear them spoken\n"
+                    "• Set your voice anytime with `/tts language:<name>`\n"
+                    "• Disconnect Franklin with `/tts action:leave`"
+                )
+                embed = discord.Embed(
+                    title="🎤  TTS System Active",
+                    description=desc,
+                    colour=0xC9A84C,
+                )
+                embed.set_footer(text="The Richmen's Estate · TTS System")
+                await ctx.respond(embed=embed, ephemeral=True)
+                return
+            else:
+                try:
+                    await vc.move_to(target_vc)
+                except Exception as e:
+                    log.warning(f"Failed to move voice client, reconnecting: {e}")
+                    try:
+                        await vc.disconnect(force=True)
+                    except Exception:
+                        pass
+                    await asyncio.sleep(1.0)
+                    vc = None
+
+        if not vc or not vc.is_connected():
+            try:
+                vc = await target_vc.connect(timeout=15.0, reconnect=True)
+            except Exception as e:
+                log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
+                await ctx.respond(f"❌ Failed to join Voice Channel: {e}", ephemeral=True)
+                return
+
+        # Attempt to self-deafen
+        try:
+            await ctx.guild.change_voice_state(channel=target_vc, self_deaf=True)
+        except Exception as e:
+            log.warning(f"Could not self-deafen: {e}")
+
+        # Create session strictly bound to the Voice Channel's own ID
+        session = TTSSession(vc=vc, channel_id=target_vc.id, voice=DEFAULT_VOICE)
+        session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
+        self.sessions[guild_id] = session
+
+        user_voice_display = voice_desc or next((k for k, v in TTS_LANGUAGES.items() if v == self.user_voices.get(ctx.author.id, DEFAULT_VOICE)), "🇮🇳 Indian English")
+        embed = discord.Embed(
+            title="🎤  TTS System Active",
+            description=(
+                f"Franklin has joined **{target_vc.name}**! 🔊\n\n"
+                f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat Only)*\n"
+                f"**Your Voice:** {user_voice_display} 🎙️\n"
+                f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
+                f"• Type in this chat to speak out loud\n"
+                f"• Change your voice anytime with `/tts language:<name>`\n"
+                f"• Disconnect Franklin with `/tts action:leave`"
+            ),
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · TTS System")
+        await ctx.respond(embed=embed, ephemeral=True)
+        log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound strictly to VC chat")
 
     async def start_tts_session(
         self,
