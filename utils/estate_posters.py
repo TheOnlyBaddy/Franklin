@@ -282,6 +282,12 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
 
     embeds = []
 
+    # 0. Luxury Top Banner GIF (renders before the directory content)
+    if config.RULES_TOP_GIF:
+        top_banner = discord.Embed(colour=0xC9A84C)
+        top_banner.set_image(url=config.RULES_TOP_GIF)
+        embeds.append(top_banner)
+
     # 1. Sleek Master Directory Embed
     dir_embed = discord.Embed(
         title="🏰  THE RICHMEN'S ESTATE — MASTER DIRECTORY",
@@ -346,8 +352,6 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
         inline=False,
     )
 
-    if config.RULES_TOP_GIF:
-        dir_embed.set_image(url=config.RULES_TOP_GIF)
     if guild.icon:
         dir_embed.set_thumbnail(url=guild.icon.url)
     dir_embed.set_footer(text="The Richmen's Estate · Master Navigation Hub", icon_url=guild.icon.url if guild.icon else None)
