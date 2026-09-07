@@ -35,6 +35,36 @@ def is_autopost_channel(channel: discord.abc.GuildChannel) -> bool:
 # ── Master Catalog of Estate Public Categories, Text & Voice Channels ──
 
 CATEGORIES = {
+    "prize_room": {
+        "title": "The Prize Room",
+        "emoji": "🎁",
+        "color": 0xE74C3C,
+        "description": "Imperial giveaways, active loot drops, Nitro rewards, and the Hall of Fortune winners ledger.",
+        "text_channels": [
+            {
+                "id": Channels.GIVEAWAY_INFO,
+                "name": "giveaway-info",
+                "emoji": "📋",
+                "purpose": "Official Imperial giveaway bylaws, entry eligibility criteria, and fair-play protocols.",
+                "guidelines": "Review the rules before participating in active giveaways.",
+            },
+            {
+                "id": Channels.ACTIVE_GIVEAWAYS,
+                "name": "active-giveaways",
+                "emoji": "🎁",
+                "purpose": "Active community giveaways featuring Discord Nitro, video games, steam keys, and luxury perks.",
+                "guidelines": "Click the interactive entry buttons to participate. Free to enter for all verified citizens.",
+            },
+            {
+                "id": Channels.PAST_WINNERS,
+                "name": "past-winners",
+                "emoji": "🏆",
+                "purpose": "Permanent Hall of Fortune ledger celebrating victorious residents and verified prize payouts.",
+                "guidelines": "Winners have 48 hours to claim their prizes by opening a ticket in #open-a-request.",
+            },
+        ],
+        "voice_channels": [],
+    },
     "social_club": {
         "title": "The Social Club",
         "emoji": "🥂",
