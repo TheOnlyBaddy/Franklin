@@ -119,10 +119,24 @@ def setup_logging() -> None:
             )):
                 return False
 
-            # 2. Handle voice socket disconnects (Code 1006 / 1000 / network packet loss)
+            # 2. Handle voice socket disconnects & connection failures (Code 1006 / 1000 / network packet loss)
             # Instead of a scary multi-line traceback, log a clean single-line status message
-            if "Disconnected from voice" in msg or (
-                record.exc_info and any(err in str(record.exc_info[0]) for err in ("ConnectionClosed", "ClientOSError", "ServerDisconnectedError"))
+            if (
+                "Disconnected from voice" in msg
+                or "Error while connecting to voice" in msg
+                or "Could not connect to voice" in msg
+                or (
+                    record.exc_info
+                    and any(
+                        err in str(record.exc_info[0])
+                        for err in (
+                            "ConnectionClosed",
+                            "ClientOSError",
+                            "ServerDisconnectedError",
+                            "ClientConnectionResetError",
+                        )
+                    )
+                )
             ):
                 record.levelno = logging.INFO
                 record.levelname = "INFO"
@@ -133,7 +147,18 @@ def setup_logging() -> None:
                 record.args = ()
                 return True
 
-            # 3. Clean up WebSocket connection closes in Gateway
+            # 3. Handle Gateway auto-reconnect logs without multi-line tracebacks
+            if "Attempting a reconnect in" in msg:
+                record.levelno = logging.INFO
+                record.levelname = "INFO"
+                record.exc_info = None
+                record.exc_text = None
+                record.stack_info = None
+                record.msg = f"🔄 Discord Gateway auto-reconnecting ({msg.strip()})..."
+                record.args = ()
+                return True
+
+            # 4. Clean up WebSocket connection closes in Gateway
             if "WebSocket closed with" in msg or "Gateway is closing" in msg:
                 record.levelno = logging.INFO
                 record.levelname = "INFO"
@@ -143,6 +168,34 @@ def setup_logging() -> None:
                 record.msg = "🔄 Gateway connection resetting. Reconnecting session..."
                 record.args = ()
                 return True
+
+            # 5. Sanitize any transient network disconnect / DNS lookup failure tracebacks
+            if record.exc_info:
+                exc_str = f"{record.exc_info[0]} {record.exc_info[1]}"
+                if any(
+                    term in exc_str
+                    for term in (
+                        "ClientConnectorError",
+                        "ClientConnectorDNSError",
+                        "ClientConnectionResetError",
+                        "gaierror",
+                        "11004",
+                        "1232",
+                        "1231",
+                        "1236",
+                        "Cannot write to closing transport",
+                        "The network location cannot be reached",
+                        "The network connection was aborted",
+                    )
+                ):
+                    record.levelno = logging.INFO
+                    record.levelname = "INFO"
+                    record.exc_info = None
+                    record.exc_text = None
+                    record.stack_info = None
+                    record.msg = "🔄 Network connection momentarily interrupted (network blip). Auto-reconnecting..."
+                    record.args = ()
+                    return True
 
             return True
 

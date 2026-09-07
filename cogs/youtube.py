@@ -427,9 +427,11 @@ class YouTubeCog(commands.Cog):
         except (aiohttp.ClientConnectorError, aiohttp.ServerConnectionError, socket.gaierror, asyncio.TimeoutError) as e:
             err_detail = str(e).strip() or type(e).__name__
             log.info(f"RSS feed network notice for {yt_channel_id} ({err_detail}), will retry next cycle.")
+            return None
         except Exception as e:
             err_detail = str(e).strip() or type(e).__name__
             log.warning(f"RSS feed notice for {yt_channel_id}: {err_detail}")
+            return None
             
         return []
 
@@ -667,8 +669,11 @@ class YouTubeCog(commands.Cog):
         force: bool = False,
     ) -> bool:
         entries = await self._fetch_latest_videos(session, yt_channel_id)
+        if entries is None:
+            # Network blip encountered; quietly skip this cycle
+            return False
         if not entries:
-            log.warning(f"No entries or videos found for {name}")
+            log.debug(f"No entries or videos found for {name}")
             return False
 
         latest   = entries[0]

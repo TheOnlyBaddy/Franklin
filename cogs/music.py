@@ -200,7 +200,11 @@ class FranklinRecordsPlayer:
                 log.info(f"Franklin Records connected to VC '{target_channel.name}' and self-deafened.")
                 return True
             except Exception as e:
-                log.error(f"Franklin Records failed to connect to VC '{target_channel.name}': {e}")
+                err_str = str(e)
+                if any(term in err_str for term in ("closing transport", "1232", "1231", "1236", "11004", "getaddrinfo", "Connection reset")):
+                    log.info(f"Franklin Records connection paused (network blip); auto-reconnecting...")
+                else:
+                    log.error(f"Franklin Records failed to connect to VC '{target_channel.name}': {e}")
                 return False
 
     async def _cancel_idle_disconnect(self):

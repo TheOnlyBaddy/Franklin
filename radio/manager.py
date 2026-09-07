@@ -212,7 +212,13 @@ class RadioStationBot(discord.Bot):
                 else:
                     log.warning(f"[{self.station_name}] Voice client notice: {e}")
             except Exception as e:
-                log.warning(f"[{self.station_name}] Voice connection retry notice: {e}")
+                if self.is_closed():
+                    return
+                err_str = str(e)
+                if any(term in err_str for term in ("closing transport", "1232", "1231", "1236", "11004", "getaddrinfo", "Connection reset")):
+                    log.info(f"[{self.station_name}] Voice connection paused (network blip); auto-reconnecting...")
+                else:
+                    log.warning(f"[{self.station_name}] Voice connection retry notice: {e}")
 
     def count_human_listeners(self, leaving_member_id: int | None = None) -> int:
         """Count human (non-bot) members currently inside the radio's assigned Voice Channel."""

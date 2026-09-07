@@ -238,7 +238,11 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     await bot.close()
                     break
         except Exception as e:
-            log.error(f"Error updating heartbeat for '{instance_name}': {e}")
+            err_str = str(e)
+            if any(term in err_str for term in ("1236", "1231", "1232", "11004", "getaddrinfo", "network location cannot be reached", "connection was aborted", "closing transport")):
+                log.info(f"🔄 Database heartbeat momentarily paused (network blip); auto-retrying in next cycle...")
+            else:
+                log.error(f"Error updating heartbeat for '{instance_name}': {e}")
 
 
 async def release_leadership() -> None:
