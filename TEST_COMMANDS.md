@@ -123,4 +123,4 @@ async def test_broadcast(self, ctx: discord.ApplicationContext, creator: str, is
 When testing systems on the live production server:
 1. **Never simulate real moderation strikes on innocent members:** Use `/case` and `/warnings` to inspect logs without altering member strike points.
 2. **Use dedicated testing text channels:** When testing embeds or formatting, use private staff rooms or specify `ephemeral=True` where available.
-3. **Voice Testing:** When testing `/tts join`, `/tts lang`, or `/music play`, ensure you are in an open Voice Lounge and not inside one of the 24/7 GTA V Radio rooms (`Radio Los Santos`, `West Coast Classics`, `Non-Stop-Pop FM`).
+3. **Voice Testing:** When testing `/tts`, `/tts leave`, or `/music play`, ensure you are in an open Voice Lounge and not inside one of the 24/7 GTA V Radio rooms (`Radio Los Santos`, `West Coast Classics`, `Non-Stop-Pop FM`).

@@ -329,26 +329,32 @@ class TTSCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    tts_group = discord.SlashCommandGroup(
+    @discord.slash_command(
         name="tts",
-        description="Franklin Voice Channel Text-to-Speech system"
+        description="Summon Franklin to join your Voice Channel and read text chat out loud, or leave.",
     )
-
-    @tts_group.command(
-        name="join",
-        description="Summon Franklin to join your Voice Channel and read text chat out loud."
-    )
-    async def tts_join(
+    async def tts(
         self,
         ctx: discord.ApplicationContext,
+        action: discord.Option(
+            str,
+            "Action to perform: join the VC or leave the VC",
+            choices=["join", "leave"],
+            required=False,
+            default="join",
+        ) = "join",
         language: discord.Option(
             str,
-            "Narrator voice/language (optional, e.g. Hindi, Japanese, French, Indian English)",
+            "Choose your narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
             autocomplete=_language_autocomplete,
             required=False,
-            default=None
-        ) = None
+            default=None,
+        ) = None,
     ) -> None:
+        if action == "leave":
+            await self.tts_leave(ctx)
+            return
+
         await ctx.defer(ephemeral=True)
 
         if not ctx.author.voice or not ctx.author.voice.channel:
@@ -363,7 +369,7 @@ class TTSCog(commands.Cog):
             await ctx.respond(
                 f"❌ `/tts` must be executed inside **{target_vc.name}**'s built-in text chat, not in regular text channels!\n"
                 f"*(Click the speech bubble icon on **{target_vc.name}** to open its chat)*",
-                ephemeral=True
+                ephemeral=True,
             )
             return
 
@@ -374,7 +380,7 @@ class TTSCog(commands.Cog):
                 f"❌ **Reserved Radio Channel!**\n"
                 f"Franklin TTS cannot join this Voice Channel because it is permanently reserved for **{station_name}**.\n"
                 f"• Use `/tts` in any other Voice Channel's built-in text chat!",
-                ephemeral=True
+                ephemeral=True,
             )
             return
 
@@ -397,12 +403,15 @@ class TTSCog(commands.Cog):
                 desc = f"Franklin is already active in **{target_vc.name}**! 🔊\n\n"
                 desc += f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat)*\n"
                 if voice_desc:
-                    desc += f"**Your Voice:** {voice_desc} 🎙️\n"
+                    desc += f"**Your Voice Updated:** {voice_desc} 🎙️\n"
+                else:
+                    curr_voice = next((k for k, v in TTS_LANGUAGES.items() if v == self.user_voices.get(ctx.author.id, DEFAULT_VOICE)), "🇮🇳 Indian English")
+                    desc += f"**Your Voice:** {curr_voice} 🎙️\n"
                 desc += (
                     "**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
                     "• Send messages in this chat to hear them spoken\n"
-                    "• Change your voice anytime with `/tts language:<name>`\n"
-                    "• Disconnect Franklin with `/tts leave`"
+                    "• Set your voice anytime with `/tts language:<name>`\n"
+                    "• Disconnect Franklin with `/tts leave` or `/leave`"
                 )
                 embed = discord.Embed(
                     title="🎤  TTS System Active",
@@ -451,37 +460,15 @@ class TTSCog(commands.Cog):
                 f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat Only)*\n"
                 f"**Your Voice:** {user_voice_display} 🎙️\n"
                 f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
-                f"• Change your voice anytime with `/tts lang language:<name>`\n"
-                f"• Disconnect Franklin with `/tts leave`"
+                f"• Type in this chat to speak out loud\n"
+                f"• Change your voice anytime with `/tts language:<name>`\n"
+                f"• Disconnect Franklin with `/tts leave` or `/leave`"
             ),
             colour=0xC9A84C,
         )
         embed.set_footer(text="The Richmen's Estate · TTS System")
         await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound strictly to VC chat")
-
-    @tts_group.command(
-        name="lang",
-        description="Change your personal TTS narrator voice and language."
-    )
-    async def tts_lang(
-        self,
-        ctx: discord.ApplicationContext,
-        language: discord.Option(
-            str,
-            "Choose your narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
-            autocomplete=_language_autocomplete,
-            required=True
-        )
-    ) -> None:
-        await self._change_language_impl(ctx, language)
-
-    @tts_group.command(
-        name="leave",
-        description="Disconnect Franklin from the Voice Channel and stop TTS."
-    )
-    async def tts_group_leave(self, ctx: discord.ApplicationContext) -> None:
-        await self.tts_leave(ctx)
 
     @discord.slash_command(
         name="leave",
