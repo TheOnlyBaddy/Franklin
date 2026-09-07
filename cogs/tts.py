@@ -329,103 +329,33 @@ class TTSCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    @discord.slash_command(
-        name="tts",
-        description="Summon Franklin to join your Voice Channel and read text chat out loud, or leave.",
-    )
-    async def tts(
+    # ── Programmatic TTS Control (No Slash Commands Registered) ───
+
+    async def start_tts_session(
         self,
-        ctx: discord.ApplicationContext,
-        action: discord.Option(
-            str,
-            "Action to perform: join the VC or leave the VC",
-            choices=["join", "leave"],
-            required=False,
-            default="join",
-        ) = "join",
-        language: discord.Option(
-            str,
-            "Choose your narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
-            autocomplete=_language_autocomplete,
-            required=False,
-            default=None,
-        ) = None,
-    ) -> None:
-        if action == "leave":
-            await self.tts_leave(ctx)
-            return
+        target_vc: discord.VoiceChannel,
+        author_id: int | None = None,
+        language: str | None = None
+    ) -> bool:
+        """Programmatically connect Franklin to a voice channel and begin TTS reading."""
+        guild_id = target_vc.guild.id
 
-        await ctx.defer(ephemeral=True)
-
-        if not ctx.author.voice or not ctx.author.voice.channel:
-            await ctx.respond("❌ You must be connected to a Voice Channel to use `/tts`.", ephemeral=True)
-            return
-
-        target_vc = ctx.author.voice.channel
-        guild_id = ctx.guild.id
-
-        # Enforce that /tts can ONLY be run from inside the Voice Channel's built-in text chat
-        if ctx.channel.id != target_vc.id:
-            await ctx.respond(
-                f"❌ `/tts` must be executed inside **{target_vc.name}**'s built-in text chat, not in regular text channels!\n"
-                f"*(Click the speech bubble icon on **{target_vc.name}** to open its chat)*",
-                ephemeral=True,
-            )
-            return
-
-        # Check if allotted 24/7 GTA V radio channel
-        if ctx.channel.id in ALLOTTED_RADIO_VCS:
-            station_name = ALLOTTED_RADIO_VCS[ctx.channel.id]
-            await ctx.respond(
-                f"❌ **Reserved Radio Channel!**\n"
-                f"Franklin TTS cannot join this Voice Channel because it is permanently reserved for **{station_name}**.\n"
-                f"• Use `/tts` in any other Voice Channel's built-in text chat!",
-                ephemeral=True,
-            )
-            return
-
-        # If user passed a language, update personal preference
-        voice_desc = None
         if language:
             voice_code = TTS_LANGUAGES.get(language)
             if not voice_code:
                 match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
                 if match:
                     voice_code = match
-            if voice_code:
-                self.user_voices[ctx.author.id] = voice_code
-                voice_desc = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
+            if voice_code and author_id:
+                self.user_voices[author_id] = voice_code
 
-        # Check if bot is already connected to voice in this guild
-        vc = ctx.guild.voice_client
+        vc = target_vc.guild.voice_client
         if vc and vc.is_connected() and guild_id in self.sessions:
-            if vc.channel.id == target_vc.id:
-                desc = f"Franklin is already active in **{target_vc.name}**! 🔊\n\n"
-                desc += f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat)*\n"
-                if voice_desc:
-                    desc += f"**Your Voice Updated:** {voice_desc} 🎙️\n"
-                else:
-                    curr_voice = next((k for k, v in TTS_LANGUAGES.items() if v == self.user_voices.get(ctx.author.id, DEFAULT_VOICE)), "🇮🇳 Indian English")
-                    desc += f"**Your Voice:** {curr_voice} 🎙️\n"
-                desc += (
-                    "**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
-                    "• Send messages in this chat to hear them spoken\n"
-                    "• Set your voice anytime with `/tts language:<name>`\n"
-                    "• Disconnect Franklin with `/tts leave` or `/leave`"
-                )
-                embed = discord.Embed(
-                    title="🎤  TTS System Active",
-                    description=desc,
-                    colour=0xC9A84C,
-                )
-                embed.set_footer(text="The Richmen's Estate · TTS System")
-                await ctx.respond(embed=embed, ephemeral=True)
-                return
-            else:
+            if vc.channel.id != target_vc.id:
                 try:
                     await vc.move_to(target_vc)
                 except Exception as e:
-                    log.warning(f"Failed to move voice client, reconnecting: {e}")
+                    log.warning(f"Failed to move voice client: {e}")
                     try:
                         await vc.disconnect(force=True)
                     except Exception:
@@ -438,61 +368,26 @@ class TTSCog(commands.Cog):
                 vc = await target_vc.connect(timeout=15.0, reconnect=True)
             except Exception as e:
                 log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
-                await ctx.respond(f"❌ Failed to join Voice Channel: {e}", ephemeral=True)
-                return
+                return False
 
-        # Attempt to self-deafen
         try:
-            await ctx.guild.change_voice_state(channel=target_vc, self_deaf=True)
+            await target_vc.guild.change_voice_state(channel=target_vc, self_deaf=True)
         except Exception as e:
             log.warning(f"Could not self-deafen: {e}")
 
-        # Create session strictly bound to the Voice Channel's own ID
         session = TTSSession(vc=vc, channel_id=target_vc.id, voice=DEFAULT_VOICE)
         session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
         self.sessions[guild_id] = session
+        log.info(f"Started TTS session in VC '{target_vc.name}' ({target_vc.id})")
+        return True
 
-        user_voice_display = voice_desc or next((k for k, v in TTS_LANGUAGES.items() if v == self.user_voices.get(ctx.author.id, DEFAULT_VOICE)), "🇮🇳 Indian English")
-        embed = discord.Embed(
-            title="🎤  TTS System Active",
-            description=(
-                f"Franklin has joined **{target_vc.name}**! 🔊\n\n"
-                f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat Only)*\n"
-                f"**Your Voice:** {user_voice_display} 🎙️\n"
-                f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
-                f"• Type in this chat to speak out loud\n"
-                f"• Change your voice anytime with `/tts language:<name>`\n"
-                f"• Disconnect Franklin with `/tts leave` or `/leave`"
-            ),
-            colour=0xC9A84C,
-        )
-        embed.set_footer(text="The Richmen's Estate · TTS System")
-        await ctx.respond(embed=embed, ephemeral=True)
-        log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound strictly to VC chat")
-
-    @discord.slash_command(
-        name="leave",
-        description="Disconnect Franklin from the Voice Channel and stop TTS."
-    )
-    async def tts_leave(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-
-        guild_id = ctx.guild.id
+    async def stop_tts_session(self, guild_id: int) -> bool:
+        """Programmatically disconnect Franklin from VC and terminate TTS session."""
         if guild_id not in self.sessions:
-            await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
-            return
-
-        vc_name = self.sessions[guild_id].vc.channel.name
+            return False
         await self._stop_session(guild_id)
-
-        embed = discord.Embed(
-            title="🛑  TTS System Deactivated",
-            description=f"Franklin has disconnected from **{vc_name}**.",
-            colour=0xC9A84C,
-        )
-        embed.set_footer(text="The Richmen's Estate · TTS System")
-        await ctx.respond(embed=embed, ephemeral=True)
-        log.info(f"{ctx.author} stopped TTS in guild {ctx.guild.name}")
+        log.info(f"Terminated TTS session in guild {guild_id}")
+        return True
 
 
 
