@@ -87,23 +87,35 @@ async def send_punishment_dm(
     reason: str,
     duration: str | None = None,
     extra_details: str | None = None,
-) -> bool:
+    bot: discord.Bot | discord.Client | None = None,
+) -> tuple[bool, str]:
     """
-    Sends a formal luxury disciplinary DM to the member before punishment is executed.
-    Returns True if successfully delivered, False if DMs are closed or blocked.
+    Sends a formal luxury disciplinary DM to the member before/after punishment is executed.
+    If the member was kicked/banned directly and removed from the primary guild, checks all
+    other servers the bot shares with the user (e.g. Appeals server or secondary hubs)
+    to guarantee delivery.
+    Returns (dm_sent, dm_delivery_note).
     """
     now_ts = int(datetime.now(timezone.utc).timestamp())
+    
+    appeals_line = ""
+    if getattr(config, "APPEALS_SERVER_INVITE", None):
+        appeals_line = f"• **Appeals Gateway:** [Click here to join the Appeals Server]({config.APPEALS_SERVER_INVITE})\n"
+
+    desc = (
+        f"A formal disciplinary decree has been issued regarding your residency in **{guild.name}**.\n\n"
+        f"• **Action Taken:** `{action.upper()}` ⚖️\n"
+        f"• **Stated Reason:** {reason}\n"
+        + (f"• **Duration:** {duration}\n" if duration else "")
+        + (f"• **Notice:** {extra_details}\n" if extra_details else "")
+        + appeals_line
+        + f"• **Issued At:** <t:{now_ts}:F>\n\n"
+        "📜 *Please refer to the Estate Constitution in the directory for estate conduct bylaws and governance standards.*"
+    )
+
     embed = discord.Embed(
         title="🏛️ Notice of Disciplinary Action — The Richmen's Estate",
-        description=(
-            f"A formal disciplinary decree has been issued regarding your residency in **{guild.name}**.\n\n"
-            f"• **Action Taken:** `{action.upper()}` ⚖️\n"
-            f"• **Stated Reason:** {reason}\n"
-            + (f"• **Duration:** {duration}\n" if duration else "")
-            + (f"• **Notice:** {extra_details}\n" if extra_details else "")
-            + f"• **Issued At:** <t:{now_ts}:F>\n\n"
-            "📜 *Please refer to the Estate Constitution in the directory for estate conduct bylaws and governance standards.*"
-        ),
+        description=desc,
         colour=0xE74C3C,
         timestamp=datetime.now(timezone.utc),
     )
@@ -111,25 +123,77 @@ async def send_punishment_dm(
         embed.set_thumbnail(url=guild.icon.url)
     embed.set_footer(text="The Richmen's Estate · Formal Governance Dispatch", icon_url=guild.icon.url if guild.icon else None)
 
+    user_id = member.id
+    target: discord.Member | discord.User = member
+    mutual_server_name: str | None = None
+
+    # Step 1: Detect if user is in any other mutual guild that Franklin shares
+    if bot and hasattr(bot, "guilds"):
+        for other_guild in bot.guilds:
+            if other_guild.id != guild.id:
+                m = other_guild.get_member(user_id)
+                if m:
+                    target = m
+                    mutual_server_name = other_guild.name
+                    break
+
+        # If target is still a Member object of the guild they just departed from, fetch the global User
+        if isinstance(target, discord.Member) and target.guild.id == guild.id:
+            global_user = bot.get_user(user_id)
+            if not global_user:
+                try:
+                    global_user = await bot.fetch_user(user_id)
+                except Exception:
+                    pass
+            if global_user:
+                target = global_user
+
     try:
-        await member.send(embed=embed)
-        log.info(f"📨 Successfully delivered {action} DM to {member} ({member.id})")
-        return True
+        await target.send(embed=embed)
+        if mutual_server_name:
+            note = f"📨 DM notification delivered to user (via mutual server presence in **{mutual_server_name}**)."
+            log.info(f"📨 Successfully delivered {action} DM to {member} ({member.id}) via mutual server '{mutual_server_name}'")
+        else:
+            note = "📨 DM notification delivered to user."
+            log.info(f"📨 Successfully delivered {action} DM to {member} ({member.id})")
+        return True, note
+
     except discord.Forbidden as e:
         code = getattr(e, "code", None)
+        # Fallback: if Error 50278 (no mutual guilds), scan and fetch member across any other shared servers
+        if code == 50278 and bot and hasattr(bot, "guilds"):
+            for other_guild in bot.guilds:
+                if other_guild.id != guild.id:
+                    try:
+                        other_m = await other_guild.fetch_member(user_id)
+                        if other_m:
+                            await other_m.send(embed=embed)
+                            note = f"📨 DM notification delivered to user (via mutual server presence in **{other_guild.name}**)."
+                            log.info(f"📨 Successfully delivered {action} DM to {member} ({member.id}) via fallback mutual server '{other_guild.name}'")
+                            return True, note
+                    except Exception:
+                        continue
+
         if code == 50278:
+            note = "⚠️ Blocked by Discord Privacy (User has no other mutual server with Franklin after native removal — add Franklin to an appeals server to maintain DM delivery)."
             log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — user no longer shares a mutual guild with bot (Discord Error 50278).")
         elif code == 50007:
+            note = "⚠️ Blocked by Discord Privacy (User has direct messages disabled in privacy settings or blocked the bot)."
             log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — direct messages cannot be delivered (Discord Error 50007 / Privacy settings).")
         else:
+            note = f"⚠️ Blocked by Discord Privacy (Forbidden Error {code})."
             log.warning(f"⚠️ Could not DM {member} ({member.id}) for {action} — user has direct messages disabled or blocked (Code {code}).")
-        return False
+        return False, note
+
     except discord.HTTPException as e:
+        note = f"⚠️ Discord HTTP exception ({e.status})."
         log.warning(f"⚠️ Discord HTTP exception while DMing {member} ({member.id}) for {action}: {e}")
-        return False
+        return False, note
+
     except Exception as e:
+        note = f"⚠️ Failed sending DM ({e})."
         log.warning(f"⚠️ Failed sending {action} DM to {member} ({member.id}): {e}")
-        return False
+        return False, note
 
 
 # ── Warning Escalation ────────────────────────────────────────
@@ -558,13 +622,14 @@ class ModerationCog(commands.Cog):
         until = datetime.now(timezone.utc) + delta
 
         # Send DM before timeout
-        dm_sent = await send_punishment_dm(
+        dm_sent, dm_note = await send_punishment_dm(
             member=member,
             guild=ctx.guild,
             action="Timeout",
             reason=reason,
             duration=duration,
             extra_details=f"Your voice & chat permissions will be restored <t:{int(until.timestamp())}:R>.",
+            bot=self.bot,
         )
 
         try:
@@ -575,7 +640,6 @@ class ModerationCog(commands.Cog):
             await ctx.respond("❌ Missing permissions to timeout this member.", ephemeral=True)
             return
 
-        dm_note = "📨 DM notification delivered." if dm_sent else "⚠️ Member could not be DMed (DMs closed or disabled)."
         log_embed = mod_embed("mute", member, ctx.author, reason, duration)
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
@@ -660,12 +724,13 @@ class ModerationCog(commands.Cog):
             return
 
         # Send formal luxury DM before kicking while member is still in guild
-        dm_sent = await send_punishment_dm(
+        dm_sent, dm_note = await send_punishment_dm(
             member=member,
             guild=ctx.guild,
             action="Kick",
             reason=reason,
             extra_details="You have been removed from the server. You may rejoin with an active invite link.",
+            bot=self.bot,
         )
 
         # Mark as handled so on_member_remove doesn't duplicate incident log
@@ -695,7 +760,6 @@ class ModerationCog(commands.Cog):
         except Exception as db_err:
             log.error(f"Failed to record /kick to DB: {db_err}")
 
-        dm_note = "📨 DM notification delivered to user." if dm_sent else "⚠️ Could not DM user (their direct messages are closed or disabled)."
         log_embed = mod_embed("kick", member, ctx.author, reason)
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
@@ -745,12 +809,13 @@ class ModerationCog(commands.Cog):
             return
 
         # Send formal luxury DM before banning while member is still in guild
-        dm_sent = await send_punishment_dm(
+        dm_sent, dm_note = await send_punishment_dm(
             member=member,
             guild=ctx.guild,
             action="Permanent Ban",
             reason=reason,
             extra_details="This ban is permanent. You cannot rejoin unless appealed to Estate Command.",
+            bot=self.bot,
         )
 
         # Mark as handled so on_member_remove/on_member_ban don't duplicate incident log
@@ -780,7 +845,6 @@ class ModerationCog(commands.Cog):
         except Exception as db_err:
             log.error(f"Failed to record /ban to DB: {db_err}")
 
-        dm_note = "📨 DM notification delivered to user." if dm_sent else "⚠️ Could not DM user (their direct messages are closed or disabled)."
         log_embed = mod_embed("ban", member, ctx.author, reason)
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
@@ -1094,18 +1158,13 @@ class ModerationCog(commands.Cog):
                 log.info(f"🚨 [ESTATE AUDIT] {mod_user} kicked {member} (Direct Action) — {audit_reason}")
 
                 # Attempt to DM the member
-                dm_sent = await send_punishment_dm(
+                dm_sent, dm_status_str = await send_punishment_dm(
                     member=member,
                     guild=guild,
                     action="Kick",
                     reason=audit_reason,
                     extra_details="You were kicked directly via Discord. You may rejoin with an active invite link.",
-                )
-
-                dm_status_str = (
-                    "📨 DM notification delivered to user."
-                    if dm_sent
-                    else "⚠️ Blocked by Discord Privacy (User removed natively prior to DM — use `/kick` to DM before removal)."
+                    bot=self.bot,
                 )
 
                 log_embed = mod_embed("kick", member, mod_user, f"[Direct Discord Action] {audit_reason}")
@@ -1137,18 +1196,13 @@ class ModerationCog(commands.Cog):
                 log.info(f"🚨 [ESTATE AUDIT] {mod_user} banned {member} (Direct Action) — {audit_reason}")
 
                 # Attempt to DM the member
-                dm_sent = await send_punishment_dm(
+                dm_sent, dm_status_str = await send_punishment_dm(
                     member=member,
                     guild=guild,
                     action="Permanent Ban",
                     reason=audit_reason,
                     extra_details="You were banned directly via Discord. You cannot rejoin unless appealed to Estate Command.",
-                )
-
-                dm_status_str = (
-                    "📨 DM notification delivered to user."
-                    if dm_sent
-                    else "⚠️ Blocked by Discord Privacy (User removed natively prior to DM — use `/ban` to DM before removal)."
+                    bot=self.bot,
                 )
 
                 log_embed = mod_embed("ban", member, mod_user, f"[Direct Discord Action] {audit_reason}")
@@ -1210,7 +1264,7 @@ class ModerationCog(commands.Cog):
                 # Dispatch executive farewell DM for voluntary departures
                 try:
                     from cogs.welcome import send_farewell_dm
-                    asyncio.create_task(send_farewell_dm(member, guild))
+                    asyncio.create_task(send_farewell_dm(member, guild, self.bot))
                 except Exception as fe_err:
                     log.debug(f"Could not initiate farewell DM task: {fe_err}")
 
@@ -1258,19 +1312,15 @@ class ModerationCog(commands.Cog):
         log.info(f"🚨 [ESTATE AUDIT] {moderator} banned {user} (Direct Action) — {reason}")
 
         # Attempt to DM the banned user
-        dm_sent = await send_punishment_dm(
+        dm_sent, dm_status_str = await send_punishment_dm(
             member=user,
             guild=guild,
             action="Permanent Ban",
             reason=reason,
             extra_details="You were banned directly via Discord. You cannot rejoin unless appealed to Estate Command.",
+            bot=self.bot,
         )
 
-        dm_status_str = (
-            "📨 DM notification delivered to user."
-            if dm_sent
-            else "⚠️ Blocked by Discord Privacy (User removed natively prior to DM — use `/ban` to DM before removal)."
-        )
         log_embed = mod_embed("ban", user, moderator, f"[Direct Discord Action] {reason}")
         log_embed.add_field(name="DM Delivery", value=dm_status_str, inline=False)
         await post_to_incident_log(guild, log_embed)
@@ -1390,13 +1440,14 @@ class ModerationCog(commands.Cog):
         unban_at = datetime.now(timezone.utc) + delta
 
         # Send formal luxury DM before banning
-        dm_sent = await send_punishment_dm(
+        dm_sent, dm_note = await send_punishment_dm(
             member=member,
             guild=ctx.guild,
             action="Temporary Ban",
             reason=reason,
             duration=duration,
             extra_details=f"Your temporary ban expires on <t:{int(unban_at.timestamp())}:F> (<t:{int(unban_at.timestamp())}:R>).",
+            bot=self.bot,
         )
 
         self._mark_handled(member.id, "ban")
@@ -1425,7 +1476,6 @@ class ModerationCog(commands.Cog):
         except Exception as db_err:
             log.error(f"Failed to record /tempban to DB: {db_err}")
 
-        dm_note = "📨 DM notification delivered to user." if dm_sent else "⚠️ Could not DM user (their direct messages are closed or disabled)."
         log_embed = mod_embed("tempban", member, ctx.author, reason, duration)
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         log_embed.add_field(name="Unban At", value=f"<t:{int(unban_at.timestamp())}:R>", inline=True)

@@ -12,9 +12,15 @@ from config import Channels, Roles
 log = logging.getLogger("architect")
 
 
-async def send_farewell_dm(member: discord.Member | discord.User, guild: discord.Guild) -> bool:
+async def send_farewell_dm(
+    member: discord.Member | discord.User,
+    guild: discord.Guild,
+    bot: discord.Bot | discord.Client | None = None,
+) -> bool:
     """
     Dispatches a luxury farewell DM when a resident voluntarily departs the estate.
+    If the user has departed from the primary guild, checks all other servers the bot shares
+    with the user (e.g. secondary/appeals server) to deliver the message.
     Returns True if successfully delivered, False if restricted by Discord.
     """
     invite_url = getattr(config, "SERVER_INVITE", "") or ""
@@ -44,11 +50,48 @@ async def send_farewell_dm(member: discord.Member | discord.User, guild: discord
         embed.set_thumbnail(url=guild.icon.url)
     embed.set_footer(text="The Richmen's Estate · Formal Dispatch", icon_url=guild.icon.url if guild.icon else None)
 
+    user_id = member.id
+    target: discord.Member | discord.User = member
+    mutual_server_name: str | None = None
+
+    if bot and hasattr(bot, "guilds"):
+        for other_guild in bot.guilds:
+            if other_guild.id != guild.id:
+                m = other_guild.get_member(user_id)
+                if m:
+                    target = m
+                    mutual_server_name = other_guild.name
+                    break
+
+        if isinstance(target, discord.Member) and target.guild.id == guild.id:
+            global_user = bot.get_user(user_id)
+            if not global_user:
+                try:
+                    global_user = await bot.fetch_user(user_id)
+                except Exception:
+                    pass
+            if global_user:
+                target = global_user
+
     try:
-        await member.send(embed=embed)
-        log.info(f"📨 Delivered voluntary departure farewell DM to {member} ({member.id})")
+        await target.send(embed=embed)
+        if mutual_server_name:
+            log.info(f"📨 Delivered voluntary departure farewell DM to {member} ({member.id}) via mutual server '{mutual_server_name}'")
+        else:
+            log.info(f"📨 Delivered voluntary departure farewell DM to {member} ({member.id})")
         return True
     except discord.Forbidden:
+        if bot and hasattr(bot, "guilds"):
+            for other_guild in bot.guilds:
+                if other_guild.id != guild.id:
+                    try:
+                        other_m = await other_guild.fetch_member(user_id)
+                        if other_m:
+                            await other_m.send(embed=embed)
+                            log.info(f"📨 Delivered farewell DM to {member} ({member.id}) via fallback mutual server '{other_guild.name}'")
+                            return True
+                    except Exception:
+                        continue
         log.debug(f"Could not deliver farewell DM to {member} ({member.id}) — no mutual guild or DMs restricted by Discord.")
         return False
     except Exception as e:

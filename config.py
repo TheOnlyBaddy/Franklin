@@ -65,6 +65,7 @@ TOKEN:    str = os.getenv("DISCORD_TOKEN", "")
 GUILD_ID: int = _int("GUILD_ID")
 PREFIX:   str = os.getenv("BOT_PREFIX", "!")
 SERVER_INVITE: str = os.getenv("SERVER_INVITE_URL", "")
+APPEALS_SERVER_INVITE: str = os.getenv("APPEALS_SERVER_INVITE", "")
 
 
 # ── Channels ──────────────────────────────────────────────────
