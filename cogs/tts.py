@@ -329,35 +329,35 @@ class TTSCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    # ── Slash Commands ────────────────────────────────────────────
+    # ── Slash Command ─────────────────────────────────────────────
 
     @discord.slash_command(
         name="tts",
-        description="Franklin Voice Channel Text-to-Speech system (Join, Leave, or Set Language).",
+        description="Summon Franklin to join Voice Channel for TTS, change language, or disconnect.",
     )
     async def tts(
         self,
         ctx: discord.ApplicationContext,
-        action: discord.Option(
-            str,
-            "Action to perform",
-            choices=["join", "leave", "language"],
-            required=False,
-            default="join",
-        ) = "join",
         language: discord.Option(
             str,
-            "Narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
+            "Select your narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
             autocomplete=_language_autocomplete,
             required=False,
             default=None,
         ) = None,
+        leave: discord.Option(
+            bool,
+            "Disconnect Franklin from the Voice Channel? Defaults to False (joins VC).",
+            required=False,
+            default=False,
+        ) = False,
     ) -> None:
         await ctx.defer(ephemeral=True)
+
         guild_id = ctx.guild.id
 
-        # ── 1. LEAVE ACTION ──────────────────────────────────────────
-        if action == "leave":
+        # ── 1. LEAVE Flow ───────────────────────────────────────────
+        if leave:
             if guild_id not in self.sessions:
                 await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
                 return
@@ -372,18 +372,10 @@ class TTSCog(commands.Cog):
             )
             embed.set_footer(text="The Richmen's Estate · TTS System")
             await ctx.respond(embed=embed, ephemeral=True)
-            log.info(f"{ctx.author} stopped TTS in guild {ctx.guild.name}")
+            log.info(f"{ctx.author} stopped TTS via /tts leave:True in guild {ctx.guild.name}")
             return
 
-        # ── 2. LANGUAGE ONLY ACTION ──────────────────────────────────
-        if action == "language":
-            if not language:
-                await ctx.respond("❌ Please specify a language from the autocomplete list (e.g. `/tts action:language language:Hindi`).", ephemeral=True)
-                return
-            await self._change_language_impl(ctx, language)
-            return
-
-        # ── 3. JOIN ACTION (Default) ─────────────────────────────────
+        # ── 2. DEFAULT JOIN & VOICE CONFIGURATION Flow ─────────────
         if not ctx.author.voice or not ctx.author.voice.channel:
             await ctx.respond("❌ You must be connected to a Voice Channel to use `/tts`.", ephemeral=True)
             return
@@ -436,8 +428,8 @@ class TTSCog(commands.Cog):
                 desc += (
                     "**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
                     "• Send messages in this chat to hear them spoken\n"
-                    "• Set your voice anytime with `/tts language:<name>`\n"
-                    "• Disconnect Franklin with `/tts action:leave`"
+                    "• Change your voice with `/tts language:<name>`\n"
+                    "• Disconnect Franklin with `/tts leave:True`"
                 )
                 embed = discord.Embed(
                     title="🎤  TTS System Active",
@@ -488,13 +480,15 @@ class TTSCog(commands.Cog):
                 f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
                 f"• Type in this chat to speak out loud\n"
                 f"• Change your voice anytime with `/tts language:<name>`\n"
-                f"• Disconnect Franklin with `/tts action:leave`"
+                f"• Disconnect Franklin with `/tts leave:True`"
             ),
             colour=0xC9A84C,
         )
         embed.set_footer(text="The Richmen's Estate · TTS System")
         await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"{ctx.author} started TTS in VC '{target_vc.name}' bound strictly to VC chat")
+
+    # ── Programmatic TTS Control ──────────────────────────────────
 
     async def start_tts_session(
         self,
