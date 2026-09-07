@@ -56,6 +56,79 @@ def error(title: str, description: str = "") -> discord.Embed:
     return e
 
 
+def permission_denied_embed(
+    command_name: str,
+    required_rank: str,
+    member: discord.Member | discord.User | None = None,
+    eligible_ranks: list[str] | None = None,
+    extra_details: str | None = None,
+) -> discord.Embed:
+    """
+    Luxury styled access denied embed specifying required authority,
+    the user's current rank, and authorized ranks.
+    """
+    embed = discord.Embed(
+        title="🚫  Insufficient Permissions",
+        description=(
+            f"You do not have the required rank or authority to execute **/{command_name}**.\n"
+            f"This command is restricted by the Estate Security Protocol."
+        ),
+        colour=Colours.DANGER,
+        timestamp=datetime.utcnow(),
+    )
+    embed.add_field(
+        name="Required Authority",
+        value=f"🛡️ **{required_rank}**",
+        inline=True,
+    )
+
+    current_rank = "Member"
+    if member and isinstance(member, discord.Member):
+        import config
+        order = [
+            (config.Roles.GODFATHER,   "The Godfather"),
+            (config.Roles.UNDERBOSS,   "The Underboss"),
+            (config.Roles.CONSIGLIERE, "The Consigliere"),
+            (config.Roles.LAWYER,      "The Lawyer"),
+            (config.Roles.ENFORCER,    "The Enforcer"),
+            (config.Roles.SOLDIER,     "The Soldier"),
+            (config.Roles.ASSOCIATE,   "The Associate"),
+            (config.Roles.PROSPECT,    "The Prospect"),
+        ]
+        member_ids = {r.id for r in member.roles}
+        found_staff = False
+        for role_id, name in order:
+            if role_id in member_ids:
+                current_rank = name
+                found_staff = True
+                break
+        if not found_staff:
+            if member.top_role and member.top_role.name != "@everyone":
+                current_rank = member.top_role.name
+            else:
+                current_rank = "Castaway (Level 0)"
+
+    embed.add_field(
+        name="Your Current Rank",
+        value=f"👤 **{current_rank}**",
+        inline=True,
+    )
+
+    if eligible_ranks:
+        ranks_str = "\n".join(f"• **{r}**" for r in eligible_ranks)
+        embed.add_field(
+            name="Authorized Estate Ranks",
+            value=ranks_str,
+            inline=False,
+        )
+
+    if extra_details:
+        embed.add_field(name="Notice", value=extra_details, inline=False)
+
+    embed.set_footer(text=EMBED_FOOTER, icon_url=EMBED_FOOTER_ICON or None)
+    return embed
+
+
 # ── Welcome ───────────────────────────────────────────────────
 
 def welcome(member: discord.Member) -> discord.Embed:

@@ -503,6 +503,7 @@ class ArchitectBot(discord.Bot):
             ModeratorRestrictionError,
             GodfatherRestrictionError,
         )
+        from utils.embeds import permission_denied_embed
 
         try:
             embed = None
@@ -548,32 +549,43 @@ class ArchitectBot(discord.Bot):
                 )
                 log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel restricted: bot commands must be executed in {mention}")
             elif isinstance(original_error, StaffRestrictionError):
-                embed = discord.Embed(
-                    title="🚫  Access Denied",
-                    description="This command is for staff only.",
-                    colour=0xE74C3C,
+                embed = permission_denied_embed(
+                    command_name=cmd_name,
+                    required_rank="The Prospect or above (All Staff)",
+                    member=ctx.author,
+                    eligible_ranks=[
+                        "The Godfather", "The Underboss", "The Consigliere",
+                        "The Lawyer", "The Enforcer", "The Soldier",
+                        "The Associate", "The Prospect",
+                    ],
                 )
                 log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Staff only")
             elif isinstance(original_error, ModeratorRestrictionError):
-                embed = discord.Embed(
-                    title="🚫  Access Denied",
-                    description="This command requires Moderator rank or above.",
-                    colour=0xE74C3C,
+                embed = permission_denied_embed(
+                    command_name=cmd_name,
+                    required_rank="The Enforcer or above (Senior Moderator)",
+                    member=ctx.author,
+                    eligible_ranks=[
+                        "The Godfather", "The Underboss", "The Consigliere",
+                        "The Lawyer", "The Enforcer",
+                    ],
                 )
                 log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Requires Moderator rank or above")
             elif isinstance(original_error, GodfatherRestrictionError):
-                embed = discord.Embed(
-                    title="🚫  Access Denied",
-                    description="This command is restricted to The Godfather only.",
-                    colour=0xE74C3C,
+                embed = permission_denied_embed(
+                    command_name=cmd_name,
+                    required_rank="The Godfather (Server Owner)",
+                    member=ctx.author,
+                    eligible_ranks=["The Godfather"],
                 )
                 log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to The Godfather only")
             elif isinstance(error, discord.errors.CheckFailure) or isinstance(original_error, discord.errors.CheckFailure):
                 err_msg = str(original_error) if str(original_error) else "Required rank not met"
-                embed = discord.Embed(
-                    title="🚫  Access Denied",
-                    description="You don't have the required rank to use this command.",
-                    colour=0xE74C3C,
+                embed = permission_denied_embed(
+                    command_name=cmd_name,
+                    required_rank="Authorized Estate Rank",
+                    member=ctx.author,
+                    extra_details=err_msg if err_msg != "Required rank not met" else None,
                 )
                 log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Access Denied: {err_msg}")
             else:

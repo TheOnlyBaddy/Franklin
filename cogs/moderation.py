@@ -28,7 +28,7 @@ from discord.ext import commands, tasks
 from sqlalchemy import select, func
 from database.db import get_session
 from database.models import ModerationAction, Warning
-from utils.embeds import mod_action as mod_embed, server_log
+from utils.embeds import mod_action as mod_embed, server_log, permission_denied_embed
 
 log = logging.getLogger("architect")
 
@@ -284,7 +284,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, ALL_STAFF):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /warn on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Staff permission required")
-            await ctx.respond("❌ You don't have permission to issue warnings.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="warn",
+                required_rank="The Prospect or above (All Staff)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer", "The Soldier", "The Associate", "The Prospect"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         if member.bot:
@@ -372,7 +378,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, ALL_STAFF):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /warnings on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Staff only")
-            await ctx.respond("❌ Staff only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="warnings",
+                required_rank="The Prospect or above (All Staff)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer", "The Soldier", "The Associate", "The Prospect"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         async with await get_session() as session:
@@ -418,7 +430,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, SENIOR_ADMIN):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /clearwarnings on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Consigliere or above only")
-            await ctx.respond("❌ Consigliere or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="clearwarnings",
+                required_rank="The Consigliere or above (Senior Command)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         async with await get_session() as session:
@@ -458,7 +476,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, MOD):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /timeout on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Soldier or above only")
-            await ctx.respond("❌ Soldier or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="timeout",
+                required_rank="The Soldier or above (Moderator)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer", "The Soldier"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         # Parse duration
@@ -488,7 +512,14 @@ class ModerationCog(commands.Cog):
             if delta > timedelta(hours=1):
                 ctx.action_denied = True
                 log.warning(f"🚫 [DENIED] /timeout on {member} by @{ctx.author} — Soldiers can only timeout up to 1 hour")
-                await ctx.respond("❌ Soldiers can only timeout up to 1 hour.", ephemeral=True)
+                embed = permission_denied_embed(
+                    command_name="timeout",
+                    required_rank="The Enforcer or above (for timeouts > 1 hour)",
+                    member=ctx.author,
+                    eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer"],
+                    extra_details="Soldiers are restricted to timeouts of up to 1 hour maximum.",
+                )
+                await ctx.respond(embed=embed, ephemeral=True)
                 return
 
         # Enforcers capped at 24 hours
@@ -496,7 +527,14 @@ class ModerationCog(commands.Cog):
             if delta > timedelta(hours=24):
                 ctx.action_denied = True
                 log.warning(f"🚫 [DENIED] /timeout on {member} by @{ctx.author} — Enforcers can only timeout up to 24 hours")
-                await ctx.respond("❌ Enforcers can only timeout up to 24 hours.", ephemeral=True)
+                embed = permission_denied_embed(
+                    command_name="timeout",
+                    required_rank="The Lawyer or above (for timeouts > 24 hours)",
+                    member=ctx.author,
+                    eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer"],
+                    extra_details="Enforcers are restricted to timeouts of up to 24 hours maximum.",
+                )
+                await ctx.respond(embed=embed, ephemeral=True)
                 return
 
         if member.id == ctx.author.id:
@@ -508,7 +546,13 @@ class ModerationCog(commands.Cog):
         if member.top_role >= ctx.author.top_role and ctx.author.id != ctx.guild.owner_id:
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /timeout on {member} by @{ctx.author} — Target has equal or higher role")
-            await ctx.respond("❌ You cannot timeout a member with an equal or higher role.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="timeout",
+                required_rank=f"Superior Role to {member.top_role.name}",
+                member=ctx.author,
+                extra_details=f"You cannot timeout {member.mention} because their role ({member.top_role.name}) is equal to or higher than yours ({ctx.author.top_role.name}).",
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         until = datetime.now(timezone.utc) + delta
@@ -552,7 +596,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, MOD):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /untimeout on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Soldier or above only")
-            await ctx.respond("❌ Soldier or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="untimeout",
+                required_rank="The Soldier or above (Moderator)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer", "The Soldier"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         try:
@@ -582,7 +632,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, SENIOR_MOD):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /kick on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Enforcer or above only")
-            await ctx.respond("❌ Enforcer or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="kick",
+                required_rank="The Enforcer or above (Senior Moderator)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         if member.id == ctx.author.id:
@@ -594,7 +650,13 @@ class ModerationCog(commands.Cog):
         if member.top_role >= ctx.author.top_role and ctx.author.id != ctx.guild.owner_id:
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /kick on {member} by @{ctx.author} — Target has equal or higher role")
-            await ctx.respond("❌ You cannot kick a member with an equal or higher role.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="kick",
+                required_rank=f"Superior Role to {member.top_role.name}",
+                member=ctx.author,
+                extra_details=f"You cannot kick {member.mention} because their role ({member.top_role.name}) is equal to or higher than yours ({ctx.author.top_role.name}).",
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         # Send formal luxury DM before kicking while member is still in guild
@@ -655,7 +717,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, ADMIN):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /ban on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Lawyer or above only")
-            await ctx.respond("❌ Lawyer or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="ban",
+                required_rank="The Lawyer or above (Estate Administration)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         if member.id == ctx.author.id:
@@ -667,7 +735,13 @@ class ModerationCog(commands.Cog):
         if member.top_role >= ctx.author.top_role and ctx.author.id != ctx.guild.owner_id:
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /ban on {member} by @{ctx.author} — Target has equal or higher role")
-            await ctx.respond("❌ You cannot ban a member with an equal or higher role.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="ban",
+                required_rank=f"Superior Role to {member.top_role.name}",
+                member=ctx.author,
+                extra_details=f"You cannot ban {member.mention} because their role ({member.top_role.name}) is equal to or higher than yours ({ctx.author.top_role.name}).",
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         # Send formal luxury DM before banning while member is still in guild
@@ -727,7 +801,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, ADMIN):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /unban by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Lawyer or above only")
-            await ctx.respond("❌ Lawyer or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="unban",
+                required_rank="The Lawyer or above (Estate Administration)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         try:
@@ -785,7 +865,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, MOD):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /purge by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Soldier or above only")
-            await ctx.respond("❌ Soldier or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="purge",
+                required_rank="The Soldier or above (Moderator)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer", "The Soldier"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         target = ctx.channel
@@ -1273,7 +1359,13 @@ class ModerationCog(commands.Cog):
         if not has_any(ctx.author, ADMIN):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /tempban on {member} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Lawyer or above only")
-            await ctx.respond("❌ Lawyer or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="tempban",
+                required_rank="The Lawyer or above (Estate Administration)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         unit = duration[-1].lower()
@@ -1497,7 +1589,13 @@ class AntiSpamCog(commands.Cog):
         if not has_any(ctx.author, MOD):
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /slowsuggest by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Soldier or above only")
-            await ctx.respond("❌ Soldier or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="slowsuggest",
+                required_rank="The Soldier or above (Moderator)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer", "The Soldier"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         target = channel or ctx.channel

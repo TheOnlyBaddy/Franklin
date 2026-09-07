@@ -12,7 +12,7 @@ import discord
 from discord.ext import commands
 from config import Channels
 from utils.checks import is_staff, is_moderator, is_godfather
-from utils.embeds import server_log
+from utils.embeds import server_log, permission_denied_embed
 
 log = logging.getLogger("architect.server_tools")
 
@@ -45,7 +45,13 @@ class ServerToolsCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere"} for r in ctx.author.roles):
-            await ctx.respond("❌ Consigliere or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="lockdown",
+                required_rank="The Consigliere or above (Senior Command)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         self._lockdown_active = True
@@ -90,7 +96,13 @@ class ServerToolsCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere"} for r in ctx.author.roles):
-            await ctx.respond("❌ Consigliere or above only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="unlockdown",
+                required_rank="The Consigliere or above (Senior Command)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         self._lockdown_active = False
@@ -223,7 +235,13 @@ class ServerToolsCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         if not any(r.name in {"The Godfather", "The Underboss"} for r in ctx.author.roles):
-            await ctx.respond("❌ Godfather or Underboss only.", ephemeral=True)
+            embed = permission_denied_embed(
+                command_name="massrole",
+                required_rank="The Underboss or above (Estate Command)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
             return
 
         count = 0
