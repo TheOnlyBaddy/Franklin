@@ -611,7 +611,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             f"📍 **Command Channel:** <#{config.Channels.MUSIC_COMMANDS}>\n"
             f"*(All Franklin Records commands must be run in <#{config.Channels.MUSIC_COMMANDS}>)*\n\n"
             "**Commands:**\n"
-            "• `/music` or `/record` — Summon Franklin Records to your current Voice Channel (defaults to join)\n"
+            "• `/music` or `/records` — Summon Franklin Records to your current Voice Channel (defaults to join)\n"
             "• `/music song:<song>` — Stream tracks directly (YouTube, SoundCloud, URLs)\n"
             "• `/music action:<choice>` — Control playback (`pause`, `resume`, `skip`, `stop`, `queue`, `nowplaying`, `loop`, `leave`)\n\n"
             "💡 **How to Listen:** Connect to any general VC, head to `#music-commands` (or that VC's chat), and run `/music song:<query>`!\n\n"
@@ -756,7 +756,7 @@ class MusicCog(commands.Cog):
                 f"• <#{config.RadioStations.RADIO_LOS_SANTOS['channel_id']}> (Radio Los Santos)\n"
                 f"• <#{config.RadioStations.WEST_COAST_CLASSICS['channel_id']}> (West Coast Classics)\n"
                 f"• <#{config.RadioStations.NON_STOP_POP_FM['channel_id']}> (Non-Stop-Pop FM)\n\n"
-                "💡 **To play music in ANY other voice channel**, use `/music` or `/record` with **Franklin Records**!",
+                "💡 **To play music in ANY other voice channel**, use `/music` or `/records` with **Franklin Records**!",
                 ephemeral=True
             )
             return
@@ -934,7 +934,7 @@ class MusicCog(commands.Cog):
         view = RadioControlView(target_bot)
         await ctx.respond(embed=embed, view=view)
 
-    # ── Franklin Records Slash Commands (/music & /record) ────────────
+    # ── Franklin Records Slash Commands (/music & /records) ───────────
 
     @discord.slash_command(
         name="music",
@@ -1013,40 +1013,6 @@ class MusicCog(commands.Cog):
         else:
             log.info(f"✅ [ACTION] /music (join) by @{ctx.author}")
             await self.music_join(ctx)
-
-    @discord.slash_command(
-        name="record",
-        description="Franklin Records shortcut (Defaults to joining your Voice Channel).",
-    )
-    async def record_cmd(
-        self,
-        ctx: discord.ApplicationContext,
-        action: discord.Option(
-            str,
-            "Action to perform (defaults to join)",
-            choices=[
-                "join",
-                "play",
-                "pause",
-                "resume",
-                "skip",
-                "stop",
-                "queue",
-                "nowplaying",
-                "loop",
-                "leave",
-            ],
-            required=False,
-            default="join",
-        ) = "join",
-        song: discord.Option(
-            str,
-            "Song title or URL (YouTube/SoundCloud) to stream",
-            required=False,
-            default=None,
-        ) = None,
-    ) -> None:
-        await self.music(ctx, action=action, song=song)
 
     @discord.slash_command(
         name="records",

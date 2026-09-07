@@ -388,7 +388,7 @@ class StatsCog(commands.Cog):
         elif fr_player:
             fr_status = (
                 "🟢 **Standby** · Available for any Voice Channel\n"
-                "  └ ✨ Summon with `/record` or `/music play`"
+                "  └ ✨ Summon with `/records` or `/music play`"
             )
         else:
             fr_status = "🔴 **Offline** · *Player subsystem not initialized*"
