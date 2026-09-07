@@ -708,13 +708,12 @@ class MusicCog(commands.Cog):
 
         return True
 
-    # ── GTA V 24/7 Radio Station Commands ─────────────────────
+    # ── GTA V 24/7 Radio Station Functions (Slash Commands Removed) ────
 
-    @discord.slash_command(name="play", description="Search and play a song on this Voice Channel's GTA V Radio Station")
     async def play(
         self,
         ctx: discord.ApplicationContext,
-        song: discord.Option(str, "Song title or URL (YouTube/SoundCloud)", required=True)
+        song: str = None
     ):
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -738,7 +737,6 @@ class MusicCog(commands.Cog):
 
         await target_bot.handle_play(ctx, song)
 
-    @discord.slash_command(name="skip", description="Skip the current song playing on this station")
     async def skip(self, ctx: discord.ApplicationContext):
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -750,7 +748,6 @@ class MusicCog(commands.Cog):
 
         await target_bot.handle_skip(ctx)
 
-    @discord.slash_command(name="pause", description="Pause playback on this station")
     async def pause(self, ctx: discord.ApplicationContext):
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -762,7 +759,6 @@ class MusicCog(commands.Cog):
 
         await target_bot.handle_pause(ctx)
 
-    @discord.slash_command(name="resume", description="Resume playback on this station")
     async def resume(self, ctx: discord.ApplicationContext):
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -774,7 +770,6 @@ class MusicCog(commands.Cog):
 
         await target_bot.handle_resume(ctx)
 
-    @discord.slash_command(name="stop", description="Stop playback and clear this station's queue")
     async def stop(self, ctx: discord.ApplicationContext):
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -786,7 +781,6 @@ class MusicCog(commands.Cog):
 
         await target_bot.handle_stop(ctx)
 
-    @discord.slash_command(name="queue", description="View the current song queue for this station")
     async def queue(self, ctx: discord.ApplicationContext):
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -796,7 +790,6 @@ class MusicCog(commands.Cog):
         embed = target_bot.get_queue_embed()
         await ctx.respond(embed=embed)
 
-    @discord.slash_command(name="nowplaying", description="View the track currently playing on this station")
     async def nowplaying(self, ctx: discord.ApplicationContext):
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -811,14 +804,8 @@ class MusicCog(commands.Cog):
         view = RadioControlView(target_bot)
         await ctx.respond(embed=embed, view=view)
 
-    # ── Franklin Records (/music) Commands ─────────────────────
+    # ── Franklin Records Functions (Slash Commands Removed) ───────────
 
-    music_group = discord.SlashCommandGroup(
-        name="music",
-        description="Franklin Records — High-Fidelity Music in any Voice Channel"
-    )
-
-    @music_group.command(name="join", description="Summon Franklin Records to your current Voice Channel")
     async def music_join(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
@@ -841,56 +828,48 @@ class MusicCog(commands.Cog):
         else:
             await ctx.respond("❌ Franklin Records failed to connect to your Voice Channel.", ephemeral=True)
 
-    @discord.slash_command(name="record", description="Summon Franklin Records to your current Voice Channel")
     async def record_join_cmd(self, ctx: discord.ApplicationContext):
         """Top-level shortcut to summon Franklin Records."""
         await self.music_join(ctx)
 
-    @discord.slash_command(name="records", description="Summon Franklin Records to your current Voice Channel")
     async def records_join_cmd(self, ctx: discord.ApplicationContext):
         """Top-level shortcut to summon Franklin Records."""
         await self.music_join(ctx)
 
-    @music_group.command(name="play", description="Join Voice Channel and play or queue a song with Franklin Records")
     async def music_play(
         self,
         ctx: discord.ApplicationContext,
-        song: discord.Option(str, "Song title or URL (YouTube/SoundCloud)", required=True)
+        song: str = None
     ):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
         await player.handle_play(ctx, song)
 
-    @music_group.command(name="pause", description="Pause Franklin Records playback")
     async def music_pause(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
         await player.handle_pause(ctx)
 
-    @music_group.command(name="resume", description="Resume Franklin Records playback")
     async def music_resume(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
         await player.handle_resume(ctx)
 
-    @music_group.command(name="skip", description="Skip the current track on Franklin Records")
     async def music_skip(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
         await player.handle_skip(ctx)
 
-    @music_group.command(name="stop", description="Stop playback and clear the Franklin Records queue")
     async def music_stop(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
         await player.handle_stop(ctx)
 
-    @music_group.command(name="queue", description="View the Franklin Records song queue")
     async def music_queue(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
@@ -898,7 +877,6 @@ class MusicCog(commands.Cog):
         embed = player.get_queue_embed()
         await ctx.respond(embed=embed)
 
-    @music_group.command(name="nowplaying", description="View the track currently playing on Franklin Records")
     async def music_nowplaying(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
@@ -911,14 +889,12 @@ class MusicCog(commands.Cog):
         view = FranklinRecordsControlView(player)
         await ctx.respond(embed=embed, view=view)
 
-    @music_group.command(name="loop", description="Toggle loop mode for the current track on Franklin Records")
     async def music_loop(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
         await player.handle_loop(ctx)
 
-    @music_group.command(name="leave", description="Disconnect Franklin Records from your Voice Channel")
     async def music_leave(self, ctx: discord.ApplicationContext):
         if not await self._verify_music_channel(ctx):
             return
