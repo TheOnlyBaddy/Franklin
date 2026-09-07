@@ -435,7 +435,14 @@ class ArchitectBot(discord.Bot):
             log.info(bot_border)
         asyncio.create_task(_log_estate_ready())
 
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        if guild.id != config.GUILD_ID:
+            log.info(f"🌐 Connected to auxiliary server '{guild.name}' ({guild.id}) — Operating Mode: Silent DM Relay Bridge.")
+
     async def on_application_command(self, ctx: discord.ApplicationContext) -> None:
+        if ctx.guild and ctx.guild.id != config.GUILD_ID:
+            ctx.action_denied = True
+            return
         cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
         channel_name = getattr(ctx.channel, "name", "DM")
 
@@ -465,6 +472,8 @@ class ArchitectBot(discord.Bot):
         log.info(f"✅ [EXECUTED] /{cmd_name} by @{ctx.author} in #{channel_name}")
 
     async def on_command(self, ctx: commands.Context) -> None:
+        if ctx.guild and ctx.guild.id != config.GUILD_ID:
+            return
         channel_name = getattr(ctx.channel, "name", "DM")
         log.info(f"⚡ [COMMAND] {ctx.message.content} by @{ctx.author} ({ctx.author.id}) in #{channel_name}")
 
@@ -665,6 +674,10 @@ async def main() -> None:
 
     @bot.check
     async def global_channel_check(ctx: discord.ApplicationContext) -> bool:
+        # Strictly block all commands in auxiliary servers (Silent DM Relay Mode)
+        if ctx.guild is not None and ctx.guild.id != config.GUILD_ID:
+            return False
+
         # Exempt DMs
         if ctx.guild is None:
             return True

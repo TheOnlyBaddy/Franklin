@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 
 import discord
+import config
 from config import Channels, Roles
 from discord.ext import commands, tasks
 from sqlalchemy import select, func
@@ -119,6 +120,8 @@ class LevelingCog(commands.Cog):
             return
 
         for guild in self.bot.guilds:
+            if guild.id != config.GUILD_ID:
+                continue
             channel = guild.get_channel(CHANNEL_RANK_BOARD)
             if not channel:
                 continue
@@ -153,7 +156,10 @@ class LevelingCog(commands.Cog):
 
             embed.description = "\n\n".join(lines)
             embed.set_footer(text="The Richmen's · Est. 2024")
-            await channel.send(embed=embed)
+            try:
+                await channel.send(embed=embed)
+            except discord.HTTPException as e:
+                log.error(f"Failed to post weekly leaderboard: {e}")
             log.info(f"Weekly leaderboard posted to {guild.name}")
 
     @weekly_leaderboard.before_loop
@@ -164,7 +170,7 @@ class LevelingCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot or not message.guild:
+        if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
         if message.type != discord.MessageType.default:
             return

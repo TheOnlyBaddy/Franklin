@@ -7,6 +7,7 @@
 import logging
 from datetime import datetime
 import discord
+import config
 from discord.ext import commands
 
 log = logging.getLogger("architect.afk")
@@ -45,7 +46,7 @@ class AFKCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot or not message.guild:
+        if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
 
         # Remove AFK if the AFK member sends a message

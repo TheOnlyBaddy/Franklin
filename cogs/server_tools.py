@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 from collections import deque
 import discord
+import config
 from discord.ext import commands
 from config import Channels
 from utils.checks import is_staff, is_moderator, is_godfather
@@ -302,7 +303,7 @@ class ServerToolsCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot:
+        if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
 
         if message.channel.id in [Channels.GALLERY, Channels.RICH_MEMES]:
@@ -336,7 +337,7 @@ class ServerToolsCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
-        if self._lockdown_active:
+        if member.guild.id != config.GUILD_ID or self._lockdown_active:
             return
 
         now = datetime.now(timezone.utc)

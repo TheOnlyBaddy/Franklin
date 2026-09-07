@@ -132,6 +132,11 @@ async def send_punishment_dm(
         for other_guild in bot.guilds:
             if other_guild.id != guild.id:
                 m = other_guild.get_member(user_id)
+                if not m:
+                    try:
+                        m = await other_guild.fetch_member(user_id)
+                    except Exception:
+                        m = None
                 if m:
                     target = m
                     mutual_server_name = other_guild.name
@@ -1007,7 +1012,7 @@ class ModerationCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message_delete(self, message: discord.Message) -> None:
-        if message.author.bot or not message.guild:
+        if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
         if not message.content:
             return
@@ -1027,7 +1032,7 @@ class ModerationCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message_edit(self, before: discord.Message, after: discord.Message) -> None:
-        if before.author.bot or not before.guild:
+        if before.author.bot or not before.guild or before.guild.id != config.GUILD_ID:
             return
         if before.content == after.content:
             return
@@ -1048,6 +1053,8 @@ class ModerationCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
+        if member.guild.id != config.GUILD_ID:
+            return
         channel = member.guild.get_channel(CH_ESTATE_ANALYTICS)
         if not channel:
             return
@@ -1076,6 +1083,8 @@ class ModerationCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member) -> None:
+        if member.guild.id != config.GUILD_ID:
+            return
         guild = member.guild
         bots = sum(1 for m in guild.members if m.bot)
         humans = guild.member_count - bots
@@ -1279,6 +1288,8 @@ class ModerationCog(commands.Cog):
     @commands.Cog.listener()
     async def on_member_ban(self, guild: discord.Guild, user: discord.User | discord.Member) -> None:
         """Detects bans executed directly via Discord client UI, attempts DM, and logs to incident logs."""
+        if guild.id != config.GUILD_ID:
+            return
         if self._is_already_handled(user.id, "ban"):
             return
 
@@ -1344,6 +1355,8 @@ class ModerationCog(commands.Cog):
     @commands.Cog.listener()
     async def on_member_unban(self, guild: discord.Guild, user: discord.User) -> None:
         """Detects unbans executed directly via Discord client UI and logs to incident logs."""
+        if guild.id != config.GUILD_ID:
+            return
         if self._is_already_handled(user.id, "unban"):
             return
 
@@ -1535,7 +1548,7 @@ class AntiSpamCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot or not message.guild:
+        if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
 
         now = datetime.now(timezone.utc)

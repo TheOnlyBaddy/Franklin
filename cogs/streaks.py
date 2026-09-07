@@ -9,6 +9,7 @@
 import logging
 from datetime import datetime, timezone, date
 import discord
+import config
 from config import Channels, Roles
 from discord.ext import commands
 from sqlalchemy import select, text
@@ -52,7 +53,7 @@ class StreaksCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot or not message.guild:
+        if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
 
         key   = (message.guild.id, message.author.id)

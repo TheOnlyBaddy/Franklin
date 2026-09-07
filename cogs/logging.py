@@ -51,6 +51,8 @@ CH_INVITE_LOGS      = Channels.INVITE_LOGS
 # ── Log Helper ────────────────────────────────────────────────
 
 async def post(guild: discord.Guild, channel_id: int, embed: discord.Embed) -> None:
+    if not guild or guild.id != config.GUILD_ID:
+        return
     channel = guild.get_channel(channel_id)
     if channel:
         try:
@@ -73,7 +75,8 @@ class LoggingCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self) -> None:
         """Cache all invite use counts on startup for join tracking."""
-        for guild in self.bot.guilds:
+        guild = self.bot.get_guild(config.GUILD_ID)
+        if guild:
             try:
                 invites = await guild.invites()
                 self._invite_cache[guild.id] = {inv.code: inv.uses for inv in invites}
@@ -86,6 +89,8 @@ class LoggingCog(commands.Cog):
     @commands.Cog.listener()
     async def on_member_update(self, before: discord.Member, after: discord.Member) -> None:
         """Detect role updates and server boosts."""
+        if after.guild.id != config.GUILD_ID:
+            return
         # Detect server boosts and unboosts
         await self._check_boost(before, after)
 
@@ -128,6 +133,8 @@ class LoggingCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_role_create(self, role: discord.Role) -> None:
+        if role.guild.id != config.GUILD_ID:
+            return
         embed = server_log(
             "Role Created",
             (
@@ -142,6 +149,8 @@ class LoggingCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_role_delete(self, role: discord.Role) -> None:
+        if role.guild.id != config.GUILD_ID:
+            return
         embed = server_log(
             "Role Deleted",
             (
@@ -154,6 +163,8 @@ class LoggingCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_role_update(self, before: discord.Role, after: discord.Role) -> None:
+        if after.guild.id != config.GUILD_ID:
+            return
         changes = []
         if before.name != after.name:
             changes.append(f"**Name:** `{before.name}` → `{after.name}`")
@@ -185,7 +196,7 @@ class LoggingCog(commands.Cog):
         before: discord.VoiceState,
         after: discord.VoiceState,
     ) -> None:
-        if member.bot:
+        if member.bot or member.guild.id != config.GUILD_ID:
             return
 
         # Join
@@ -259,10 +270,11 @@ class LoggingCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_invite_create(self, invite: discord.Invite) -> None:
+        if not invite.guild or invite.guild.id != config.GUILD_ID:
+            return
         # Update cache
-        if invite.guild:
-            cache = self._invite_cache.setdefault(invite.guild.id, {})
-            cache[invite.code] = invite.uses or 0
+        cache = self._invite_cache.setdefault(invite.guild.id, {})
+        cache[invite.code] = invite.uses or 0
 
         expires = (
             f"<t:{int(invite.expires_at.timestamp())}:R>"
@@ -279,14 +291,14 @@ class LoggingCog(commands.Cog):
             ),
             0x2ECC71,
         )
-        if invite.guild:
-            await post(invite.guild, CH_INVITE_LOGS, embed)
+        await post(invite.guild, CH_INVITE_LOGS, embed)
 
     @commands.Cog.listener()
     async def on_invite_delete(self, invite: discord.Invite) -> None:
-        if invite.guild:
-            cache = self._invite_cache.get(invite.guild.id, {})
-            cache.pop(invite.code, None)
+        if not invite.guild or invite.guild.id != config.GUILD_ID:
+            return
+        cache = self._invite_cache.get(invite.guild.id, {})
+        cache.pop(invite.code, None)
 
         embed = server_log(
             "Invite Deleted",
@@ -296,8 +308,7 @@ class LoggingCog(commands.Cog):
             ),
             0xE74C3C,
         )
-        if invite.guild:
-            await post(invite.guild, CH_INVITE_LOGS, embed)
+        await post(invite.guild, CH_INVITE_LOGS, embed)
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
@@ -305,6 +316,8 @@ class LoggingCog(commands.Cog):
         Detect which invite was used when a member joins
         by comparing current invite uses against the cache.
         """
+        if member.guild.id != config.GUILD_ID:
+            return
         guild = member.guild
         try:
             current_invites = await guild.invites()

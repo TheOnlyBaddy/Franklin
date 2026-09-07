@@ -7,6 +7,7 @@
 import logging
 from datetime import datetime
 import discord
+import config
 from config import Channels, Roles
 from discord.ext import commands
 from utils.checks import is_staff
@@ -27,9 +28,9 @@ class StarboardCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
-        if str(payload.emoji) != STAR_EMOJI:
+        if payload.guild_id != config.GUILD_ID:
             return
-        if not payload.guild_id:
+        if str(payload.emoji) != STAR_EMOJI:
             return
 
         guild   = self.bot.get_guild(payload.guild_id)
@@ -98,6 +99,8 @@ class StarboardCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent) -> None:
+        if payload.guild_id != config.GUILD_ID:
+            return
         if str(payload.emoji) != STAR_EMOJI:
             return
         if payload.message_id not in self._posted:

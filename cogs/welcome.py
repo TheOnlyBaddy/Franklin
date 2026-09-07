@@ -58,6 +58,11 @@ async def send_farewell_dm(
         for other_guild in bot.guilds:
             if other_guild.id != guild.id:
                 m = other_guild.get_member(user_id)
+                if not m:
+                    try:
+                        m = await other_guild.fetch_member(user_id)
+                    except Exception:
+                        m = None
                 if m:
                     target = m
                     mutual_server_name = other_guild.name
@@ -76,24 +81,10 @@ async def send_farewell_dm(
     try:
         await target.send(embed=embed)
         if mutual_server_name:
-            log.info(f"📨 Delivered voluntary departure farewell DM to {member} ({member.id}) via mutual server '{mutual_server_name}'")
+            log.info(f"📨 Delivered farewell DM to {member} ({member.id}) via mutual server '{mutual_server_name}'")
         else:
             log.info(f"📨 Delivered voluntary departure farewell DM to {member} ({member.id})")
         return True
-    except discord.Forbidden:
-        if bot and hasattr(bot, "guilds"):
-            for other_guild in bot.guilds:
-                if other_guild.id != guild.id:
-                    try:
-                        other_m = await other_guild.fetch_member(user_id)
-                        if other_m:
-                            await other_m.send(embed=embed)
-                            log.info(f"📨 Delivered farewell DM to {member} ({member.id}) via fallback mutual server '{other_guild.name}'")
-                            return True
-                    except Exception:
-                        continue
-        log.debug(f"Could not deliver farewell DM to {member} ({member.id}) — no mutual guild or DMs restricted by Discord.")
-        return False
     except Exception as e:
         log.debug(f"Farewell DM exception for {member} ({member.id}): {e}")
         return False
@@ -106,7 +97,7 @@ class WelcomeCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
-        if member.bot:
+        if member.bot or member.guild.id != config.GUILD_ID:
             return
         guild = member.guild
 

@@ -8,6 +8,7 @@ import logging
 from datetime import datetime, timezone
 from discord.ext import commands, tasks
 import discord
+import config
 from config import Channels, Roles
 from database.db import get_session
 from sqlalchemy import select, text
@@ -44,6 +45,8 @@ class BirthdayCog(commands.Cog):
             birthdays = result.fetchall()
 
         for user_id, guild_id, birth_year in birthdays:
+            if guild_id != config.GUILD_ID:
+                continue
             guild = self.bot.get_guild(guild_id)
             if not guild:
                 continue

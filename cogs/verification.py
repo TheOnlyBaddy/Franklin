@@ -15,6 +15,7 @@
 import logging
 from datetime import datetime
 import discord
+import config
 from config import Channels, Roles
 from discord.ext import commands
 from utils.checks import is_staff
@@ -149,6 +150,8 @@ class VerificationCog(commands.Cog):
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
         """Assign roles to new members on join. Bots get Butler role immediately."""
+        if member.guild.id != config.GUILD_ID:
+            return
         guild = member.guild
 
         if member.bot:

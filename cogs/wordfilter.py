@@ -8,6 +8,7 @@ import logging
 import re
 from datetime import datetime
 import discord
+import config
 from config import Channels, Roles
 from discord.ext import commands
 from sqlalchemy import select, delete
@@ -104,7 +105,7 @@ class WordFilterCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot or not message.guild:
+        if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
         if self._is_exempt(message.guild.id, message.channel.id):
             return
@@ -117,7 +118,7 @@ class WordFilterCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message_edit(self, before: discord.Message, after: discord.Message) -> None:
-        if after.author.bot or not after.guild:
+        if after.author.bot or not after.guild or after.guild.id != config.GUILD_ID:
             return
         if self._is_exempt(after.guild.id, after.channel.id):
             return

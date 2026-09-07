@@ -203,7 +203,7 @@ class CasesCog(commands.Cog):
     # ── Auto-Mute: Mass Mentions Listener ───────────────────────
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot or not message.guild:
+        if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
 
         # Exempt staff

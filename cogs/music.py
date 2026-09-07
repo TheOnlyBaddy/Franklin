@@ -1148,6 +1148,8 @@ class MusicCog(commands.Cog):
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
         """Auto-stop/leave when VC is empty for Franklin Records and Radio Stations."""
+        if member.guild.id != config.GUILD_ID:
+            return
         player = self._get_franklin_player()
         if player:
             await player.on_voice_state_update(member, before, after)
