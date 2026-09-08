@@ -43,9 +43,9 @@ CATEGORIES = {
         "text_channels": [
             {
                 "id": Channels.GIVEAWAY_RULES,
-                "name": "giveaway-rules",
-                "emoji": "📜",
-                "purpose": "Official Imperial giveaway bylaws, entry eligibility criteria, anti-alt policy, and 48h claim guidelines.",
+                "name": "terms-of-entry",
+                "emoji": "⚖️",
+                "purpose": "Official Imperial giveaway bylaws, terms of entry, anti-alt policy, and 48h claim guidelines.",
                 "guidelines": "Review the rules before participating in active giveaways.",
             },
             {

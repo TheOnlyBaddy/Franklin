@@ -44,15 +44,25 @@ def get_past_winners_channel(guild: discord.Guild) -> discord.TextChannel | None
 
 
 def get_giveaway_rules_channel(guild: discord.Guild) -> discord.TextChannel | None:
-    """Find the #giveaway-rules channel via configured ID or fuzzy name matching."""
+    """Find the #giveaway-rules / #terms-of-entry channel via configured ID or fuzzy name matching."""
     rules_id = getattr(config.Channels, "GIVEAWAY_RULES", None)
     if rules_id:
         ch = guild.get_channel(rules_id)
         if ch and isinstance(ch, discord.TextChannel):
             return ch
     for ch in guild.text_channels:
-        clean = ch.name.lower().replace(" ", "-")
-        if "giveaway-rule" in clean or "giveaway_rule" in clean or "prize-room-rule" in clean or "giveaway-codex" in clean:
+        clean = ch.name.lower().replace(" ", "-").replace("_", "-")
+        if (
+            "terms-of-entry" in clean
+            or "term-of-entry" in clean
+            or "terms-of-enter" in clean
+            or "term-of-enter" in clean
+            or ("term" in clean and ("enter" in clean or "entry" in clean))
+            or "giveaway-rule" in clean
+            or "giveaway_rule" in clean
+            or "prize-room-rule" in clean
+            or "giveaway-codex" in clean
+        ):
             return ch
     return get_giveaway_info_channel(guild)
 

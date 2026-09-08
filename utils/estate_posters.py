@@ -259,6 +259,7 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
         "spotlight-info": config.Channels.SPOTLIGHT,
         "broadcast-alerts": config.Channels.BROADCAST_ALERTS,
         "giveaway-rules": config.Channels.GIVEAWAY_RULES,
+        "terms-of-entry": config.Channels.GIVEAWAY_RULES,
         "giveaway-info": config.Channels.GIVEAWAY_INFO,
         "active-giveaways": config.Channels.ACTIVE_GIVEAWAYS,
         "past-winners": config.Channels.PAST_WINNERS,
@@ -336,7 +337,7 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
             "  *Bot command salon & live Citizen Ascension leaderboard.*\n"
             f"• 🎲 **The Arcade House Rules** ➔ {get_link('house-rules')}\n"
             "  *Casino wagering rules & bot minigame command cheat-sheets.*\n"
-            f"• 📜 **Imperial Giveaway Codex** ➔ {get_link('giveaway-rules')}\n"
+            f"• ⚖️ **Terms of Entry & Codex** ➔ {get_link('terms-of-entry')}\n"
             "  *Prize Room regulations, eligibility criteria & claim bylaws.*\n"
             f"• 🎁 **Major Giveaway Showcase** ➔ {get_link('giveaway-info')}\n"
             "  *Current flagship headline prize, schedule & launch preview.*"
@@ -949,10 +950,10 @@ async def post_giveaway_rules_embeds(target: discord.abc.Messageable, guild: dis
     support_mention = support_ch.mention if support_ch else "#open-a-request"
 
     gw_embed = discord.Embed(
-        title="🎁  𝐓𝐇𝐄 𝐄𝐒𝐓𝐀𝐓𝐄 𝐆𝐈𝐕𝐄𝐀𝐖𝐀𝐘 𝐂𝐎𝐃𝐄𝐗  ·  𝐇𝐎𝐔𝐒𝐄 𝐑𝐔𝐋𝐄𝐒  🎁",
+        title="⚖️  𝐓𝐇𝐄 𝐆𝐈𝐕𝐄𝐀𝐖𝐀𝐘 𝐂𝐎𝐃𝐄𝐗  ·  𝐓𝐄𝐑𝐌𝐒 𝐎𝐅 𝐄𝐍𝐓𝐑𝐘  ⚖️",
         description=(
             "*Welcome to The Prize Room. The Richmen's Estate regularly hosts exclusive giveaways, game keys, hardware drops, Discord Nitro, and luxury perks for our active community members. "
-            "To ensure absolute fairness across the empire, all residents must adhere to the bylaws below.*\n\n"
+            "To ensure absolute fairness across the empire, all residents must adhere to the official terms of entry and bylaws below.*\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━"
         ),
         colour=0xC9A84C,

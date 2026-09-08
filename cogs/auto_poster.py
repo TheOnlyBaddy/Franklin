@@ -143,8 +143,18 @@ MANAGED_CHANNELS = [
     {
         "key": "GIVEAWAY_RULES",
         "channel_id": config.Channels.GIVEAWAY_RULES,
-        "aliases": ["giveaway-rules", "giveaway-announcements", "prize-room-rules", "the-codex", "giveaway-codex"],
-        "label": "📜 The Prize Room Codex & House Rules",
+        "aliases": [
+            "terms-of-entry",
+            "term-of-entry",
+            "terms-of-entery",
+            "term-of-entery",
+            "giveaway-rules",
+            "giveaway-announcements",
+            "prize-room-rules",
+            "the-codex",
+            "giveaway-codex",
+        ],
+        "label": "📜 The Prize Room Codex & Terms of Entry",
         "poster": post_giveaway_rules_embeds,
     },
     {
