@@ -96,10 +96,6 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
         except ValueError:
             candidates = [n for n in FAILOVER_SEQUENCE if n != current]
 
-        # Allow circular sequence evaluation so all other nodes are checked
-        for n in FAILOVER_SEQUENCE:
-            if n != current and n not in candidates:
-                candidates.append(n)
 
         # Find the first candidate that has sent a heartbeat within the last 20 seconds
         for cand in candidates:
@@ -220,6 +216,119 @@ async def fetch_render_active_services_count(instance_name: str | None = None) -
         log.debug(f"Render API service count check notice for {instance_name}: {e}")
 
     return cached[1] if cached else None
+
+
+# Cache: instance_name -> service_id (never changes mid-run)
+_render_service_id_cache: dict[str, str] = {}
+
+
+async def get_render_service_id(instance_name: str) -> str | None:
+    """
+    Fetches and caches the Render service ID for the given instance.
+    Matches by service name (case-insensitive) against the instance name
+    or its franklin-* / render-* variants.
+    """
+    canon = canonical_instance_name(instance_name)
+    if canon in _render_service_id_cache:
+        return _render_service_id_cache[canon]
+
+    api_key = get_render_api_key(instance_name)
+    if not api_key:
+        return None
+
+    # Names to match against (e.g. "franklin-main", "render-main", "franklin main", etc.)
+    raw = os.getenv("INSTANCE_NAME", instance_name).lower().strip()
+    name_variants = {canon, raw, raw.replace("-", " "), raw.replace("render-", "franklin-")}
+
+    try:
+        import aiohttp
+        headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+        async with aiohttp.ClientSession() as http_session:
+            async with http_session.get(
+                "https://api.render.com/v1/services?limit=50",
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=8)
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    for item in data:
+                        svc = item.get("service", item)
+                        svc_name = svc.get("name", "").lower().strip()
+                        svc_id = svc.get("id", "")
+                        if svc_name in name_variants or any(v in svc_name for v in name_variants if v):
+                            _render_service_id_cache[canon] = svc_id
+                            log.info(f"📋 Render service ID for '{instance_name}': {svc_id} (name='{svc_name}')")
+                            return svc_id
+    except Exception as e:
+        log.debug(f"Render service ID lookup failed for '{instance_name}': {e}")
+
+    return None
+
+
+async def suspend_render_service(instance_name: str) -> bool:
+    """
+    Suspends the Render service for the given instance via the Render API.
+    Used when quota is exhausted to prevent Render from auto-restarting the container.
+    Returns True if the suspend call succeeded.
+    """
+    service_id = await get_render_service_id(instance_name)
+    if not service_id:
+        log.warning(f"⚠️  Cannot suspend '{instance_name}': Render service ID not found.")
+        return False
+
+    api_key = get_render_api_key(instance_name)
+    try:
+        import aiohttp
+        headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+        async with aiohttp.ClientSession() as http_session:
+            async with http_session.post(
+                f"https://api.render.com/v1/services/{service_id}/suspend",
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=10)
+            ) as resp:
+                if resp.status in (200, 202):
+                    log.warning(f"🔴 [Render Suspend] '{instance_name}' service suspended via API (quota exhausted).")
+                    return True
+                else:
+                    body = await resp.text()
+                    log.error(f"Render suspend failed for '{instance_name}': HTTP {resp.status} — {body[:200]}")
+    except Exception as e:
+        log.error(f"Render suspend error for '{instance_name}': {e}")
+
+    return False
+
+
+async def resume_render_service(instance_name: str) -> bool:
+    """
+    Resumes a suspended Render service for the given instance via the Render API.
+    Called by the active leader at month rollover to wake up higher-priority nodes.
+    Returns True if the resume call succeeded.
+    """
+    service_id = await get_render_service_id(instance_name)
+    if not service_id:
+        log.warning(f"⚠️  Cannot resume '{instance_name}': Render service ID not found.")
+        return False
+
+    api_key = get_render_api_key(instance_name)
+    try:
+        import aiohttp
+        headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+        async with aiohttp.ClientSession() as http_session:
+            async with http_session.post(
+                f"https://api.render.com/v1/services/{service_id}/resume",
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=10)
+            ) as resp:
+                if resp.status in (200, 202):
+                    log.info(f"🟢 [Render Resume] '{instance_name}' service resumed via API (new month / quota reset).")
+                    return True
+                else:
+                    body = await resp.text()
+                    log.error(f"Render resume failed for '{instance_name}': HTTP {resp.status} — {body[:200]}")
+    except Exception as e:
+        log.error(f"Render resume error for '{instance_name}': {e}")
+
+    return False
 
 
 async def record_host_telemetry(status: str) -> None:
@@ -359,15 +468,28 @@ async def wait_for_leadership() -> tuple[bool, bool]:
 
 async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     """
-    Maintains the heartbeat lock in the database every 15 seconds.
+    Maintains the heartbeat lock in the database every 5 seconds.
     If a higher priority host takes over the lock, disconnects the bot gracefully.
+
+    When quota is exhausted:
+      - Releases leadership so next node can take over immediately
+      - Suspends the Render service via API (prevents Render from auto-restarting
+        the container, which would cause an infinite priority-preemption loop)
+
+    At month rollover:
+      - Active leader detects new month_key in DB
+      - Resumes all higher-priority Render services that are currently suspended
+      - Those nodes wake up, win the leader lock via priority, and take over
     """
     instance_name, priority = get_instance_info()
-    
+
     if os.getenv("FAILOVER_ENABLED", "true").lower() == "false":
         return
 
     log.info(f"Started heartbeat loop for active instance '{instance_name}'.")
+
+    # Track last seen month so we can detect rollover
+    _last_month_seen: str = datetime.now(timezone.utc).strftime("%Y-%m")
 
     while not bot.is_closed():
         await asyncio.sleep(5)
@@ -378,13 +500,39 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                 )
                 lock = result.scalar_one_or_none()
                 now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+                current_month = now_utc.strftime("%Y-%m")
 
                 if lock and lock.leader_name == instance_name:
                     lock.last_heartbeat = now_utc
                     await session.commit()
                     await record_host_telemetry("ACTIVE")
 
-                    # Check monthly quota limit for Render nodes (safety auto-switchover)
+                    # ── Month rollover: resume higher-priority nodes ────────────────
+                    if current_month != _last_month_seen:
+                        _last_month_seen = current_month
+                        log.info(f"📅 [New Month] Detected month rollover to {current_month}. "
+                                 f"Checking for suspended higher-priority nodes to resume...")
+                        # Only resume nodes with higher priority (lower priority number) than us
+                        canon_self = canonical_instance_name(instance_name)
+                        for node in FAILOVER_SEQUENCE:
+                            node_priority = HOST_PRIORITIES.get(node, 99)
+                            if node_priority >= priority:
+                                break  # All remaining nodes are equal or lower priority — stop
+                            # Only resume render nodes (local machine doesn't need API control)
+                            if node in ("local",):
+                                continue
+                            # Check their telemetry to confirm quota has reset for the new month
+                            tel_res = await session.execute(
+                                select(HostTelemetry).where(HostTelemetry.instance_name == node)
+                            )
+                            tel = tel_res.scalar_one_or_none()
+                            if tel and tel.month_key == current_month:
+                                log.info(f"✅ '{node}' already reset for {current_month}, skipping resume.")
+                                continue
+                            log.info(f"🔄 Resuming higher-priority node '{node}' for new month {current_month}...")
+                            await resume_render_service(node)
+
+                    # ── Quota limit check ──────────────────────────────────────────
                     if instance_name.startswith("render-") or instance_name.startswith("franklin-"):
                         h_res = await session.execute(
                             select(HostTelemetry).where(HostTelemetry.instance_name == instance_name)
@@ -393,10 +541,14 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                         if h_rec and h_rec.seconds_this_month >= (RENDER_SAFETY_FAILOVER_HOURS * 3600):
                             log.warning(
                                 f"🚨 [Quota Limit Reached] '{instance_name}' reached {h_rec.seconds_this_month // 3600}h "
-                                f"(>= {RENDER_SAFETY_FAILOVER_HOURS}h safety limit). Gracefully yielding leadership to next node..."
+                                f"(>= {RENDER_SAFETY_FAILOVER_HOURS}h safety limit). "
+                                f"Releasing leadership and suspending Render service..."
                             )
+                            # 1. Release the DB lock so the next node can take over immediately
                             await release_leadership()
                             await record_host_telemetry("STANDBY")
+
+                            # 2. Gracefully disconnect radio/voice bots
                             if radio_bots:
                                 for r_bot in radio_bots:
                                     try:
@@ -411,8 +563,16 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                                             pass
                                     if not r_bot.is_closed():
                                         await r_bot.close()
+
+                            # 3. Close the main bot
                             await bot.close()
+
+                            # 4. Suspend the Render service via API so Render does NOT
+                            #    auto-restart the container (which would loop: wake → preempt
+                            #    lower-priority node → quota still exceeded → yield → restart…)
+                            await suspend_render_service(instance_name)
                             break
+
                 elif lock and lock.leader_name != instance_name:
                     await record_host_telemetry("STANDBY")
                     log.warning(
