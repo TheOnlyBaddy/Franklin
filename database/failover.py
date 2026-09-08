@@ -123,6 +123,55 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
         return next_name, f"{emoji} {label}", HOST_PRIORITIES.get(next_name, 2), trigger, False
 
 
+_render_api_cache: tuple[datetime, int] | None = None
+
+async def fetch_render_active_services_count() -> int | None:
+    """
+    Automatically queries the Render REST API to detect how many active
+    services are currently running on the user's Render account.
+    Caches results for 5 minutes to avoid rate limits.
+    """
+    global _render_api_cache
+    api_key = os.getenv("RENDER_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    now = datetime.now(timezone.utc)
+    if _render_api_cache and (now - _render_api_cache[0]).total_seconds() < 300:
+        return _render_api_cache[1]
+
+    try:
+        import aiohttp
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "application/json",
+        }
+        async with aiohttp.ClientSession() as http_session:
+            async with http_session.get(
+                "https://api.render.com/v1/services?limit=50",
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=5)
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    active_count = 0
+                    for item in data:
+                        svc = item.get("service", item)
+                        suspended = svc.get("suspended", "")
+                        if suspended != "suspended":
+                            active_count += 1
+
+                    if active_count > 0:
+                        _render_api_cache = (now, active_count)
+                        return active_count
+                else:
+                    log.debug(f"Render API returned status {resp.status}")
+    except Exception as e:
+        log.debug(f"Render API service count check notice: {e}")
+
+    return _render_api_cache[1] if _render_api_cache else None
+
+
 async def record_host_telemetry(status: str) -> None:
     """
     Tracks runtime seconds and health status for this host in the database.

@@ -67,6 +67,7 @@ PREFIX:   str = os.getenv("BOT_PREFIX", "!")
 SERVER_INVITE: str = os.getenv("SERVER_INVITE_URL", "")
 APPEALS_SERVER_INVITE: str = os.getenv("APPEALS_SERVER_INVITE", "")
 RENDER_SHARED_APPS: int = _int("RENDER_SHARED_APPS", 1)
+RENDER_API_KEY: str = os.getenv("RENDER_API_KEY", "").strip()
 
 
 # ── Channels ──────────────────────────────────────────────────

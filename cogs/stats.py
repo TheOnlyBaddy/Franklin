@@ -81,13 +81,15 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
     limit_hours = failover.RENDER_MONTHLY_LIMIT_HOURS if is_render else None
 
     if limit_hours:
-        # Check if user configured shared apps or if multiple Render nodes are online
+        # Check automatic Render API detection first (if RENDER_API_KEY provided)
+        api_detected = await failover.fetch_render_active_services_count()
         configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
         active_render_nodes = sum(
             1 for k, h in all_hosts.items()
             if k.startswith("render-") and h.last_heartbeat and (now_utc - h.last_heartbeat).total_seconds() <= 45
         )
-        effective_concurrent = max(configured_apps, active_render_nodes, 1)
+        effective_concurrent = max(api_detected or 0, configured_apps, active_render_nodes, 1)
+        detection_badge = "auto-detected via Render API" if api_detected else "shared pool"
 
         # 750h quota pool divided by concurrent apps sharing the account
         allocated_hours = limit_hours // effective_concurrent if effective_concurrent > 1 else limit_hours
@@ -110,7 +112,7 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
         if effective_concurrent > 1:
             quota_lines = [
                 f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** / `{allocated_hours}h` ({pct:.1f}%)",
-                f"• **Account Quota:** `750h pool` split across `{effective_concurrent} apps` (~`{allocated_hours}h` each)",
+                f"• **Account Quota:** `750h pool` split across `{effective_concurrent} apps` ({detection_badge} ➔ ~`{allocated_hours}h` each)",
                 f"• **Real-Time Remaining:** `{rem_hrs}h {rem_mins:02d}m` *(burns at {effective_concurrent}x speed)*",
             ]
         else:
