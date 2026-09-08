@@ -25,6 +25,8 @@ HOST_PRIORITIES = {
     "franklin-baddy": 3,
     "render-micheal": 4,
     "franklin-micheal": 4,
+    "render-michael": 4,
+    "franklin-michael": 4,
     "local": 5,
 }
 
@@ -38,6 +40,8 @@ HOST_DISPLAY_NAMES = {
     "franklin-baddy": ("🟣", "Render (Baddy)"),
     "render-micheal": ("🟣", "Render (Micheal)"),
     "franklin-micheal": ("🟣", "Render (Micheal)"),
+    "render-michael": ("🟣", "Render (Micheal)"),
+    "franklin-michael": ("🟣", "Render (Micheal)"),
     "local": ("🖥️", "Local Machine"),
 }
 
@@ -60,6 +64,7 @@ RENDER_PREWARM_HOURS = 744                  # Pre-warm next node at 744h (1h bef
 def canonical_instance_name(name: str | None) -> str:
     """Normalizes instance names (e.g. franklin-main -> render-main) for cluster matching."""
     norm = (name or "render-main").lower().strip()
+    norm = norm.replace("michael", "micheal")
     if norm.startswith("franklin-"):
         return "render-" + norm[9:]
     return norm
@@ -237,9 +242,19 @@ async def get_render_service_id(instance_name: str) -> str | None:
     if not api_key:
         return None
 
-    # Names to match against (e.g. "franklin-main", "render-main", "franklin main", etc.)
-    raw = os.getenv("INSTANCE_NAME", instance_name).lower().strip()
-    name_variants = {canon, raw, raw.replace("-", " "), raw.replace("render-", "franklin-")}
+    # Generate name variants based strictly on the requested instance_name
+    raw = (instance_name or "").lower().strip()
+    name_variants = {
+        canon,
+        raw,
+        raw.replace("-", " "),
+        raw.replace("render-", "franklin-"),
+        raw.replace("render-", "franklin "),
+        raw.replace("micheal", "michael"),
+        raw.replace("render-", "franklin-").replace("micheal", "michael"),
+        canon.replace("render-", "franklin-").replace("micheal", "michael"),
+        canon.replace("-", " "),
+    }
 
     try:
         import aiohttp
@@ -252,6 +267,7 @@ async def get_render_service_id(instance_name: str) -> str | None:
             ) as resp:
                 if resp.status == 200:
                     data = await resp.json()
+                    # 1. Match by variant names
                     for item in data:
                         svc = item.get("service", item)
                         svc_name = svc.get("name", "").lower().strip()
@@ -260,6 +276,19 @@ async def get_render_service_id(instance_name: str) -> str | None:
                             _render_service_id_cache[canon] = svc_id
                             log.info(f"📋 Render service ID for '{instance_name}': {svc_id} (name='{svc_name}')")
                             return svc_id
+
+                    # 2. Fallback: if only 1 web service exists on that account, that's our bot service
+                    web_services = [
+                        item.get("service", item) for item in data
+                        if item.get("service", item).get("type") in ("web_service", "background_worker")
+                    ]
+                    if len(web_services) == 1:
+                        svc = web_services[0]
+                        svc_id = svc.get("id", "")
+                        svc_name = svc.get("name", "")
+                        _render_service_id_cache[canon] = svc_id
+                        log.info(f"📋 Render service ID for '{instance_name}' (sole web service): {svc_id} (name='{svc_name}')")
+                        return svc_id
     except Exception as e:
         log.debug(f"Render service ID lookup failed for '{instance_name}': {e}")
 
