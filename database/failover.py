@@ -101,14 +101,14 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
             if n != current and n not in candidates:
                 candidates.append(n)
 
-        # Find the first candidate that has sent a heartbeat within the last 45 seconds
+        # Find the first candidate that has sent a heartbeat within the last 20 seconds
         for cand in candidates:
             rec = all_hosts.get(cand) or all_hosts.get(cand.replace("render-", "franklin-"))
             if rec and rec.last_heartbeat:
                 diff = (now_utc - rec.last_heartbeat).total_seconds()
-                if diff <= 45 and rec.status in ("STANDBY", "ACTIVE"):
+                if diff <= 20 and rec.status in ("STANDBY", "ACTIVE"):
                     emoji, label = HOST_DISPLAY_NAMES.get(cand, ("🟣", cand.capitalize()))
-                    trigger = "Standby armed · Instant takeover if active host disconnects (>35s)"
+                    trigger = "Standby armed · Instant takeover if active host disconnects (>15s)"
                     return cand, f"{emoji} {label}", HOST_PRIORITIES.get(cand, 99), trigger, True
 
         # If none are online in DB
@@ -321,16 +321,16 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                     return True, False  # resuming our own previous session — no collision
 
                 # Case 2: Higher priority host is currently active — stand by
-                if lock.priority < priority and time_diff < 35:
+                if lock.priority < priority and time_diff < 15:
                     log.info(
                         f"⏳ [Standby] Leader '{lock.leader_name}' (Priority {lock.priority}) is active "
                         f"(heartbeat {int(time_diff)}s ago). '{instance_name}' standing by..."
                     )
                     await record_host_telemetry("STANDBY")
-                    await asyncio.sleep(15)
+                    await asyncio.sleep(5)
                     continue
 
-                # Case 3: Current leader is stale (>35s) or lower-priority -> Takeover!
+                # Case 3: Current leader is stale (>15s) or lower-priority -> Takeover!
                 old_leader = lock.leader_name
                 old_priority = lock.priority  # capture BEFORE overwriting
                 lock.leader_name = instance_name
@@ -338,7 +338,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                 lock.last_heartbeat = now_utc
                 await session.commit()
 
-                if time_diff >= 35:
+                if time_diff >= 15:
                     log.warning(
                         f"⚡ [Failover Triggered] Previous leader '{old_leader}' went offline "
                         f"(idle for {int(time_diff)}s). '{instance_name}' (Priority {priority}) taking over!"
@@ -353,8 +353,8 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                 return True, True
 
         except Exception as e:
-            log.error(f"Error checking leader lock: {e}. Retrying in 15s...")
-            await asyncio.sleep(15)
+            log.error(f"Error checking leader lock: {e}. Retrying in 5s...")
+            await asyncio.sleep(5)
 
 
 async def start_heartbeat_loop(bot, radio_bots=None) -> None:
@@ -370,7 +370,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     log.info(f"Started heartbeat loop for active instance '{instance_name}'.")
 
     while not bot.is_closed():
-        await asyncio.sleep(15)
+        await asyncio.sleep(5)
         try:
             async with await get_session() as session:
                 result = await session.execute(
