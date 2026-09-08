@@ -54,6 +54,7 @@ FAILOVER_SEQUENCE = [
 # Render monthly free-tier quotas and safety transition threshold (hours)
 RENDER_MONTHLY_LIMIT_HOURS = 750
 RENDER_SAFETY_FAILOVER_HOURS = 745
+RENDER_WARMUP_HOURS = 744  # 1h before safety failover: wake next node so it's in standby ready to switch
 
 
 def canonical_instance_name(name: str | None) -> str:
@@ -490,6 +491,8 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
 
     # Track last seen month so we can detect rollover
     _last_month_seen: str = datetime.now(timezone.utc).strftime("%Y-%m")
+    # Flag: only resume the next node once per run when warmup threshold is crossed
+    _warmup_triggered: bool = False
 
     while not bot.is_closed():
         await asyncio.sleep(5)
@@ -531,6 +534,34 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                                 continue
                             log.info(f"🔄 Resuming higher-priority node '{node}' for new month {current_month}...")
                             await resume_render_service(node)
+
+                    # ── Warmup: wake next node 1h before quota exhaustion ──────────
+                    if instance_name.startswith("render-") or instance_name.startswith("franklin-"):
+                        h_res = await session.execute(
+                            select(HostTelemetry).where(HostTelemetry.instance_name == instance_name)
+                        )
+                        h_rec = h_res.scalar_one_or_none()
+                        if (h_rec
+                                and h_rec.seconds_this_month >= (RENDER_WARMUP_HOURS * 3600)
+                                and not _warmup_triggered):
+                            _warmup_triggered = True
+                            # Find the next node in sequence and wake it up
+                            canon_self = canonical_instance_name(instance_name)
+                            try:
+                                cur_idx = FAILOVER_SEQUENCE.index(canon_self)
+                                next_nodes = FAILOVER_SEQUENCE[cur_idx + 1:]
+                            except ValueError:
+                                next_nodes = []
+                            for next_node in next_nodes:
+                                if next_node == "local":
+                                    continue  # local doesn't need Render API resume
+                                log.info(
+                                    f"⏰ [Warmup] '{instance_name}' has used {h_rec.seconds_this_month // 3600}h "
+                                    f"(>= {RENDER_WARMUP_HOURS}h warmup threshold). "
+                                    f"Pre-starting next node '{next_node}' so it's in standby before switchover..."
+                                )
+                                await resume_render_service(next_node)
+                                break  # Only wake the immediate next node
 
                     # ── Quota limit check ──────────────────────────────────────────
                     if instance_name.startswith("render-") or instance_name.startswith("franklin-"):
