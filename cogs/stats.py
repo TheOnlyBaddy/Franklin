@@ -82,14 +82,12 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
 
     if limit_hours:
         # Check automatic Render API detection first (if API key provided for this instance)
+        # This returns how many apps on THIS Render account share the 750h pool.
         api_detected = await failover.fetch_render_active_services_count(instance_name)
         configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
-        active_render_nodes = sum(
-            1 for k, h in all_hosts.items()
-            if (k.startswith("render-") or k.startswith("franklin-")) and h.last_heartbeat and (now_utc - h.last_heartbeat).total_seconds() <= 45
-        )
-        effective_concurrent = max(api_detected or 0, configured_apps, active_render_nodes, 1)
-        detection_badge = "auto-detected via Render API" if api_detected else "shared pool"
+        # NOTE: active_render_nodes = bot cluster nodes (different accounts) — do NOT mix with account quota
+        effective_concurrent = max(api_detected or 0, configured_apps, 1)
+        detection_badge = "auto-detected via Render API" if api_detected else "manual config"
 
         # 750h quota pool divided by concurrent apps sharing the account
         allocated_hours = limit_hours // effective_concurrent if effective_concurrent > 1 else limit_hours
