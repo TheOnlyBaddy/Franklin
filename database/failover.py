@@ -126,6 +126,15 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
 _render_api_cache: dict[str, tuple[datetime, int]] = {}
 
 
+def _clean_render_key(raw_key: str | None) -> str:
+    if not raw_key:
+        return ""
+    cleaned = raw_key.strip().strip("'\"")
+    if cleaned.startswith("rrnd_"):
+        cleaned = "rnd_" + cleaned[5:]
+    return cleaned
+
+
 def get_render_api_key(instance_name: str | None = None) -> str:
     """
     Resolves the Render API key for a specific host node or general account.
@@ -138,15 +147,15 @@ def get_render_api_key(instance_name: str | None = None) -> str:
     """
     inst = (instance_name or os.getenv("INSTANCE_NAME", "render-main")).lower().strip()
     key_map = {
-        "render-main": os.getenv("RENDER_API_KEY_MAIN", "").strip() or os.getenv("RENDER_API_KEY_1", "").strip(),
-        "render-secondary": os.getenv("RENDER_API_KEY_SECONDARY", "").strip() or os.getenv("RENDER_API_KEY_2", "").strip(),
-        "render-baddy": os.getenv("RENDER_API_KEY_BADDY", "").strip() or os.getenv("RENDER_API_KEY_3", "").strip(),
-        "render-micheal": os.getenv("RENDER_API_KEY_MICHEAL", "").strip() or os.getenv("RENDER_API_KEY_4", "").strip(),
+        "render-main": os.getenv("RENDER_API_KEY_MAIN", "") or os.getenv("RENDER_API_KEY_1", ""),
+        "render-secondary": os.getenv("RENDER_API_KEY_SECONDARY", "") or os.getenv("RENDER_API_KEY_2", ""),
+        "render-baddy": os.getenv("RENDER_API_KEY_BADDY", "") or os.getenv("RENDER_API_KEY_3", ""),
+        "render-micheal": os.getenv("RENDER_API_KEY_MICHEAL", "") or os.getenv("RENDER_API_KEY_4", ""),
     }
     key = key_map.get(inst)
     if key:
-        return key
-    return os.getenv("RENDER_API_KEY", "").strip()
+        return _clean_render_key(key)
+    return _clean_render_key(os.getenv("RENDER_API_KEY", ""))
 
 
 async def fetch_render_active_services_count(instance_name: str | None = None) -> int | None:
@@ -186,9 +195,8 @@ async def fetch_render_active_services_count(instance_name: str | None = None) -
                         if suspended != "suspended":
                             active_count += 1
 
-                    if active_count > 0:
-                        _render_api_cache[api_key] = (now, active_count)
-                        return active_count
+                    _render_api_cache[api_key] = (now, active_count)
+                    return active_count
                 else:
                     log.debug(f"Render API returned status {resp.status} for instance {instance_name}")
     except Exception as e:
