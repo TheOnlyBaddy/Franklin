@@ -45,13 +45,8 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 2 — Welcome & Onboarding
 
-**Commands Tested:** `/test-welcome`
-
 1. **New Join Announcement:**
-   * Have an alt join or trigger a simulated welcome on any member:
-     ```text
-     /test-welcome member:@member
-     ```
+   * Have a new member join the server:
    * *Expected:* Post a gorgeous welcome card in `#grand-entrance` displaying the member's avatar, join count, and the whitelisted One Piece Gear 5 `WELCOME_GIF`.
 2. **Onboarding Direct Message:**
    * *Expected:* The target member receives a structured onboarding direct message detailing:
@@ -447,7 +442,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 15 — YouTube Spotlight
 
-**Commands Tested:** `/spotlight list`, `/spotlight check`, `/spotlight test`, `/spotlight add`, `/spotlight remove`, `/spotlight setup`
+**Commands Tested:** `/spotlight list`, `/spotlight check`, `/spotlight add`, `/spotlight remove`
 
 1. **Spotlight Showcase Menu:**
    ```text
@@ -468,47 +463,28 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
    /spotlight check
    ```
    * *Expected:* Triggers an immediate scrape check of all Spotlight creator feeds.
-4. **Trigger Simulated Alert:**
-   ```text
-   /spotlight test creator:Manket
-   ```
-   * *Expected:* Immediately posts Manket's latest video feed update card to their designated channel with their custom creator slogan and gold branding.
 
 ---
 
 ## MODULE 16 — Multiverse Game News Network
 
-**Commands Tested:** `/news check`, `/news publish`, `/news test`
+**Commands Tested:** `/news check`, `/news publish`
 
 1. **Manual Feed Scans:**
    ```text
    /news check
    ```
    * *Expected:* Immediately scans Rockstar RSS, playvalorant API scripts, and Minecraft Mojang JSON feeds for updates. Prints results of scanned tables.
-2. **Simulated Character Webhook Broadcast:**
+2. **Character Webhook Broadcast:**
    ```text
    /news publish game:Valorant title:New Patch 9.0 content:Valorant patches look absolutely fantastic!
    ```
    * *Expected:* Instantly posts a gorgeous Crimson Steve/Brimstone character themed news embed to `#valorant-news` using the designated Brimstone webhook.
-3. **Live News Diagnostics & Real Mirror Verification:**
-   * **Live Diagnostics Check:**
-     ```text
-     /news test game:Valorant
-     ```
-     * *Expected:* ephemerally fetches the absolute latest news article directly from playvalorant.com, wraps it under Brimstone's branding card, and displays it to the user.
-     ```text
-     /news test game:GTA
-     ```
-     * *Expected:* ephemerally fetches the absolute latest news article directly from the RockstarINTEL RSS feed, wraps it under Lester Crest's branding, and displays it.
-     ```text
-     /news test game:GTA Weekly
-     ```
-     * *Expected:* ephemerally fetches the absolute latest message posted in your configured weekly news channel, formats it with Lester Crest's signature golden weekly update styling (cloning attachments/embeds), and displays the mirror preview to the user.
-   * **Real External Channel Mirroring:**
-     * **GTA Weekly Update Mirroring:** Post a test message in the configured `GTA_WEEKLY_CHANNEL_ID` (sourced from TGG's official GTA server) on the external server.
-       * *Expected:* The bot intercepts, clones attachments and embeds, wraps it in Lester Crest's golden styling, and dispatches it to the GTA weekly news channel via webhook.
-     * **Valorant News Mirroring:** Post a test message in any of the configured external Valorant channels on the official Valorant Discord server (`VALO_PATCH_CHANNEL_ID`, `VALO_ESPORTS_CHANNEL_ID`, or `VALO_BUNDLE_CHANNEL_ID`).
-       * *Expected:* The bot intercepts the message in real-time, copies attachments and embeds, applies Brimstone's Fire Red (`0xE74C3C`) signature card, sets the appropriate category header (e.g. `🎯  Valorant Patch Notes`), and sends it to the Richmens server's Valorant news channel via `WEBHOOK_VALORANT_NEWS`.
+3. **Real External Channel Mirroring:**
+   * **GTA Weekly Update Mirroring:** Post a message in the configured `GTA_WEEKLY_CHANNEL_ID` (sourced from TGG's official GTA server) on the external server.
+     * *Expected:* The bot intercepts, clones attachments and embeds, wraps it in Lester Crest's golden styling, and dispatches it to the GTA weekly news channel via webhook.
+   * **Valorant News Mirroring:** Post a message in any of the configured external Valorant channels on the official Valorant Discord server (`VALO_PATCH_CHANNEL_ID`, `VALO_ESPORTS_CHANNEL_ID`, or `VALO_BUNDLE_CHANNEL_ID`).
+     * *Expected:* The bot intercepts the message in real-time, copies attachments and embeds, applies Brimstone's Fire Red (`0xE74C3C`) signature card, sets the appropriate category header (e.g. `🎯  Valorant Patch Notes`), and sends it to the Richmens server's Valorant news channel via `WEBHOOK_VALORANT_NEWS`.
 
 ---
 
