@@ -136,21 +136,16 @@ def welcome(member: discord.Member) -> discord.Embed:
     Welcome embed sent to #welcome when a new member joins.
     Luxury-themed, on-brand, guides member to next steps.
     """
-    import random
     import config
-    quotes = [
-        "Every empire begins with a single step.",
-        "Wealth is not about having a lot of money; it's about having a lot of options.",
-        "A gentleman is simply a patient wolf.",
-        "Class is not demanding respect, it's simply commanding it.",
-        "The world is a stage, and we are here to rule it.",
-        "In the middle of difficulty lies opportunity.",
-        "Success isn't owned. It's leased, and rent is due every day.",
-        "The crown is heavy, but we wear it with grace.",
-        "Power is not given, it is taken.",
-        "Legends are not born, they are made through legacy.",
-    ]
-    quote = random.choice(quotes)
+
+    # Calculate human residents (strictly excluding bot accounts)
+    bot_count = sum(1 for m in member.guild.members if getattr(m, "bot", False))
+    if member.guild.member_count:
+        resident_number = max(1, member.guild.member_count - bot_count)
+    else:
+        resident_number = max(1, sum(1 for m in member.guild.members if not getattr(m, "bot", False)))
+
+    quote = config.get_random_quote()
 
     claim_status_ch = member.guild.get_channel(config.Channels.CLAIM_STATUS)
     lounge_ch = member.guild.get_channel(config.Channels.LOUNGE)
@@ -162,7 +157,7 @@ def welcome(member: discord.Member) -> discord.Embed:
     e.title = "⚜️  ESTATE ENTRANCE SECURED  ⚜️"
     e.description = (
         f"**{member.mention}**, your credentials have been authenticated. Welcome to your sanctuary.\n\n"
-        f"👑  **RESIDENT ID:** ` #{member.guild.member_count} `\n"
+        f"👑  **RESIDENT ID:** ` #{resident_number} `\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"📜  **ESTATE INITIATION**\n"
         f"• **Pledge Allegiance:** Review the laws & claim your credentials in {claim_mention}\n"

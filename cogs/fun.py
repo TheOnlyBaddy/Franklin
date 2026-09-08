@@ -8,31 +8,11 @@ import logging
 import random
 import discord
 from discord.ext import commands
+from config import get_random_quote, ESTATE_QUOTES
 
 log = logging.getLogger("architect.fun")
 
-QUOTES = [
-    "An empire is not built in a day, but every day builds the empire.",
-    "Wealth is not about having a lot of money. It's about having a lot of options.",
-    "The richest person is not the one who has the most, but the one who needs the least.",
-    "Success is not final, failure is not fatal — it is the courage to continue that counts.",
-    "Those at the top of the mountain didn't fall there.",
-    "Luxury is not a necessity to me, but beautiful and good things are.",
-    "The secret of getting ahead is getting started.",
-    "In the middle of every difficulty lies opportunity.",
-    "A man who stops advertising to save money is like a man who stops a clock to save time.",
-    "The only way to do great work is to love what you do.",
-    "It always seems impossible until it's done.",
-    "Do not go where the path may lead — go instead where there is no path and leave a trail.",
-    "The empire you build reflects the man you are.",
-    "Dress for the empire you want, not the estate you have.",
-    "Silence is the language of kings.",
-    "Power is not given. It is taken.",
-    "A lion doesn't concern himself with the opinions of sheep.",
-    "The richest people in the world look for and build networks. Everyone else looks for work.",
-    "Comfort is the enemy of achievement.",
-    "Work until your idols become your rivals.",
-]
+QUOTES = ESTATE_QUOTES
 
 EIGHT_BALL_RESPONSES = [
     # Positive
@@ -99,7 +79,7 @@ class FunCog(commands.Cog):
 
     @discord.slash_command(name="quote", description="Get a random luxury empire quote.")
     async def quote(self, ctx: discord.ApplicationContext) -> None:
-        q = random.choice(QUOTES)
+        q = get_random_quote()
         embed = discord.Embed(
             description=f"*\"{q}\"*",
             colour=0xC9A84C,

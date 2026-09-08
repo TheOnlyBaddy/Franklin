@@ -403,6 +403,88 @@ def get_random_gif() -> str:
     import random
     return random.choice(RANDOM_GIFS) if RANDOM_GIFS else (WELCOME_GIF or "")
 
+# ── Dynamic Estate Luxury Quotes Pool ────────────────────────
+ESTATE_QUOTES: list[str] = [
+    # Luxury, Class & High Society
+    "Class is not demanding respect, it's simply commanding it.",
+    "Elegance is not about being noticed, it's about being remembered.",
+    "Wealth is not about having a lot of money; it's about having endless options.",
+    "True luxury is owning your time, your peace, and your circle.",
+    "Money talks, but true wealth whispers.",
+    "Simplicity is the keynote of all true elegance.",
+    "Quality is remembered long after the price is forgotten.",
+    "Style is a way to say who you are without having to speak.",
+    "A gentleman is simply a patient wolf in a bespoke suit.",
+    "Luxury is not a necessity, but surrounding oneself with excellence is.",
+    "Dress for the empire you are building, not the estate you currently have.",
+    "Poise is the art of staying composed while the world trembles around you.",
+    "Sophistication is having everything to say, but choosing silence.",
+
+    # Empire, Power & Sovereignty
+    "Every empire begins with a single step into the right room.",
+    "Power is not given, it is taken.",
+    "The crown is heavy, but we wear it with effortless grace.",
+    "Silence is the language of kings; action is their decree.",
+    "An empire is not built in a day, but every single day builds the empire.",
+    "A lion doesn't concern himself with the opinions of sheep.",
+    "Greatness isn't handed out at the gates; it is earned in the arena.",
+    "Build an empire so vast that your presence is felt before you even arrive.",
+    "We do not play the game; we write the bylaws of the board.",
+    "Control your mind and you control the room. Control the room and you rule the empire.",
+    "Kings don't compete with kings; they forge alliances and conquer horizons.",
+    "The world is a stage, and we are here to rule every act.",
+    "He who fears nothing can be conquered by no one.",
+    "Never reveal your next move until the board is already won.",
+    "To lead the orchestra, you must turn your back to the crowd.",
+    "Respect is earned, loyalty is returned, and status is permanent.",
+
+    # Ambition, Discipline & Achievement
+    "Success isn't owned. It's leased, and rent is due every single day.",
+    "Work until your idols become your peers, and your peers become your rivals.",
+    "The richest people in the world build networks; everyone else looks for work.",
+    "Comfort is the ultimate enemy of monumental achievement.",
+    "Work in silence until your empire makes the noise.",
+    "In the middle of difficulty lies the gateway to opportunity.",
+    "Those at the peak of the mountain didn't fall there.",
+    "Do not go where the path leads; go where there is no path and leave an estate.",
+    "Legends are not born from circumstance; they are forged through legacy.",
+    "The secret of getting ahead is simply having the nerve to begin.",
+    "Dream in private, execute in silence, and let the results command attention.",
+    "Discipline is choosing between what you want now and what you want most.",
+    "The standard you walk past is the standard you accept.",
+    "Fortune favours the bold, but legacy favours the disciplined.",
+    "Never mistake a pause for a retreat; a calculated move requires patience.",
+    "Small circles create large fortunes.",
+
+    # Loyalty, Brotherhood & Honor
+    "Surround yourself only with those whose ambition matches your hunger.",
+    "Loyalty isn't just a virtue on the estate; it is our highest currency.",
+    "A tight circle guarantees unbreakable trust.",
+    "You are the reflection of the company you keep and the standards you uphold.",
+    "Stand firm with those who stood with you when the foundation was bare stone.",
+    "Honor above pride, loyalty above personal ambition.",
+    "Real wealth is having brothers who would go to war for your vision.",
+    "From a humble stranger to an undisputed king — the ascent begins now.",
+    "Your reputation is your armor; never let a crack form in its steel.",
+    "Time is the only asset that money cannot buy back; invest it like pure gold."
+]
+
+_recent_quotes: list[str] = []
+
+def get_random_quote() -> str:
+    """Return a random luxury empire quote, preventing consecutive duplicates."""
+    import random
+    global _recent_quotes
+    available = [q for q in ESTATE_QUOTES if q not in _recent_quotes]
+    if not available:
+        available = ESTATE_QUOTES
+        _recent_quotes = []
+    chosen = random.choice(available)
+    _recent_quotes.append(chosen)
+    if len(_recent_quotes) > 10:
+        _recent_quotes.pop(0)
+    return chosen
+
 # ── News Webhooks ─────────────────────────────────────────────
 class NewsWebhooks:
     GTA        = os.getenv("WEBHOOK_GTA_NEWS", "")
