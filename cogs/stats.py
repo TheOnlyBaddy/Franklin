@@ -20,7 +20,7 @@ import database.failover as failover
 from radio.manager import get_radio_bot_by_channel
 from cogs.music import get_franklin_records_player
 
-log = logging.getLogger("architect.stats")
+log = logging.getLogger("architect")
 
 
 def role_for_level(level: int) -> str:
@@ -461,8 +461,7 @@ class StatsCog(commands.Cog):
             embed = await build_status_embed(self.bot, session)
         await ctx.respond(embed=embed)
 
-    @tasks.loop(seconds=30)
-    async def live_status_updater(self) -> None:
+    async def update_status_dashboard(self, is_boot: bool = False) -> bool:
         """
         Maintains a persistent, real-time telemetry dashboard embed in #bot-status.
         Updates every 30 seconds with current host, uptime, hours used, failover projections,
@@ -472,7 +471,7 @@ class StatsCog(commands.Cog):
 
         guild = self.bot.get_guild(config.GUILD_ID)
         if not guild:
-            return
+            return False
 
         bot_status_ch = None
         bot_status_ch_id = getattr(config.Channels, "BOT_STATUS", None)
@@ -483,7 +482,7 @@ class StatsCog(commands.Cog):
         if not bot_status_ch:
             bot_status_ch = discord.utils.get(guild.text_channels, name="🤖・bot-status")
         if not bot_status_ch:
-            return
+            return False
 
         async with self._updater_lock:
             try:
@@ -533,9 +532,14 @@ class StatsCog(commands.Cog):
                         await target_msg.pin(reason="Persistent Estate Telemetry Dashboard")
                     except Exception:
                         pass
-                    log.info(f"📊 [STATUS DASHBOARD] Created persistent dashboard message in #{bot_status_ch.name} (ID: {target_msg.id})")
+                    if is_boot:
+                        log.info(f"  📊  Records Room   : Live telemetry dashboard synchronized in #{bot_status_ch.name}")
+                    else:
+                        log.debug(f"Created persistent dashboard message in #{bot_status_ch.name} (ID: {target_msg.id})")
                 else:
                     await target_msg.edit(embed=embed)
+                    if is_boot:
+                        log.info(f"  📊  Records Room   : Live telemetry dashboard synchronized in #{bot_status_ch.name}")
 
                 # 5. Clean up any accidental system pin notification messages
                 try:
@@ -545,12 +549,21 @@ class StatsCog(commands.Cog):
                 except Exception:
                     pass
 
+                return True
+
             except Exception as e:
                 log.debug(f"Live status dashboard update note: {e}")
+                return False
+
+    @tasks.loop(seconds=30)
+    async def live_status_updater(self) -> None:
+        await self.update_status_dashboard(is_boot=False)
 
     @live_status_updater.before_loop
     async def before_live_status_updater(self):
         await self.bot.wait_until_ready()
+        # Allow the primary boot sequence in main.py to perform the initial sync cleanly
+        await asyncio.sleep(6)
 
 
 def setup(bot: discord.Bot):

@@ -343,97 +343,115 @@ class ArchitectBot(discord.Bot):
             )
         )
 
-        # Send boot online announcements
-        now_timestamp = int(datetime.now(timezone.utc).timestamp())
-        for guild in self.guilds:
-            if guild.id != config.GUILD_ID:
-                continue
+        # Coordinated boot completion sequence:
+        # 1. Allow audio network (GTA V stations & Franklin Records) to complete handshake and log
+        # 2. Synchronize Records Room (#bot-logs announcement and #bot-status telemetry dashboard)
+        # 3. Print final synchronization banner (Franklin Ready) — guaranteed to be the final log output
+        async def _finish_boot_sequence():
+            # Allow radio network & audio studio to complete initial handshake and voice connection
+            await asyncio.sleep(2.5)
 
-            # 1. Post to BOT LOGS channel (Records Room category)
-            bot_logs_ch = None
-            if config.Channels.BOT_LOGS:
-                bot_logs_ch = guild.get_channel(config.Channels.BOT_LOGS)
-            
-            if not bot_logs_ch:
-                bot_logs_ch = discord.utils.get(guild.text_channels, name="bot-logs")
-            if not bot_logs_ch:
-                bot_logs_ch = discord.utils.get(guild.text_channels, name="🤖・bot-logs")
+            # Records Room synchronization
+            guild = self.get_guild(config.GUILD_ID)
+            if not guild:
+                for g in self.guilds:
+                    if g.id == config.GUILD_ID:
+                        guild = g
+                        break
 
-            # Create dynamically if not found
-            if not bot_logs_ch:
-                try:
-                    # Find Records Room category
-                    records_room_cat = discord.utils.find(
-                        lambda c: "records room" in c.name.lower() or "record room" in c.name.lower(),
-                        guild.categories
-                    )
-                    overwrites = {
-                        guild.default_role: discord.PermissionOverwrite(read_messages=False),
-                    }
-                    bot_logs_ch = await guild.create_text_channel(
-                        name="🤖・bot-logs",
-                        category=records_room_cat,
-                        overwrites=overwrites,
-                        reason="Automated: Creating bot-logs channel under Records Room"
-                    )
-                    log.info(f"Dynamically created bot-logs channel: {bot_logs_ch.id}")
-                except Exception as e:
-                    log.error(f"Failed to dynamically create bot-logs channel: {e}")
+            if guild:
+                now_timestamp = int(datetime.now(timezone.utc).timestamp())
 
-            if bot_logs_ch:
-                try:
-                    import database.failover as failover
-                    host_emoji, display_name = failover.get_instance_display()
+                # 1. Post to BOT LOGS channel (Records Room category)
+                bot_logs_ch = None
+                if config.Channels.BOT_LOGS:
+                    bot_logs_ch = guild.get_channel(config.Channels.BOT_LOGS)
+                if not bot_logs_ch:
+                    bot_logs_ch = discord.utils.get(guild.text_channels, name="bot-logs")
+                if not bot_logs_ch:
+                    bot_logs_ch = discord.utils.get(guild.text_channels, name="🤖・bot-logs")
 
-                    log_embed = discord.Embed(
-                        title="🤖  System Boot Successful  ⚙️",
-                        description=(
-                            f"**Status:** Online & Fully Operational 🟢\n"
-                            f"**Guild:** The Richmen's Estate 🏛️\n"
-                            f"**Boot Time:** <t:{now_timestamp}:F> (<t:{now_timestamp}:R>) 📅\n"
-                            f"**Cogs Active:** {len(self.cogs)} loaded successfully 🧩\n"
-                            f"**Hosting Server:** {host_emoji} {display_name}"
-                        ),
-                        colour=0xC9A84C,
-                    )
-                    log_embed.set_footer(text="The Richmen's System Logs · Est. 2024")
-                    await bot_logs_ch.send(embed=log_embed)
-                    log.info(f"  📋  Records Room   : System dispatch logged to #{bot_logs_ch.name}")
-                except Exception as e:
-                    log.error(f"Failed to send bot-logs online announcement: {e}")
+                # Create dynamically if not found
+                if not bot_logs_ch:
+                    try:
+                        records_room_cat = discord.utils.find(
+                            lambda c: "records room" in c.name.lower() or "record room" in c.name.lower(),
+                            guild.categories
+                        )
+                        overwrites = {
+                            guild.default_role: discord.PermissionOverwrite(read_messages=False),
+                        }
+                        bot_logs_ch = await guild.create_text_channel(
+                            name="🤖・bot-logs",
+                            category=records_room_cat,
+                            overwrites=overwrites,
+                            reason="Automated: Creating bot-logs channel under Records Room"
+                        )
+                        log.info(f"Dynamically created bot-logs channel: {bot_logs_ch.id}")
+                    except Exception as e:
+                        log.error(f"Failed to dynamically create bot-logs channel: {e}")
 
-            # 3. Ensure BOT STATUS channel exists (Records Room category)
-            bot_status_ch = None
-            if config.Channels.BOT_STATUS:
-                bot_status_ch = guild.get_channel(config.Channels.BOT_STATUS)
-            if not bot_status_ch:
-                bot_status_ch = discord.utils.get(guild.text_channels, name="bot-status")
-            if not bot_status_ch:
-                bot_status_ch = discord.utils.get(guild.text_channels, name="🤖・bot-status")
+                if bot_logs_ch:
+                    try:
+                        import database.failover as failover
+                        host_emoji, display_name = failover.get_instance_display()
 
-            if not bot_status_ch:
-                try:
-                    records_room_cat = discord.utils.find(
-                        lambda c: "records room" in c.name.lower() or "record room" in c.name.lower(),
-                        guild.categories
-                    )
-                    bot_status_ch = await guild.create_text_channel(
-                        name="🤖・bot-status",
-                        category=records_room_cat,
-                        topic="Live status of all Estate systems and cluster nodes. Use /status here.",
-                        reason="Automated: Creating bot-status channel under Records Room"
-                    )
-                    log.info(f"Dynamically created bot-status channel: {bot_status_ch.id}")
-                except Exception as e:
-                    log.error(f"Failed to dynamically create bot-status channel: {e}")
+                        log_embed = discord.Embed(
+                            title="🤖  System Boot Successful  ⚙️",
+                            description=(
+                                f"**Status:** Online & Fully Operational 🟢\n"
+                                f"**Guild:** The Richmen's Estate 🏛️\n"
+                                f"**Boot Time:** <t:{now_timestamp}:F> (<t:{now_timestamp}:R>) 📅\n"
+                                f"**Cogs Active:** {len(self.cogs)} loaded successfully 🧩\n"
+                                f"**Hosting Server:** {host_emoji} {display_name}"
+                            ),
+                            colour=0xC9A84C,
+                        )
+                        log_embed.set_footer(text="The Richmen's System Logs · Est. 2024")
+                        await bot_logs_ch.send(embed=log_embed)
+                        log.info(f"  📋  Records Room   : System dispatch logged to #{bot_logs_ch.name}")
+                    except Exception as e:
+                        log.error(f"Failed to send bot-logs online announcement: {e}")
 
-        # Display ready status banner once all stations complete initial audio handshake
-        async def _log_estate_ready():
-            await asyncio.sleep(3.0)
+                # 2. Ensure BOT STATUS channel exists (Records Room category)
+                bot_status_ch = None
+                if config.Channels.BOT_STATUS:
+                    bot_status_ch = guild.get_channel(config.Channels.BOT_STATUS)
+                if not bot_status_ch:
+                    bot_status_ch = discord.utils.get(guild.text_channels, name="bot-status")
+                if not bot_status_ch:
+                    bot_status_ch = discord.utils.get(guild.text_channels, name="🤖・bot-status")
+
+                if not bot_status_ch:
+                    try:
+                        records_room_cat = discord.utils.find(
+                            lambda c: "records room" in c.name.lower() or "record room" in c.name.lower(),
+                            guild.categories
+                        )
+                        bot_status_ch = await guild.create_text_channel(
+                            name="🤖・bot-status",
+                            category=records_room_cat,
+                            topic="Live status of all Estate systems and cluster nodes. Use /status here.",
+                            reason="Automated: Creating bot-status channel under Records Room"
+                        )
+                        log.info(f"Dynamically created bot-status channel: {bot_status_ch.id}")
+                    except Exception as e:
+                        log.error(f"Failed to dynamically create bot-status channel: {e}")
+
+                # 3. Synchronize live telemetry dashboard in #bot-status
+                stats_cog = self.get_cog("StatsCog")
+                if stats_cog and hasattr(stats_cog, "update_status_dashboard"):
+                    try:
+                        await stats_cog.update_status_dashboard(is_boot=True)
+                    except Exception as e:
+                        log.debug(f"Initial status dashboard sync notice: {e}")
+
+            # 4. Display final Estate synchronization banner — ABSOLUTE FINAL OUTPUT ON STARTUP
             log.info(top_border)
             log.info(box_line("   ✨  ALL ESTATE SYSTEMS SYNCHRONIZED — FRANKLIN READY", 58))
             log.info(bot_border)
-        asyncio.create_task(_log_estate_ready())
+
+        asyncio.create_task(_finish_boot_sequence())
 
     async def on_guild_join(self, guild: discord.Guild) -> None:
         if guild.id != config.GUILD_ID:
