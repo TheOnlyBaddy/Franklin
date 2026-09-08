@@ -12,7 +12,6 @@ import discord
 from discord.ext import commands
 import config
 from utils.checks import is_staff
-from utils.estate_posters import post_giveaway_info_embeds
 
 log = logging.getLogger("architect.giveaway")
 
@@ -63,19 +62,6 @@ def get_giveaway_rules_channel(guild: discord.Guild) -> discord.TextChannel | No
             or "prize-room-rule" in clean
             or "giveaway-codex" in clean
         ):
-            return ch
-    return get_giveaway_info_channel(guild)
-
-
-def get_giveaway_info_channel(guild: discord.Guild) -> discord.TextChannel | None:
-    """Find the #giveaway-info channel via configured ID or fuzzy name matching."""
-    if config.Channels.GIVEAWAY_INFO:
-        ch = guild.get_channel(config.Channels.GIVEAWAY_INFO)
-        if ch and isinstance(ch, discord.TextChannel):
-            return ch
-    for ch in guild.text_channels:
-        clean = ch.name.lower().replace(" ", "-")
-        if "giveaway-info" in clean or "giveaway_info" in clean or "major-giveaway" in clean:
             return ch
     return None
 
@@ -495,50 +481,6 @@ class GiveawayCog(commands.Cog):
         await ctx.respond(f"✅ Rerolled! New winner {winner.mention} announced in {target_ch.mention} and logged to #past-winners.", ephemeral=True)
         log.info(f"🎲 [ACTION] Giveaway rerolled by @{ctx.author} in #{target_ch.name} — New winner: {winner}")
 
-    # ── /giveaway major ───────────────────────────────────────
-
-    @giveaway_group.command(
-        name="major",
-        description="Post or update the current Major Giveaway Showcase in #giveaway-info. Staff only.",
-    )
-    @is_staff()
-    async def major(
-        self,
-        ctx: discord.ApplicationContext,
-        prize: discord.Option(str, "Grand prize name (e.g. PlayStation 5 Pro & Discord Nitro Annual Tier)", required=True),
-        value: discord.Option(str, "Prize value or tier (e.g. Imperial Flagship Tier - $500+ Value)", required=False, default=None),
-        launch: discord.Option(str, "Launch date or timeline (e.g. Live Now / Launching This Saturday)", required=False, default=None),
-        criteria: discord.Option(str, "Eligibility criteria (e.g. Verified Citizens & Server Boosters)", required=False, default=None),
-        description: discord.Option(str, "Custom showcase description overview", required=False, default=None),
-        image_url: discord.Option(str, "Custom banner image or animated GIF URL", required=False, default=None),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        info_ch = get_giveaway_info_channel(ctx.guild)
-        if not info_ch:
-            await ctx.respond("❌ #giveaway-info channel could not be found in this server.", ephemeral=True)
-            return
-
-        major_data = {"prize": prize}
-        if value:
-            major_data["value"] = value
-        if launch:
-            major_data["launch"] = launch
-        if criteria:
-            major_data["criteria"] = criteria
-        if description:
-            major_data["description"] = description
-        if image_url:
-            major_data["image_url"] = image_url
-
-        try:
-            await post_giveaway_info_embeds(info_ch, ctx.guild, major_data=major_data)
-            await ctx.respond(f"✅ Major Giveaway Showcase for **{prize}** successfully posted to {info_ch.mention}!", ephemeral=True)
-            log.info(f"👑 [ACTION] /giveaway major posted for '{prize}' by @{ctx.author} into #{info_ch.name}")
-        except Exception as e:
-            await ctx.respond(f"❌ Failed to post major giveaway showcase: {e}", ephemeral=True)
-            log.error(f"Error posting major giveaway showcase to #{info_ch.name}: {e}")
-
     # ── /giveaway list ────────────────────────────────────────
 
     @giveaway_group.command(
@@ -571,10 +513,12 @@ class GiveawayCog(commands.Cog):
                 f"👉 Visit {target_ch.mention if target_ch else '#active-giveaways'} and react with 🎉 to participate!"
             )
         else:
+            rules_ch = get_giveaway_rules_channel(ctx.guild)
+            rules_mention = rules_ch.mention if rules_ch else "#terms-of-entry"
             embed.description = (
                 "*There are currently no active community giveaways running.*\n\n"
                 f"Keep an eye on {target_ch.mention if target_ch else '#active-giveaways'} for new drops, "
-                f"and review upcoming flagship events in {get_giveaway_info_channel(ctx.guild).mention if get_giveaway_info_channel(ctx.guild) else '#giveaway-info'}!"
+                f"and review the official entry bylaws in {rules_mention}!"
             )
 
         if ctx.guild.icon:

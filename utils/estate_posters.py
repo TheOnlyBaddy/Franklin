@@ -260,7 +260,6 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
         "broadcast-alerts": config.Channels.BROADCAST_ALERTS,
         "giveaway-rules": config.Channels.GIVEAWAY_RULES,
         "terms-of-entry": config.Channels.GIVEAWAY_RULES,
-        "giveaway-info": config.Channels.GIVEAWAY_INFO,
         "active-giveaways": config.Channels.ACTIVE_GIVEAWAYS,
         "past-winners": config.Channels.PAST_WINNERS,
         "butler-commands": config.Channels.BUTLER_COMMANDS,
@@ -338,9 +337,7 @@ async def post_estate_guide_embeds(target: discord.abc.Messageable, guild: disco
             f"• 🎲 **The Arcade House Rules** ➔ {get_link('house-rules')}\n"
             "  *Casino wagering rules & bot minigame command cheat-sheets.*\n"
             f"• ⚖️ **Terms of Entry & Codex** ➔ {get_link('terms-of-entry')}\n"
-            "  *Prize Room regulations, eligibility criteria & claim bylaws.*\n"
-            f"• 🎁 **Major Giveaway Showcase** ➔ {get_link('giveaway-info')}\n"
-            "  *Current flagship headline prize, schedule & launch preview.*"
+            "  *Prize Room regulations, eligibility criteria & claim bylaws.*"
         ),
         inline=False,
     )
@@ -858,6 +855,7 @@ async def post_faq_embeds(target: discord.abc.Messageable, guild: discord.Guild)
     setups_ch = guild.get_channel(config.Channels.SETUP_LOUNGE_INFO)
     comp_ch = guild.get_channel(config.Channels.COMPETITION_HANDBOOK)
     rank_ch = guild.get_channel(config.Channels.RANK_BOARD)
+    gw_rules_ch = guild.get_channel(config.Channels.GIVEAWAY_RULES)
 
     v_mention = verify_ch.mention if verify_ch else "#verify"
     r_mention = roles_ch.mention if roles_ch else "#claim-your-status"
@@ -869,6 +867,7 @@ async def post_faq_embeds(target: discord.abc.Messageable, guild: discord.Guild)
     s_mention = setups_ch.mention if setups_ch else "#setup-directory"
     c_mention = comp_ch.mention if comp_ch else "#competition-handbook"
     rk_mention = rank_ch.mention if rank_ch else "#rank-board"
+    gw_rules_mention = gw_rules_ch.mention if gw_rules_ch else "#terms-of-entry"
 
     faq_embed = discord.Embed(
         title="❓  THE ESTATE KNOWLEDGE BASE & RESIDENT FAQ",
@@ -911,7 +910,7 @@ async def post_faq_embeds(target: discord.abc.Messageable, guild: discord.Guild)
     )
     faq_embed.add_field(
         name="🏆 Q7: How do tournaments, game nights, and giveaways work?",
-        value=f"Tournaments and brackets are managed in {c_mention} and `#tournaments`. Community giveaways are announced in `#active-giveaways` under the rules defined in `#giveaway-info`.",
+        value=f"Tournaments and brackets are managed in {c_mention} and `#tournaments`. Community giveaways are announced in `#active-giveaways` under the terms defined in {gw_rules_mention}.",
         inline=False,
     )
     faq_embed.add_field(
@@ -941,12 +940,10 @@ async def post_giveaway_rules_embeds(target: discord.abc.Messageable, guild: dis
 
     active_gw_ch = guild.get_channel(config.Channels.ACTIVE_GIVEAWAYS)
     winners_ch = guild.get_channel(config.Channels.PAST_WINNERS)
-    info_ch = guild.get_channel(config.Channels.GIVEAWAY_INFO)
     support_ch = guild.get_channel(config.Channels.SUPPORT)
 
     active_mention = active_gw_ch.mention if active_gw_ch else "#active-giveaways"
     winners_mention = winners_ch.mention if winners_ch else "#past-winners"
-    info_mention = info_ch.mention if info_ch else "#giveaway-info"
     support_mention = support_ch.mention if support_ch else "#open-a-request"
 
     gw_embed = discord.Embed(
@@ -969,85 +966,22 @@ async def post_giveaway_rules_embeds(target: discord.abc.Messageable, guild: dis
         inline=False,
     )
     gw_embed.add_field(
-        name="👑  Ⅲ. MAJOR & FLAGSHIP SHOWCASES",
-        value=f"Upcoming headline and imperial giveaways are announced and showcased in {info_mention}. Review launch dates, qualification criteria, and grand prize previews in advance.",
-        inline=False,
-    )
-    gw_embed.add_field(
-        name="⏳  Ⅳ. CLAIMING YOUR PRIZE",
+        name="⏳  Ⅲ. CLAIMING YOUR PRIZE",
         value=f"Winners have exactly **48 hours** from the moment the winner is announced to claim their prize by opening a ticket in {support_mention}. If unclaimed within 48 hours, an official re-roll will be conducted.",
         inline=False,
     )
     gw_embed.add_field(
-        name="🛡️  Ⅴ. FAIR PLAY & MULTI-ACCOUNT POLICY",
+        name="🛡️  Ⅳ. FAIR PLAY & MULTI-ACCOUNT POLICY",
         value="The use of alternate accounts, automated giveaway bots, or unfair advantage methods is strictly forbidden and results in an immediate permanent server ban.",
         inline=False,
     )
     gw_embed.add_field(
-        name="🏆  Ⅵ. HALL OF RECIPIENTS",
+        name="🏆  Ⅴ. HALL OF RECIPIENTS",
         value=f"Every verified winner and completed prize distribution is transparently documented in {winners_mention}.",
         inline=False,
     )
     gw_embed.set_footer(text="The Richmen's Estate · The Prize Room")
     await target.send(embed=gw_embed)
-
-
-async def post_giveaway_info_embeds(
-    target: discord.abc.Messageable,
-    guild: discord.Guild,
-    major_data: dict | None = None,
-) -> None:
-    """Send the Current Major Giveaway showcase bulletin in #giveaway-info."""
-    data = major_data or {}
-    prize = data.get("prize", "🎮 PlayStation 5 Pro & Discord Nitro Annual Tier")
-    value = data.get("value", "💎 Imperial Flagship Tier ($500+ Value)")
-    launch = data.get("launch", "🗓️ Launching Soon · Announced in #active-giveaways")
-    criteria = data.get("criteria", "🛡️ Verified Residents · Server Boosters (2x Entry Luck) · Active Chatters")
-    desc = data.get(
-        "description",
-        "The marquee flagship giveaway of The Richmen's Estate. Our most prestigious prizes, hardware drops, and luxury rewards are spotlighted here before and during active entry windows."
-    )
-    image_url = data.get("image_url") or config.MAJOR_GIVEAWAY_BANNER or config.BOOST_PERKS_GIF or None
-
-    active_gw_ch = guild.get_channel(config.Channels.ACTIVE_GIVEAWAYS)
-    rules_ch = guild.get_channel(config.Channels.GIVEAWAY_RULES) or guild.get_channel(config.Channels.GIVEAWAY_INFO)
-    winners_ch = guild.get_channel(config.Channels.PAST_WINNERS)
-
-    active_mention = active_gw_ch.mention if active_gw_ch else "#active-giveaways"
-    rules_mention = rules_ch.mention if rules_ch else "#giveaway-rules"
-    winners_mention = winners_ch.mention if winners_ch else "#past-winners"
-
-    embed = discord.Embed(
-        title="👑  𝐓𝐇𝐄 𝐌𝐀𝐉𝐎𝐑 𝐆𝐈𝐕𝐄𝐀𝐖𝐀𝐘 𝐒𝐇𝐎𝐖𝐂𝐀𝐒𝐄  👑",
-        description=(
-            f"*{desc}*\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━"
-        ),
-        colour=0xC9A84C,
-    )
-    embed.add_field(name="🏆  CURRENT MAJOR PRIZE", value=f"**{prize}**", inline=False)
-    embed.add_field(name="💎  VALUE & TIER", value=value, inline=True)
-    embed.add_field(name="🗓️  SCHEDULE & LAUNCH", value=launch, inline=True)
-    embed.add_field(name="🛡️  ELIGIBILITY CRITERIA", value=criteria, inline=False)
-    embed.add_field(
-        name="🎟️  HOW TO ENTER WHEN LIVE",
-        value=(
-            f"1. When active, the official countdown bulletin will open in {active_mention}.\n"
-            f"2. React with 🎉 to immediately secure your entry ticket.\n"
-            f"3. All winners are permanently archived in {winners_mention}.\n\n"
-            f"📜 *Review the official Prize Room bylaws and claiming rules in {rules_mention}.*"
-        ),
-        inline=False,
-    )
-
-    if image_url:
-        embed.set_image(url=image_url)
-
-    if guild.icon:
-        embed.set_thumbnail(url=guild.icon.url)
-    embed.set_footer(text="The Richmen's Estate · Major Giveaways", icon_url=guild.icon.url if guild.icon else None)
-
-    await target.send(embed=embed)
 
 
 async def post_game_briefing_embeds(target: discord.abc.Messageable, guild: discord.Guild) -> None:

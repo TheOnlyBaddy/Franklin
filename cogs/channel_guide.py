@@ -49,13 +49,6 @@ CATEGORIES = {
                 "guidelines": "Review the rules before participating in active giveaways.",
             },
             {
-                "id": Channels.GIVEAWAY_INFO,
-                "name": "giveaway-info",
-                "emoji": "📋",
-                "purpose": "Showcase of the current major headline giveaway, launch schedule, and grand prize preview.",
-                "guidelines": "Check back regularly for flagship seasonal drops and high-tier hardware giveaways.",
-            },
-            {
                 "id": Channels.ACTIVE_GIVEAWAYS,
                 "name": "active-giveaways",
                 "emoji": "🎁",

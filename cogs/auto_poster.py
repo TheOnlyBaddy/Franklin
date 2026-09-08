@@ -28,7 +28,6 @@ from utils.estate_posters import (
     post_music_commands_guide,
     post_faq_embeds,
     post_giveaway_rules_embeds,
-    post_giveaway_info_embeds,
     post_game_briefing_embeds,
     post_house_rules_embeds,
     post_competition_handbook_embeds,
@@ -156,13 +155,6 @@ MANAGED_CHANNELS = [
         ],
         "label": "📜 The Prize Room Codex & Terms of Entry",
         "poster": post_giveaway_rules_embeds,
-    },
-    {
-        "key": "GIVEAWAY_INFO",
-        "channel_id": config.Channels.GIVEAWAY_INFO,
-        "aliases": ["giveaway-info", "giveawayinfo", "major-giveaway"],
-        "label": "👑 The Major Giveaway Showcase",
-        "poster": post_giveaway_info_embeds,
     },
     {
         "key": "GAME_BRIEFING",
