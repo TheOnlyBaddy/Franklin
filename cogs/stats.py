@@ -32,11 +32,6 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
     host_emoji, host_name = failover.get_instance_display()
     instance_name, priority = failover.get_instance_info()
 
-    # Clean host display without repeating emoji
-    host_display = host_name
-    if not any(host_display.startswith(e) for e in ["🖥️", "🟣", "☁️"]):
-        host_display = f"{host_emoji} {host_display}"
-
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     current_month_name = now_utc.strftime("%B %Y")
 
@@ -52,128 +47,94 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
 
     embed = discord.Embed(
         title="🏛️  THE RICHMEN'S ESTATE — BOT TELEMETRY",
-        description="📡 *Live cluster telemetry & automated failover monitor. Auto-refreshes every 30s.*",
         colour=config.Colours.GOLD if hasattr(config, "Colours") else 0xC9A84C,
         timestamp=datetime.utcnow(),
     )
     if bot.user and bot.user.display_avatar:
         embed.set_thumbnail(url=bot.user.display_avatar.url)
 
-    # 1. Currently Running On
+    # ── Row 1 (inline): Node | Latency ──────────────────────────────────────
     ping = round(bot.latency * 1000) if bot.latency is not None and not (bot.latency != bot.latency) else 0
     boot_ts = getattr(bot, "boot_timestamp", None)
-    boot_str = f"<t:{boot_ts}:R>" if boot_ts else "Active"
-    boot_full = f"<t:{boot_ts}:f>" if boot_ts else "Just now"
+    boot_str = f"<t:{boot_ts}:R>" if boot_ts else "Just now"
+    ping_icon = "🟢" if ping < 100 else "🟡" if ping < 250 else "🔴"
 
     embed.add_field(
-        name="👑  Currently Running On",
+        name="⚡  Node",
         value=(
-            f"• **Host Node:** **{host_display}** (`{instance_name}`)\n"
-            f"• **System Status:** 🟢 `Active & Operational`\n"
-            f"• **Process Uptime:** {boot_str} *(Started {boot_full})*\n"
-            f"• **Gateway Latency:** `{ping}ms`"
+            f"{host_emoji} **{host_name}**\n"
+            f"🟢 `Active & Operational`\n"
+            f"↑ {boot_str}"
         ),
-        inline=False,
+        inline=True,
     )
+    embed.add_field(
+        name="📡  Latency",
+        value=f"**`{ping}ms`** {ping_icon}\n*Discord Gateway*",
+        inline=True,
+    )
+    embed.add_field(name="\u200b", value="\u200b", inline=True)
 
-    # 2. Monthly Runtime & Quota (Render 750h Account Division Support)
+    # ── Row 2 (inline): Runtime | Next Failover ─────────────────────────────
     is_render = instance_name.startswith("render-") or instance_name.startswith("franklin-")
     limit_hours = failover.RENDER_MONTHLY_LIMIT_HOURS if is_render else None
+    switch_ts = None
 
     if limit_hours:
-        # Check automatic Render API detection first (if API key provided for this instance)
-        # This returns how many apps on THIS Render account share the 750h pool.
         api_detected = await failover.fetch_render_active_services_count(instance_name)
         configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
-        # NOTE: active_render_nodes = bot cluster nodes (different accounts) — do NOT mix with account quota
         effective_concurrent = max(api_detected or 0, configured_apps, 1)
-        detection_badge = "auto-detected via Render API" if api_detected else "manual config"
-
-        # 750h quota pool divided by concurrent apps sharing the account
         allocated_hours = limit_hours // effective_concurrent if effective_concurrent > 1 else limit_hours
         pct = min(100.0, (current_secs / (allocated_hours * 3600)) * 100)
 
-        # Real-time clock countdown taking concurrent burn rate into account
+        filled = round(pct / 10)
+        bar = "█" * filled + "░" * (10 - filled)
+
         rem_quota_secs = max(0, (allocated_hours * 3600) - current_secs)
-        rem_clock_secs = rem_quota_secs // effective_concurrent
-        rem_hrs = rem_clock_secs // 3600
-        rem_mins = (rem_clock_secs % 3600) // 60
+        rem_clock_secs = rem_quota_secs // max(effective_concurrent, 1)
+        switch_ts = int((now_utc + timedelta(seconds=rem_clock_secs)).timestamp())
 
-        switch_dt = now_utc + timedelta(seconds=rem_clock_secs)
-        switch_ts = int(switch_dt.timestamp())
-
-        safety_quota_secs = max(0, ((allocated_hours - 5) * 3600) - current_secs)
-        safety_clock_secs = max(0, safety_quota_secs // effective_concurrent)
-        safety_dt = now_utc + timedelta(seconds=safety_clock_secs)
-        safety_ts = int(safety_dt.timestamp())
-
-        if effective_concurrent > 1:
-            quota_lines = [
-                f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** / `{allocated_hours}h` ({pct:.1f}%)",
-                f"• **Account Quota:** `750h pool` split across `{effective_concurrent} apps` ({detection_badge} ➔ ~`{allocated_hours}h` each)",
-                f"• **Real-Time Remaining:** `{rem_hrs}h {rem_mins:02d}m` *(burns at {effective_concurrent}x speed)*",
-            ]
-        else:
-            quota_lines = [
-                f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** / `{limit_hours}h` ({pct:.1f}%)",
-                f"• **Remaining Quota:** `{rem_hrs}h {rem_mins:02d}m` available this month",
-            ]
+        runtime_value = (
+            f"`{bar}` **{pct:.1f}%**\n"
+            f"**{current_hrs}h {current_mins:02d}m** / `{allocated_hours}h`\n"
+            f"🔁 <t:{switch_ts}:R>"
+        )
     else:
-        quota_lines = [
-            f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** this month",
-            f"• **Host Quota:** `Unlimited` *(Dedicated Local Hardware)*",
-        ]
+        runtime_value = (
+            f"**{current_hrs}h {current_mins:02d}m** this month\n"
+            f"`Unlimited` — Local Hardware"
+        )
 
     embed.add_field(
-        name=f"⏱️  Monthly Runtime ({current_month_name})",
-        value="\n".join(quota_lines),
-        inline=False,
+        name=f"📅  Runtime — {current_month_name}",
+        value=runtime_value,
+        inline=True,
     )
 
-    # 3. Next Failover Node (Live DB Heartbeat Verification & Render Multi-Account API)
     next_node, next_display, next_priority, _, is_standby_online = failover.get_next_failover_node(instance_name, all_hosts)
 
     if next_node and is_standby_online:
-        standby_api_count = await failover.fetch_render_active_services_count(next_node)
-        if standby_api_count and standby_api_count > 1:
-            standby_status_str = f"🟢 `Armed & Standing By` *(Account Pool: {standby_api_count} apps)*"
-        elif standby_api_count == 1:
-            standby_status_str = f"🟢 `Armed & Standing By` *(Dedicated 750h Account)*"
-        else:
-            standby_status_str = "🟢 `Armed & Standing By`"
-
-        if is_render:
-            failover_lines = [
-                f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
-                f"• **Standby Status:** {standby_status_str}",
-                f"• **Projected Switchover (24/7):** <t:{switch_ts}:F> (<t:{switch_ts}:R>)",
-                f"• **Safety Preemption:** <t:{safety_ts}:R>",
-            ]
-        else:
-            failover_lines = [
-                f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
-                f"• **Standby Status:** {standby_status_str}",
-                f"• **Switch Trigger:** Auto-yields to {next_display} when cloud primary node connects",
-            ]
-    else:
-        notice = (
-            "⚠️ Active cloud host running with no standby backups online"
-            if is_render
-            else "⚠️ Local machine running in fallback mode *(All cloud nodes offline)*"
+        failover_value = (
+            f"{next_display}\n"
+            f"🟢 `Armed & Standing By`\n"
+            + (f"⚡ <t:{switch_ts}:R>" if switch_ts else "*Yields when cloud reconnects*")
         )
-        failover_lines = [
-            f"• **Next in Line:** ⚪ None *(All Render backup nodes offline)*",
-            f"• **Standby Status:** 🔴 `Disconnected / No Active Standby`",
-            f"• **Protection Notice:** {notice}",
-        ]
+    else:
+        warning = "No backups online" if is_render else "All cloud nodes offline"
+        failover_value = (
+            f"⚪ **None**\n"
+            f"🔴 `No Active Standby`\n"
+            f"*⚠️ {warning}*"
+        )
 
     embed.add_field(
-        name="⚡  Next Failover Node",
-        value="\n".join(failover_lines),
-        inline=False,
+        name="⚡  Next Failover",
+        value=failover_value,
+        inline=True,
     )
+    embed.add_field(name="\u200b", value="\u200b", inline=True)
 
-    # 4. Estate Audio Fleet Status
+    # ── Row 3 (full width): Audio Fleet ─────────────────────────────────────
     radio_online = 0
     total_radio = len(config.RadioStations.ALL_STATIONS)
     for station in config.RadioStations.ALL_STATIONS:
@@ -183,17 +144,18 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
 
     fr_player = get_franklin_records_player(bot)
     if fr_player and fr_player.is_connected() and fr_player.current_channel:
-        fr_str = f"🟢 Connected in {fr_player.current_channel.mention}"
+        fr_str = f"🟢 In {fr_player.current_channel.mention}"
     elif fr_player:
-        fr_str = "🟢 Standby (Available for /music)"
+        fr_str = "🟡 Standby"
     else:
         fr_str = "⚪ Offline"
 
+    radio_icon = "🟢" if radio_online == total_radio else "🟡" if radio_online > 0 else "🔴"
     embed.add_field(
-        name="📻  Estate Audio Infrastructure",
+        name="📻  Audio Fleet",
         value=(
-            f"• 📻 **GTA V Radio Fleet:** `{radio_online}/{total_radio}` Stations Active (24/7 Voice)\n"
-            f"• 🎙️ **Franklin Records:** {fr_str}"
+            f"**GTA V Radio** {radio_icon} `{radio_online}/{total_radio}`"
+            f"　　**Franklin Records** {fr_str}"
         ),
         inline=False,
     )
@@ -203,6 +165,7 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
         icon_url=bot.user.display_avatar.url if (bot.user and bot.user.display_avatar) else None
     )
     return embed
+
 
 
 class StatsCog(commands.Cog):
