@@ -117,15 +117,14 @@ class WelcomeCog(commands.Cog):
         embed = discord.Embed(
             title="✨  Welcome to The Richmen's Estate  🏛️",
             description=(
-                f"Hello {member.mention}! 🚪 The gates of the estate are officially open for you.\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                "### 🔐  Step 1 — Verify\n"
-                f"Head over to [#verify](https://discord.com/channels/{guild_id}/{Channels.VERIFY}), read our rules, and click the **Verify** button to unlock the server.\n\n"
-                "### 💎  Step 2 — Select Your Status\n"
-                f"Visit [#claim-your-status](https://discord.com/channels/{guild_id}/{Channels.CLAIM_STATUS}) to select your gaming, pings, region, and age roles.\n\n"
-                "### 🥂  Step 3 — Enter The Lounge\n"
-                f"Introduce yourself in [#the-lounge](https://discord.com/channels/{guild_id}/{Channels.LOUNGE}) to meet others and start earning rank XP!\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                f"Hello {member.mention}, welcome to **The Richmen's Estate**! 🚪\n"
+                "Before making new friends, there are a few things you need to do:\n\n"
+                f"• Click [#verify](https://discord.com/channels/{guild_id}/{Channels.VERIFY}) to read the server rules and unlock the estate\n"
+                f"• Head to [#claim-your-status](https://discord.com/channels/{guild_id}/{Channels.CLAIM_STATUS}) to edit your notifications & roles\n"
+                f"• Scroll down for game floors & introduce yourself in [#the-lounge](https://discord.com/channels/{guild_id}/{Channels.LOUNGE}) and make yourself comfortable!\n\n"
+                "**DONE!!**\n"
+                "**Officially in The Richmen's Estate!** 👑\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "👑  *From Stranger to King — the empire awaits your rise.*"
             ),
             colour=0xC9A84C,

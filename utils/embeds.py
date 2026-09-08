@@ -147,23 +147,22 @@ def welcome(member: discord.Member) -> discord.Embed:
 
     verify_ch = member.guild.get_channel(config.Channels.VERIFY)
     claim_status_ch = member.guild.get_channel(config.Channels.CLAIM_STATUS)
-    lounge_ch = member.guild.get_channel(config.Channels.LOUNGE)
 
     verify_mention = verify_ch.mention if verify_ch else "#verify"
     claim_mention = claim_status_ch.mention if claim_status_ch else "#claim-your-status"
-    lounge_mention = lounge_ch.mention if lounge_ch else "#the-lounge"
 
     e = _base(Colours.GOLD)
     e.title = "⚜️  ESTATE ENTRANCE SECURED  ⚜️"
     e.description = (
-        f"**{member.mention}**, your arrival has been registered. Welcome to your sanctuary.\n\n"
-        f"👑  **RESIDENT ID:** ` #{resident_number} `\n"
+        f"Hello **{member.mention}**, welcome to **The Richmen's Estate**!\n"
+        f"Before making new friends, there are a few things you need to do:\n\n"
+        f"👑  **RESIDENT ID:** ` #{resident_number} `\n\n"
+        f"• Click {verify_mention} to read the server rules and unlock the estate\n"
+        f"• Head to {claim_mention} to edit your notifications & roles\n"
+        f"• Scroll down for game floors & **#the-lounge** and make yourself comfortable; check out the server!\n\n"
+        f"**DONE!!**\n"
+        f"**Officially in The Richmen's Estate!** 👑\n\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📜  **ESTATE INITIATION**\n"
-        f"• **Step 1 — Verify:** Authenticate in {verify_mention} to unlock the estate\n"
-        f"• **Step 2 — Claim Your Status:** Select your roles & credentials in {claim_mention}\n"
-        f"• **Step 3 — Access The Lounge:** Step inside {lounge_mention} to converse & climb the ranks\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"> ⚜️  *\"{quote}\"*"
     )
     if member.display_avatar:
