@@ -77,6 +77,14 @@ async def setup() -> None:
         for table in Base.metadata.tables.keys():
             await conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;"))
 
+        # Explicitly revoke public PostgREST API access (anon/authenticated roles) on all tables
+        try:
+            await conn.execute(text("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;"))
+            await conn.execute(text("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;"))
+            await conn.execute(text("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated;"))
+        except Exception as e:
+            log.debug(f"Notice on revoking public PostgREST privileges: {e}")
+
     SessionLocal = async_sessionmaker(
         engine,
         class_=AsyncSession,
