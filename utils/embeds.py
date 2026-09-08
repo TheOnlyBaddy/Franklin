@@ -145,22 +145,24 @@ def welcome(member: discord.Member) -> discord.Embed:
 
     quote = config.get_random_quote()
 
+    verify_ch = member.guild.get_channel(config.Channels.VERIFY)
     claim_status_ch = member.guild.get_channel(config.Channels.CLAIM_STATUS)
     lounge_ch = member.guild.get_channel(config.Channels.LOUNGE)
 
+    verify_mention = verify_ch.mention if verify_ch else "#verify"
     claim_mention = claim_status_ch.mention if claim_status_ch else "#claim-your-status"
     lounge_mention = lounge_ch.mention if lounge_ch else "#the-lounge"
 
     e = _base(Colours.GOLD)
     e.title = "⚜️  ESTATE ENTRANCE SECURED  ⚜️"
     e.description = (
-        f"**{member.mention}**, your credentials have been authenticated. Welcome to your sanctuary.\n\n"
+        f"**{member.mention}**, your arrival has been registered. Welcome to your sanctuary.\n\n"
         f"👑  **RESIDENT ID:** ` #{resident_number} `\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"📜  **ESTATE INITIATION**\n"
-        f"• **Pledge Allegiance:** Review the laws & claim your credentials in {claim_mention}\n"
-        f"• **Enter the Lounge:** Greet fellow residents inside {lounge_mention}\n"
-        f"• **Climb the Hierarchy:** Converse actively to scale your rank and power\n"
+        f"• **Step 1 — Verify:** Authenticate in {verify_mention} to unlock the estate\n"
+        f"• **Step 2 — Claim Your Status:** Select your roles & credentials in {claim_mention}\n"
+        f"• **Step 3 — Access The Lounge:** Step inside {lounge_mention} to converse & climb the ranks\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
         f"> ⚜️  *\"{quote}\"*"
     )
