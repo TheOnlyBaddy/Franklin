@@ -18,6 +18,29 @@ import config
 log = logging.getLogger("architect.estate_posters")
 
 
+def _format_channel_mention(guild: discord.Guild, ch_id: int | None, fallback_name: str) -> str:
+    """Format channel mention with name, falling back to id or name."""
+    if ch_id:
+        ch = guild.get_channel(ch_id)
+        if ch:
+            return f"{ch.mention} (`#{ch.name}`)"
+        return f"<#{ch_id}>"
+    return f"`#{fallback_name}`"
+
+
+def _format_channel_url(guild: discord.Guild, ch_id: int | None, fallback_name: str) -> str:
+    """Format markdown link to channel, falling back to name search or code block."""
+    if ch_id:
+        ch = guild.get_channel(ch_id)
+        if ch:
+            return f"[#{ch.name}](https://discord.com/channels/{guild.id}/{ch.id})"
+    for c in guild.text_channels:
+        clean = "".join(x for x in c.name if x.isalnum() or x in ("-", "_")).lower()
+        if fallback_name.replace("-", "").replace("_", "") in clean:
+            return f"[#{c.name}](https://discord.com/channels/{guild.id}/{c.id})"
+    return f"`#{fallback_name}`"
+
+
 async def post_constitution_embeds(target: discord.abc.Messageable) -> None:
     """Send the full Constitution & Rules embeds with luxury banners to the target channel."""
     if config.RULES_TOP_GIF:
@@ -115,12 +138,7 @@ async def post_grand_entrance_embeds(target: discord.abc.Messageable, guild: dis
     guild_id = guild.id
 
     def get_link(ch_id: int | None, fallback_name: str) -> str:
-        if ch_id:
-            ch = guild.get_channel(ch_id)
-            if ch:
-                return f"{ch.mention} (`#{ch.name}`)"
-            return f"<#{ch_id}>"
-        return f"`#{fallback_name}`"
+        return _format_channel_mention(guild, ch_id, fallback_name)
 
     rules_link = get_link(config.Channels.CONSTITUTION, "the-constitution")
     verify_link = get_link(config.Channels.VERIFY, "verify")
@@ -165,12 +183,7 @@ async def post_announcements_bulletin(target: discord.abc.Messageable, guild: di
     guild_id = guild.id
 
     def get_link(ch_id: int | None, fallback_name: str) -> str:
-        if ch_id:
-            ch = guild.get_channel(ch_id)
-            if ch:
-                return f"{ch.mention} (`#{ch.name}`)"
-            return f"<#{ch_id}>"
-        return f"`#{fallback_name}`"
+        return _format_channel_mention(guild, ch_id, fallback_name)
 
     roles_link = get_link(config.Channels.CLAIM_STATUS, "claim-your-status")
 
@@ -207,12 +220,7 @@ async def post_estate_news_bulletin(target: discord.abc.Messageable, guild: disc
     guild_id = guild.id
 
     def get_link(ch_id: int | None, fallback_name: str) -> str:
-        if ch_id:
-            ch = guild.get_channel(ch_id)
-            if ch:
-                return f"{ch.mention} (`#{ch.name}`)"
-            return f"<#{ch_id}>"
-        return f"`#{fallback_name}`"
+        return _format_channel_mention(guild, ch_id, fallback_name)
 
     spotlight_mention = get_link(config.Channels.SPOTLIGHT, "spotlight-info")
     battlestations_mention = get_link(config.Channels.BATTLESTATION_SETUPS, "battlestation-setups")
@@ -400,15 +408,7 @@ async def post_vault_perks_embeds(target: discord.abc.Messageable, guild: discor
     guild_id = guild.id
 
     def get_link(ch_id: int | None, fallback_name: str) -> str:
-        if ch_id:
-            ch = guild.get_channel(ch_id)
-            if ch:
-                return f"[#{ch.name}](https://discord.com/channels/{guild_id}/{ch.id})"
-        for c in guild.text_channels:
-            clean = "".join(x for x in c.name if x.isalnum() or x in ("-", "_")).lower()
-            if fallback_name.replace("-", "").replace("_", "") in clean:
-                return f"[#{c.name}](https://discord.com/channels/{guild_id}/{c.id})"
-        return f"`#{fallback_name}`"
+        return _format_channel_url(guild, ch_id, fallback_name)
 
     vault_chat_mention = get_link(config.Channels.VAULT_CHAT, "vault-chat")
     server_boosts_mention = get_link(config.Channels.SERVER_BOOSTS, "server-boosts")
@@ -491,15 +491,7 @@ async def post_server_boosts_embeds(target: discord.abc.Messageable, guild: disc
     guild_id = guild.id
 
     def get_link(ch_id: int | None, fallback_name: str) -> str:
-        if ch_id:
-            ch = guild.get_channel(ch_id)
-            if ch:
-                return f"[#{ch.name}](https://discord.com/channels/{guild_id}/{ch.id})"
-        for c in guild.text_channels:
-            clean = "".join(x for x in c.name if x.isalnum() or x in ("-", "_")).lower()
-            if fallback_name.replace("-", "").replace("_", "") in clean:
-                return f"[#{c.name}](https://discord.com/channels/{guild_id}/{c.id})"
-        return f"`#{fallback_name}`"
+        return _format_channel_url(guild, ch_id, fallback_name)
 
     vault_perks_mention = get_link(config.Channels.VAULT_PERKS, "vault-perks")
 

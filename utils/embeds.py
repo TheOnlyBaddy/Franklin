@@ -194,6 +194,37 @@ def welcome_dm(member: discord.Member) -> discord.Embed:
     return embed
 
 
+def farewell_dm(member: discord.Member | discord.User, guild: discord.Guild) -> discord.Embed:
+    """Luxury farewell direct message embed dispatched when a resident departs."""
+    invite_url = getattr(config, "SERVER_INVITE", "") or ""
+    if not invite_url and getattr(guild, "vanity_url_code", None):
+        invite_url = f"https://discord.gg/{guild.vanity_url_code}"
+
+    embed = discord.Embed(
+        title="🏛️  The Gates Remain Open — The Richmen's Estate",
+        description=(
+            f"Farewell, **{member.name}**.\n\n"
+            f"Your departure from **{guild.name}** has been registered in the estate archives. "
+            "We sincerely appreciate your residency and the contributions you brought to our sanctuary.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            + (
+                f"### 🚪  Rejoining The Empire\n"
+                f"Should you ever wish to return and reclaim your status, our gates remain unlocked:\n"
+                f"🔗 **[Re-enter The Richmen's Estate]({invite_url})**\n\n"
+                if invite_url
+                else "### 🚪  Rejoining The Empire\n"
+                "Should you ever choose to return to the estate, you will always be welcome back.\n\n"
+            )
+            + "👑  *From Stranger to King — an empire always remembers its former residents.*"
+        ),
+        colour=Colours.GOLD,
+    )
+    if guild.icon:
+        embed.set_thumbnail(url=guild.icon.url)
+    embed.set_footer(text="The Richmen's Estate · Formal Dispatch", icon_url=guild.icon.url if guild.icon else None)
+    return embed
+
+
 # ── Leveling ──────────────────────────────────────────────────
 
 def level_up(member: discord.Member, new_level: int, role_name: str | None = None) -> discord.Embed:

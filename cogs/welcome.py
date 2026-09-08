@@ -6,7 +6,7 @@ import discord
 import config
 from discord.ext import commands
 from config import Channels
-from utils.embeds import welcome as welcome_embed, welcome_dm as welcome_dm_embed
+from utils.embeds import welcome as welcome_embed, welcome_dm as welcome_dm_embed, farewell_dm as farewell_dm_embed
 
 log = logging.getLogger("architect")
 
@@ -22,32 +22,7 @@ async def send_farewell_dm(
     with the user (e.g. secondary/appeals server) to deliver the message.
     Returns True if successfully delivered, False if restricted by Discord.
     """
-    invite_url = getattr(config, "SERVER_INVITE", "") or ""
-    if not invite_url and getattr(guild, "vanity_url_code", None):
-        invite_url = f"https://discord.gg/{guild.vanity_url_code}"
-
-    embed = discord.Embed(
-        title="🏛️  The Gates Remain Open — The Richmen's Estate",
-        description=(
-            f"Farewell, **{member.name}**.\n\n"
-            f"Your departure from **{guild.name}** has been registered in the estate archives. "
-            "We sincerely appreciate your residency and the contributions you brought to our sanctuary.\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            + (
-                f"### 🚪  Rejoining The Empire\n"
-                f"Should you ever wish to return and reclaim your status, our gates remain unlocked:\n"
-                f"🔗 **[Re-enter The Richmen's Estate]({invite_url})**\n\n"
-                if invite_url
-                else "### 🚪  Rejoining The Empire\n"
-                "Should you ever choose to return to the estate, you will always be welcome back.\n\n"
-            )
-            + "👑  *From Stranger to King — an empire always remembers its former residents.*"
-        ),
-        colour=0xC9A84C,
-    )
-    if guild.icon:
-        embed.set_thumbnail(url=guild.icon.url)
-    embed.set_footer(text="The Richmen's Estate · Formal Dispatch", icon_url=guild.icon.url if guild.icon else None)
+    embed = farewell_dm_embed(member, guild)
 
     user_id = member.id
     target: discord.Member | discord.User = member

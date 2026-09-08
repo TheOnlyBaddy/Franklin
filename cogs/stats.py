@@ -14,42 +14,14 @@ from database.db import get_session
 from database.models import MemberXP, Warning
 from utils.checks import is_moderator
 
+from cogs.leveling import xp_progress, role_for_level as leveling_role_for_level
+
 log = logging.getLogger("architect.stats")
 
 
-def xp_progress(total_xp: int) -> tuple[int, int, int]:
-    def xp_for_level(level: int) -> int:
-        return int(100 * (level ** 1.5)) if level > 0 else 0
-
-    level = 0
-    remaining = total_xp
-    while level < 40:
-        needed = xp_for_level(level + 1)
-        if remaining < needed:
-            break
-        remaining -= needed
-        level += 1
-    next_needed = xp_for_level(level + 1) if level < 40 else 0
-    return level, remaining, next_needed
-
-
 def role_for_level(level: int) -> str:
-    thresholds = {
-        40: "The King of The Richmen's",
-        35: "Yonko",
-        30: "Warlord",
-        25: "Fleet Admiral",
-        20: "Vice Admiral",
-        15: "Supernova",
-        10: "Rookie",
-        5:  "Cabin Boy",
-        1:  "Deckhand",
-        0:  "Castaway",
-    }
-    for threshold in sorted(thresholds.keys(), reverse=True):
-        if level >= threshold:
-            return thresholds[threshold]
-    return "Castaway"
+    """Return the string role title for a given level using leveling roles."""
+    return leveling_role_for_level(level)[1]
 
 
 class StatsCog(commands.Cog):
