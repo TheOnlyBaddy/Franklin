@@ -19,18 +19,26 @@ log = logging.getLogger("architect")
 HOST_PRIORITIES = {
     "local": 1,
     "render-main": 2,
+    "franklin-main": 2,
     "render-secondary": 3,
+    "franklin-secondary": 3,
     "render-baddy": 4,
+    "franklin-baddy": 4,
     "render-micheal": 5,
+    "franklin-micheal": 5,
 }
 
 # Human-readable labels and emojis for boot announcements & status
 HOST_DISPLAY_NAMES = {
     "local": ("🖥️", "Local Machine"),
     "render-main": ("🟣", "Render (Main)"),
+    "franklin-main": ("🟣", "Render (Main)"),
     "render-secondary": ("🟣", "Render (Secondary)"),
+    "franklin-secondary": ("🟣", "Render (Secondary)"),
     "render-baddy": ("🟣", "Render (Baddy)"),
+    "franklin-baddy": ("🟣", "Render (Baddy)"),
     "render-micheal": ("🟣", "Render (Micheal)"),
+    "franklin-micheal": ("🟣", "Render (Micheal)"),
 }
 
 
@@ -48,17 +56,27 @@ RENDER_MONTHLY_LIMIT_HOURS = 750
 RENDER_SAFETY_FAILOVER_HOURS = 745
 
 
+def canonical_instance_name(name: str | None) -> str:
+    """Normalizes instance names (e.g. franklin-main -> render-main) for cluster matching."""
+    norm = (name or "render-main").lower().strip()
+    if norm.startswith("franklin-"):
+        return "render-" + norm[9:]
+    return norm
+
+
 def get_instance_info() -> tuple[str, int]:
     """Get the instance name, priority, and display label from environment variables."""
     raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
-    priority = HOST_PRIORITIES.get(raw_name, 99)
+    canon = canonical_instance_name(raw_name)
+    priority = HOST_PRIORITIES.get(canon, HOST_PRIORITIES.get(raw_name, 99))
     return raw_name, priority
 
 
 def get_instance_display() -> tuple[str, str]:
     """Return (emoji, formatted_display_name) for boot and logging messages."""
     raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
-    return HOST_DISPLAY_NAMES.get(raw_name, ("☁️", raw_name.capitalize()))
+    canon = canonical_instance_name(raw_name)
+    return HOST_DISPLAY_NAMES.get(canon, HOST_DISPLAY_NAMES.get(raw_name, ("☁️", raw_name.capitalize())))
 
 
 def get_next_failover_node(current_instance: str, all_hosts: dict | None = None) -> tuple[str | None, str, int, str, bool]:
@@ -67,7 +85,7 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
     If all_hosts is provided, checks if candidate nodes are actually alive and standing by in the DB.
     Returns (next_node_name, next_display_name, next_priority, trigger_condition, is_online).
     """
-    current = current_instance.lower().strip()
+    current = canonical_instance_name(current_instance)
 
     if all_hosts:
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -86,7 +104,7 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
 
         # Find the first candidate that has sent a heartbeat within the last 45 seconds
         for cand in candidates:
-            rec = all_hosts.get(cand)
+            rec = all_hosts.get(cand) or all_hosts.get(cand.replace("render-", "franklin-"))
             if rec and rec.last_heartbeat:
                 diff = (now_utc - rec.last_heartbeat).total_seconds()
                 if diff <= 45 and rec.status in ("STANDBY", "ACTIVE"):
@@ -139,13 +157,13 @@ def get_render_api_key(instance_name: str | None = None) -> str:
     """
     Resolves the Render API key for a specific host node or general account.
     Supports 4 distinct Render accounts:
-    - render-main      -> RENDER_API_KEY_MAIN / RENDER_API_KEY_1
-    - render-secondary -> RENDER_API_KEY_SECONDARY / RENDER_API_KEY_2
-    - render-baddy     -> RENDER_API_KEY_BADDY / RENDER_API_KEY_3
-    - render-micheal   -> RENDER_API_KEY_MICHEAL / RENDER_API_KEY_4
-    - fallback         -> RENDER_API_KEY
+    - render-main / franklin-main           -> RENDER_API_KEY_MAIN / RENDER_API_KEY_1
+    - render-secondary / franklin-secondary -> RENDER_API_KEY_SECONDARY / RENDER_API_KEY_2
+    - render-baddy / franklin-baddy         -> RENDER_API_KEY_BADDY / RENDER_API_KEY_3
+    - render-micheal / franklin-micheal     -> RENDER_API_KEY_MICHEAL / RENDER_API_KEY_4
+    - fallback                              -> RENDER_API_KEY
     """
-    inst = (instance_name or os.getenv("INSTANCE_NAME", "render-main")).lower().strip()
+    inst = canonical_instance_name(instance_name or os.getenv("INSTANCE_NAME", "render-main"))
     key_map = {
         "render-main": os.getenv("RENDER_API_KEY_MAIN", "") or os.getenv("RENDER_API_KEY_1", ""),
         "render-secondary": os.getenv("RENDER_API_KEY_SECONDARY", "") or os.getenv("RENDER_API_KEY_2", ""),
@@ -368,7 +386,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     await record_host_telemetry("ACTIVE")
 
                     # Check monthly quota limit for Render nodes (safety auto-switchover)
-                    if instance_name.startswith("render-"):
+                    if instance_name.startswith("render-") or instance_name.startswith("franklin-"):
                         h_res = await session.execute(
                             select(HostTelemetry).where(HostTelemetry.instance_name == instance_name)
                         )
