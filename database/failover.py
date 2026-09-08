@@ -123,22 +123,47 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
         return next_name, f"{emoji} {label}", HOST_PRIORITIES.get(next_name, 2), trigger, False
 
 
-_render_api_cache: tuple[datetime, int] | None = None
+_render_api_cache: dict[str, tuple[datetime, int]] = {}
 
-async def fetch_render_active_services_count() -> int | None:
+
+def get_render_api_key(instance_name: str | None = None) -> str:
+    """
+    Resolves the Render API key for a specific host node or general account.
+    Supports 4 distinct Render accounts:
+    - render-main      -> RENDER_API_KEY_MAIN / RENDER_API_KEY_1
+    - render-secondary -> RENDER_API_KEY_SECONDARY / RENDER_API_KEY_2
+    - render-baddy     -> RENDER_API_KEY_BADDY / RENDER_API_KEY_3
+    - render-micheal   -> RENDER_API_KEY_MICHEAL / RENDER_API_KEY_4
+    - fallback         -> RENDER_API_KEY
+    """
+    inst = (instance_name or os.getenv("INSTANCE_NAME", "render-main")).lower().strip()
+    key_map = {
+        "render-main": os.getenv("RENDER_API_KEY_MAIN", "").strip() or os.getenv("RENDER_API_KEY_1", "").strip(),
+        "render-secondary": os.getenv("RENDER_API_KEY_SECONDARY", "").strip() or os.getenv("RENDER_API_KEY_2", "").strip(),
+        "render-baddy": os.getenv("RENDER_API_KEY_BADDY", "").strip() or os.getenv("RENDER_API_KEY_3", "").strip(),
+        "render-micheal": os.getenv("RENDER_API_KEY_MICHEAL", "").strip() or os.getenv("RENDER_API_KEY_4", "").strip(),
+    }
+    key = key_map.get(inst)
+    if key:
+        return key
+    return os.getenv("RENDER_API_KEY", "").strip()
+
+
+async def fetch_render_active_services_count(instance_name: str | None = None) -> int | None:
     """
     Automatically queries the Render REST API to detect how many active
-    services are currently running on the user's Render account.
-    Caches results for 5 minutes to avoid rate limits.
+    services are currently running on the given Render account.
+    Caches results per API key for 5 minutes to avoid rate limits.
     """
     global _render_api_cache
-    api_key = os.getenv("RENDER_API_KEY", "").strip()
+    api_key = get_render_api_key(instance_name)
     if not api_key:
         return None
 
     now = datetime.now(timezone.utc)
-    if _render_api_cache and (now - _render_api_cache[0]).total_seconds() < 300:
-        return _render_api_cache[1]
+    cached = _render_api_cache.get(api_key)
+    if cached and (now - cached[0]).total_seconds() < 300:
+        return cached[1]
 
     try:
         import aiohttp
@@ -162,14 +187,14 @@ async def fetch_render_active_services_count() -> int | None:
                             active_count += 1
 
                     if active_count > 0:
-                        _render_api_cache = (now, active_count)
+                        _render_api_cache[api_key] = (now, active_count)
                         return active_count
                 else:
-                    log.debug(f"Render API returned status {resp.status}")
+                    log.debug(f"Render API returned status {resp.status} for instance {instance_name}")
     except Exception as e:
-        log.debug(f"Render API service count check notice: {e}")
+        log.debug(f"Render API service count check notice for {instance_name}: {e}")
 
-    return _render_api_cache[1] if _render_api_cache else None
+    return cached[1] if cached else None
 
 
 async def record_host_telemetry(status: str) -> None:

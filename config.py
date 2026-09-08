@@ -68,6 +68,10 @@ SERVER_INVITE: str = os.getenv("SERVER_INVITE_URL", "")
 APPEALS_SERVER_INVITE: str = os.getenv("APPEALS_SERVER_INVITE", "")
 RENDER_SHARED_APPS: int = _int("RENDER_SHARED_APPS", 1)
 RENDER_API_KEY: str = os.getenv("RENDER_API_KEY", "").strip()
+RENDER_API_KEY_MAIN: str = os.getenv("RENDER_API_KEY_MAIN", "").strip() or os.getenv("RENDER_API_KEY_1", "").strip()
+RENDER_API_KEY_SECONDARY: str = os.getenv("RENDER_API_KEY_SECONDARY", "").strip() or os.getenv("RENDER_API_KEY_2", "").strip()
+RENDER_API_KEY_BADDY: str = os.getenv("RENDER_API_KEY_BADDY", "").strip() or os.getenv("RENDER_API_KEY_3", "").strip()
+RENDER_API_KEY_MICHEAL: str = os.getenv("RENDER_API_KEY_MICHEAL", "").strip() or os.getenv("RENDER_API_KEY_4", "").strip()
 
 
 # ── Channels ──────────────────────────────────────────────────

@@ -81,8 +81,8 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
     limit_hours = failover.RENDER_MONTHLY_LIMIT_HOURS if is_render else None
 
     if limit_hours:
-        # Check automatic Render API detection first (if RENDER_API_KEY provided)
-        api_detected = await failover.fetch_render_active_services_count()
+        # Check automatic Render API detection first (if API key provided for this instance)
+        api_detected = await failover.fetch_render_active_services_count(instance_name)
         configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
         active_render_nodes = sum(
             1 for k, h in all_hosts.items()
@@ -132,21 +132,29 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
         inline=False,
     )
 
-    # 3. Next Failover Node (Live DB Heartbeat Verification)
+    # 3. Next Failover Node (Live DB Heartbeat Verification & Render Multi-Account API)
     next_node, next_display, next_priority, _, is_standby_online = failover.get_next_failover_node(instance_name, all_hosts)
 
     if next_node and is_standby_online:
+        standby_api_count = await failover.fetch_render_active_services_count(next_node)
+        if standby_api_count and standby_api_count > 1:
+            standby_status_str = f"🟢 `Armed & Standing By` *(Account Pool: {standby_api_count} apps)*"
+        elif standby_api_count == 1:
+            standby_status_str = f"🟢 `Armed & Standing By` *(Dedicated 750h Account)*"
+        else:
+            standby_status_str = "🟢 `Armed & Standing By`"
+
         if is_render:
             failover_lines = [
                 f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
-                f"• **Standby Status:** 🟢 `Armed & Standing By`",
+                f"• **Standby Status:** {standby_status_str}",
                 f"• **Projected Switchover (24/7):** <t:{switch_ts}:F> (<t:{switch_ts}:R>)",
                 f"• **Safety Preemption:** <t:{safety_ts}:R>",
             ]
         else:
             failover_lines = [
                 f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
-                f"• **Standby Status:** 🟢 `Armed & Standing By`",
+                f"• **Standby Status:** {standby_status_str}",
                 f"• **Switch Trigger:** Instant takeover if local host disconnects (>35s)",
             ]
     else:
