@@ -489,6 +489,21 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
 
     log.info(f"Started heartbeat loop for active instance '{instance_name}'.")
 
+    # ── On startup as leader: suspend all lower-priority Render nodes ──────────
+    # This conserves their monthly quota — they'll be pre-warmed 1h before we
+    # need to hand over (see RENDER_PREWARM_HOURS logic in the loop below).
+    canon_self = canonical_instance_name(instance_name)
+    try:
+        cur_idx = FAILOVER_SEQUENCE.index(canon_self)
+        lower_nodes = FAILOVER_SEQUENCE[cur_idx + 1:]
+    except ValueError:
+        lower_nodes = []
+    for _node in lower_nodes:
+        if _node == "local":
+            continue
+        log.info(f"💤 [Leader Suspend] '{instance_name}' is active — suspending lower-priority node '{_node}'...")
+        await suspend_render_service(_node)
+
     # Track last seen month so we can detect rollover
     _last_month_seen: str = datetime.now(timezone.utc).strftime("%Y-%m")
 
