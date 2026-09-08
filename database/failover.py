@@ -34,6 +34,20 @@ HOST_DISPLAY_NAMES = {
 }
 
 
+# Priority sequence for sequential cluster failovers
+FAILOVER_SEQUENCE = [
+    "local",
+    "render-main",
+    "render-secondary",
+    "render-baddy",
+    "render-micheal",
+]
+
+# Render monthly free-tier quotas and safety transition threshold (hours)
+RENDER_MONTHLY_LIMIT_HOURS = 750
+RENDER_SAFETY_FAILOVER_HOURS = 745
+
+
 def get_instance_info() -> tuple[str, int]:
     """Get the instance name, priority, and display label from environment variables."""
     raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
@@ -45,6 +59,37 @@ def get_instance_display() -> tuple[str, str]:
     """Return (emoji, formatted_display_name) for boot and logging messages."""
     raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
     return HOST_DISPLAY_NAMES.get(raw_name, ("☁️", raw_name.capitalize()))
+
+
+def get_next_failover_node(current_instance: str) -> tuple[str, str, int, str]:
+    """
+    Determine the next node in line for failover.
+    Returns (next_node_name, next_display_name, next_priority, trigger_condition).
+    """
+    current = current_instance.lower().strip()
+    if current == "local":
+        next_name = "render-main"
+        emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
+        trigger = "Instant standby takeover upon Local Machine disconnect (35s heartbeat timeout)."
+        return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger
+
+    try:
+        idx = FAILOVER_SEQUENCE.index(current)
+        if idx + 1 < len(FAILOVER_SEQUENCE):
+            next_name = FAILOVER_SEQUENCE[idx + 1]
+            emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", next_name.capitalize()))
+            trigger = f"Auto-switches to {label} upon 750h monthly quota exhaustion or node offline."
+            return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger
+        else:
+            next_name = "render-main"
+            emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
+            trigger = "Cluster pool recycling: Re-evaluates highest priority node with remaining quota."
+            return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger
+    except ValueError:
+        next_name = "render-main"
+        emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
+        trigger = "Fallback to Render Main on leader failure."
+        return next_name, f"{emoji} {label}", HOST_PRIORITIES.get(next_name, 2), trigger
 
 
 async def record_host_telemetry(status: str) -> None:
@@ -208,6 +253,36 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     lock.last_heartbeat = now_utc
                     await session.commit()
                     await record_host_telemetry("ACTIVE")
+
+                    # Check monthly quota limit for Render nodes (safety auto-switchover)
+                    if instance_name.startswith("render-"):
+                        h_res = await session.execute(
+                            select(HostTelemetry).where(HostTelemetry.instance_name == instance_name)
+                        )
+                        h_rec = h_res.scalar_one_or_none()
+                        if h_rec and h_rec.seconds_this_month >= (RENDER_SAFETY_FAILOVER_HOURS * 3600):
+                            log.warning(
+                                f"🚨 [Quota Limit Reached] '{instance_name}' reached {h_rec.seconds_this_month // 3600}h "
+                                f"(>= {RENDER_SAFETY_FAILOVER_HOURS}h safety limit). Gracefully yielding leadership to next node..."
+                            )
+                            await release_leadership()
+                            await record_host_telemetry("STANDBY")
+                            if radio_bots:
+                                for r_bot in radio_bots:
+                                    try:
+                                        if r_bot.voice_watchdog.is_running():
+                                            r_bot.voice_watchdog.cancel()
+                                    except Exception:
+                                        pass
+                                    for vc in list(r_bot.voice_clients):
+                                        try:
+                                            await vc.disconnect(force=True)
+                                        except Exception:
+                                            pass
+                                    if not r_bot.is_closed():
+                                        await r_bot.close()
+                            await bot.close()
+                            break
                 elif lock and lock.leader_name != instance_name:
                     await record_host_telemetry("STANDBY")
                     log.warning(
