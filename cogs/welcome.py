@@ -5,8 +5,8 @@ import logging
 import discord
 import config
 from discord.ext import commands
-from utils.embeds import welcome as welcome_embed
-from config import Channels, Roles
+from config import Channels
+from utils.embeds import welcome as welcome_embed, welcome_dm as welcome_dm_embed
 
 log = logging.getLogger("architect")
 
@@ -113,25 +113,7 @@ class WelcomeCog(commands.Cog):
         await self._send_welcome_dm(member)
 
     async def _send_welcome_dm(self, member: discord.Member) -> None:
-        guild_id = member.guild.id
-        embed = discord.Embed(
-            title="✨  Welcome to The Richmen's Estate  🏛️",
-            description=(
-                f"Hello {member.mention}, welcome to **The Richmen's Estate**! 🚪\n"
-                "Before making new friends, there are a few things you need to do:\n\n"
-                f"• Click [#verify](https://discord.com/channels/{guild_id}/{Channels.VERIFY}) to read the server rules and unlock the estate\n"
-                f"• Head to [#claim-your-status](https://discord.com/channels/{guild_id}/{Channels.CLAIM_STATUS}) to edit your notifications & roles\n"
-                f"• Scroll down for game floors & introduce yourself in [#the-lounge](https://discord.com/channels/{guild_id}/{Channels.LOUNGE}) and make yourself comfortable!\n\n"
-                "**DONE!!**\n"
-                "**Officially in The Richmen's Estate!** 👑\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "👑  *From Stranger to King — the empire awaits your rise.*"
-            ),
-            colour=0xC9A84C,
-        )
-        # Whitelisted animated Giphy welcome GIF (Gold estate gates opening)
-        embed.set_image(url=config.WELCOME_DM_GIF)
-        embed.set_footer(text="The Richmen's · Est. 2024")
+        embed = welcome_dm_embed(member)
         try:
             await member.send(embed=embed)
         except discord.Forbidden:

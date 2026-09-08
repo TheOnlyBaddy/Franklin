@@ -154,9 +154,9 @@ def welcome(member: discord.Member) -> discord.Embed:
     e = _base(Colours.GOLD)
     e.title = "⚜️  ESTATE ENTRANCE SECURED  ⚜️"
     e.description = (
-        f"Hello **{member.mention}**, welcome to **The Richmen's Estate**!\n"
-        f"Before making new friends, there are a few things you need to do:\n\n"
+        f"**{member.mention}**, your arrival has been registered. Welcome to your sanctuary.\n\n"
         f"👑  **RESIDENT ID:** ` #{resident_number} `\n\n"
+        f"Before making new friends, there are a few things you need to do:\n\n"
         f"• Click {verify_mention} to read the server rules and unlock the estate\n"
         f"• Head to {claim_mention} to edit your notifications & roles\n"
         f"• Scroll down for game floors & **#the-lounge** and make yourself comfortable; check out the server!\n\n"
@@ -169,6 +169,29 @@ def welcome(member: discord.Member) -> discord.Embed:
         e.set_thumbnail(url=member.display_avatar.url)
     e.set_image(url=config.get_random_gif())
     return e
+
+
+def welcome_dm(member: discord.Member) -> discord.Embed:
+    """Luxury onboarding direct message embed sent to arriving residents."""
+    guild_id = member.guild.id
+    embed = discord.Embed(
+        title="✨  Welcome to The Richmen's Estate  🏛️",
+        description=(
+            f"**{member.mention}**, your arrival has been registered. Welcome to your sanctuary. 🚪\n\n"
+            "Before making new friends, there are a few things you need to do:\n\n"
+            f"• Click [#verify](https://discord.com/channels/{guild_id}/{config.Channels.VERIFY}) to read the server rules and unlock the estate\n"
+            f"• Head to [#claim-your-status](https://discord.com/channels/{guild_id}/{config.Channels.CLAIM_STATUS}) to edit your notifications & roles\n"
+            f"• Scroll down for game floors & introduce yourself in [#the-lounge](https://discord.com/channels/{guild_id}/{config.Channels.LOUNGE}) and make yourself comfortable!\n\n"
+            "**DONE!!**\n"
+            "**Officially in The Richmen's Estate!** 👑\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "👑  *From Stranger to King — the empire awaits your rise.*"
+        ),
+        colour=Colours.GOLD,
+    )
+    embed.set_image(url=config.WELCOME_DM_GIF)
+    embed.set_footer(text="The Richmen's · Est. 2024")
+    return embed
 
 
 # ── Leveling ──────────────────────────────────────────────────
