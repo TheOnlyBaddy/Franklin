@@ -66,6 +66,7 @@ GUILD_ID: int = _int("GUILD_ID")
 PREFIX:   str = os.getenv("BOT_PREFIX", "!")
 SERVER_INVITE: str = os.getenv("SERVER_INVITE_URL", "")
 APPEALS_SERVER_INVITE: str = os.getenv("APPEALS_SERVER_INVITE", "")
+RENDER_SHARED_APPS: int = _int("RENDER_SHARED_APPS", 1)
 
 
 # ── Channels ──────────────────────────────────────────────────

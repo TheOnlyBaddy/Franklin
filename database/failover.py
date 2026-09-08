@@ -61,35 +61,66 @@ def get_instance_display() -> tuple[str, str]:
     return HOST_DISPLAY_NAMES.get(raw_name, ("☁️", raw_name.capitalize()))
 
 
-def get_next_failover_node(current_instance: str) -> tuple[str, str, int, str]:
+def get_next_failover_node(current_instance: str, all_hosts: dict | None = None) -> tuple[str | None, str, int, str, bool]:
     """
     Determine the next node in line for failover.
-    Returns (next_node_name, next_display_name, next_priority, trigger_condition).
+    If all_hosts is provided, checks if candidate nodes are actually alive and standing by in the DB.
+    Returns (next_node_name, next_display_name, next_priority, trigger_condition, is_online).
     """
     current = current_instance.lower().strip()
+
+    if all_hosts:
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        # Determine candidate sequence strictly after the current instance
+        try:
+            cur_idx = FAILOVER_SEQUENCE.index(current)
+            candidates = FAILOVER_SEQUENCE[cur_idx + 1:]
+        except ValueError:
+            candidates = [n for n in FAILOVER_SEQUENCE if n != current]
+
+        # For non-local nodes, allow cycling back to earlier render nodes if needed
+        if current != "local":
+            for n in FAILOVER_SEQUENCE:
+                if n != "local" and n != current and n not in candidates:
+                    candidates.append(n)
+
+        # Find the first candidate that has sent a heartbeat within the last 45 seconds
+        for cand in candidates:
+            rec = all_hosts.get(cand)
+            if rec and rec.last_heartbeat:
+                diff = (now_utc - rec.last_heartbeat).total_seconds()
+                if diff <= 45 and rec.status in ("STANDBY", "ACTIVE"):
+                    emoji, label = HOST_DISPLAY_NAMES.get(cand, ("🟣", cand.capitalize()))
+                    trigger = "Standby armed · Instant takeover if active host disconnects (>35s)"
+                    return cand, f"{emoji} {label}", HOST_PRIORITIES.get(cand, 99), trigger, True
+
+        # If none are online in DB
+        return None, "⚪ None *(All backup nodes offline)*", 0, "No active standby node detected in database", False
+
+    # Static fallback if all_hosts is not provided
     if current == "local":
         next_name = "render-main"
         emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
         trigger = "Instant standby takeover upon Local Machine disconnect (35s heartbeat timeout)."
-        return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger
+        return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger, False
 
     try:
         idx = FAILOVER_SEQUENCE.index(current)
         if idx + 1 < len(FAILOVER_SEQUENCE):
             next_name = FAILOVER_SEQUENCE[idx + 1]
             emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", next_name.capitalize()))
-            trigger = f"Auto-switches to {label} upon 750h monthly quota exhaustion or node offline."
-            return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger
+            trigger = f"Auto-switches to {label} upon quota exhaustion or node offline."
+            return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger, False
         else:
             next_name = "render-main"
             emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
-            trigger = "Cluster pool recycling: Re-evaluates highest priority node with remaining quota."
-            return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger
+            trigger = "Cluster pool recycling: Re-evaluates highest priority node."
+            return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger, False
     except ValueError:
         next_name = "render-main"
         emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
         trigger = "Fallback to Render Main on leader failure."
-        return next_name, f"{emoji} {label}", HOST_PRIORITIES.get(next_name, 2), trigger
+        return next_name, f"{emoji} {label}", HOST_PRIORITIES.get(next_name, 2), trigger, False
 
 
 async def record_host_telemetry(status: str) -> None:

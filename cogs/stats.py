@@ -16,6 +16,8 @@ from database.models import MemberXP, Warning, HostTelemetry
 
 from cogs.leveling import xp_progress, role_for_level as leveling_role_for_level
 import database.failover as failover
+from radio.manager import get_radio_bot_by_channel
+from cogs.music import get_franklin_records_player
 
 log = logging.getLogger("architect")
 
@@ -74,19 +76,48 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
         inline=False,
     )
 
-    # 2. Monthly Runtime & Quota
+    # 2. Monthly Runtime & Quota (Render 750h Account Division Support)
     is_render = instance_name.startswith("render-")
     limit_hours = failover.RENDER_MONTHLY_LIMIT_HOURS if is_render else None
 
     if limit_hours:
-        pct = min(100.0, (current_secs / (limit_hours * 3600)) * 100)
-        rem_secs = max(0, (limit_hours * 3600) - current_secs)
-        rem_hrs = rem_secs // 3600
-        rem_mins = (rem_secs % 3600) // 60
-        quota_lines = [
-            f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** / `{limit_hours}h` ({pct:.1f}%)",
-            f"• **Remaining Quota:** `{rem_hrs}h {rem_mins:02d}m` available this month",
-        ]
+        # Check if user configured shared apps or if multiple Render nodes are online
+        configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
+        active_render_nodes = sum(
+            1 for k, h in all_hosts.items()
+            if k.startswith("render-") and h.last_heartbeat and (now_utc - h.last_heartbeat).total_seconds() <= 45
+        )
+        effective_concurrent = max(configured_apps, active_render_nodes, 1)
+
+        # 750h quota pool divided by concurrent apps sharing the account
+        allocated_hours = limit_hours // effective_concurrent if effective_concurrent > 1 else limit_hours
+        pct = min(100.0, (current_secs / (allocated_hours * 3600)) * 100)
+
+        # Real-time clock countdown taking concurrent burn rate into account
+        rem_quota_secs = max(0, (allocated_hours * 3600) - current_secs)
+        rem_clock_secs = rem_quota_secs // effective_concurrent
+        rem_hrs = rem_clock_secs // 3600
+        rem_mins = (rem_clock_secs % 3600) // 60
+
+        switch_dt = now_utc + timedelta(seconds=rem_clock_secs)
+        switch_ts = int(switch_dt.timestamp())
+
+        safety_quota_secs = max(0, ((allocated_hours - 5) * 3600) - current_secs)
+        safety_clock_secs = max(0, safety_quota_secs // effective_concurrent)
+        safety_dt = now_utc + timedelta(seconds=safety_clock_secs)
+        safety_ts = int(safety_dt.timestamp())
+
+        if effective_concurrent > 1:
+            quota_lines = [
+                f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** / `{allocated_hours}h` ({pct:.1f}%)",
+                f"• **Account Quota:** `750h pool` split across `{effective_concurrent} apps` (~`{allocated_hours}h` each)",
+                f"• **Real-Time Remaining:** `{rem_hrs}h {rem_mins:02d}m` *(burns at {effective_concurrent}x speed)*",
+            ]
+        else:
+            quota_lines = [
+                f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** / `{limit_hours}h` ({pct:.1f}%)",
+                f"• **Remaining Quota:** `{rem_hrs}h {rem_mins:02d}m` available this month",
+            ]
     else:
         quota_lines = [
             f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** this month",
@@ -99,32 +130,58 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
         inline=False,
     )
 
-    # 3. Next Failover Node
-    next_node, next_display, next_priority, _ = failover.get_next_failover_node(instance_name)
+    # 3. Next Failover Node (Live DB Heartbeat Verification)
+    next_node, next_display, next_priority, _, is_standby_online = failover.get_next_failover_node(instance_name, all_hosts)
 
-    if is_render:
-        rem_secs = max(0, (failover.RENDER_MONTHLY_LIMIT_HOURS * 3600) - current_secs)
-        switch_dt = now_utc + timedelta(seconds=rem_secs)
-        switch_ts = int(switch_dt.timestamp())
-
-        safety_rem_secs = max(0, (failover.RENDER_SAFETY_FAILOVER_HOURS * 3600) - current_secs)
-        safety_dt = now_utc + timedelta(seconds=safety_rem_secs)
-        safety_ts = int(safety_dt.timestamp())
-
-        failover_lines = [
-            f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
-            f"• **Projected Switchover (24/7):** <t:{switch_ts}:F> (<t:{switch_ts}:R>)",
-            f"• **Safety Preemption (745h):** <t:{safety_ts}:R>",
-        ]
+    if next_node and is_standby_online:
+        if is_render:
+            failover_lines = [
+                f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
+                f"• **Standby Status:** 🟢 `Armed & Standing By`",
+                f"• **Projected Switchover (24/7):** <t:{switch_ts}:F> (<t:{switch_ts}:R>)",
+                f"• **Safety Preemption:** <t:{safety_ts}:R>",
+            ]
+        else:
+            failover_lines = [
+                f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
+                f"• **Standby Status:** 🟢 `Armed & Standing By`",
+                f"• **Switch Trigger:** Instant takeover if local host disconnects (>35s)",
+            ]
     else:
         failover_lines = [
-            f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
-            f"• **Switch Condition:** Standby armed · Instant takeover if local host disconnects (>35s)",
+            f"• **Next in Line:** ⚪ None *(All Render backup nodes offline)*",
+            f"• **Standby Status:** 🔴 `Disconnected / No Active Standby`",
+            f"• **Protection Notice:** ⚠️ Local machine running with no automated backup",
         ]
 
     embed.add_field(
         name="⚡  Next Failover Node",
         value="\n".join(failover_lines),
+        inline=False,
+    )
+
+    # 4. Estate Audio Fleet Status
+    radio_online = 0
+    total_radio = len(config.RadioStations.ALL_STATIONS)
+    for station in config.RadioStations.ALL_STATIONS:
+        r_bot = get_radio_bot_by_channel(station["channel_id"])
+        if r_bot and r_bot.is_ready() and r_bot.voice_client and r_bot.voice_client.is_connected():
+            radio_online += 1
+
+    fr_player = get_franklin_records_player(bot)
+    if fr_player and fr_player.is_connected() and fr_player.current_channel:
+        fr_str = f"🟢 Connected in {fr_player.current_channel.mention}"
+    elif fr_player:
+        fr_str = "🟢 Standby (Available for /music)"
+    else:
+        fr_str = "⚪ Offline"
+
+    embed.add_field(
+        name="📻  Estate Audio Infrastructure",
+        value=(
+            f"• 📻 **GTA V Radio Fleet:** `{radio_online}/{total_radio}` Stations Active (24/7 Voice)\n"
+            f"• 🎙️ **Franklin Records:** {fr_str}"
+        ),
         inline=False,
     )
 
