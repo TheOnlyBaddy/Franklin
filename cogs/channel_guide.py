@@ -976,6 +976,7 @@ class ChannelGuideCog(commands.Cog):
     @discord.slash_command(
         name="new",
         description="Post official channel introduction guides across all public channels or a specific channel.",
+        default_member_permissions=discord.Permissions(manage_channels=True),
     )
     async def new(
         self,

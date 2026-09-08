@@ -21,7 +21,11 @@ class GiveawayCog(commands.Cog):
         self.bot = bot
         self._active: dict[int, dict] = {}  # message_id: data
 
-    giveaway_group = discord.SlashCommandGroup(name="giveaway", description="Estate giveaway management. Staff only.")
+    giveaway_group = discord.SlashCommandGroup(
+        name="giveaway",
+        description="Estate giveaway management. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
 
     @giveaway_group.command(name="start", description="Start a giveaway in #active-giveaways. Staff only.")
     @is_staff()

@@ -22,7 +22,11 @@ class AnnouncementsCog(commands.Cog):
         # Pending: list of {channel_id, embed, ping, fire_at, task}
         self._scheduled: list[dict] = []
 
-    schedule_group = discord.SlashCommandGroup(name="schedule", description="Scheduled announcements management. Staff only.")
+    schedule_group = discord.SlashCommandGroup(
+        name="schedule",
+        description="Scheduled announcements management. Staff only.",
+        default_member_permissions=discord.Permissions(mention_everyone=True),
+    )
 
     @schedule_group.command(name="create", description="Schedule an announcement for a future time. Staff only.")
     @is_staff()

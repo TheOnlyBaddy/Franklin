@@ -140,7 +140,11 @@ class StarboardCog(commands.Cog):
             except discord.NotFound:
                 pass
 
-    @discord.slash_command(name="starboard-setup", description="Configure the starboard. Staff only.")
+    @discord.slash_command(
+        name="starboard-setup",
+        description="Configure the starboard. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
     @is_staff()
     async def starboard_setup(
         self,

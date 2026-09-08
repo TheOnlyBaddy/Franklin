@@ -56,7 +56,11 @@ class AdminCog(commands.Cog):
 
     # ── /announce ─────────────────────────────────────────────
 
-    @discord.slash_command(name="announce", description="Post a formal announcement. Soldier+ only.")
+    @discord.slash_command(
+        name="announce",
+        description="Post a formal announcement. Soldier+ only.",
+        default_member_permissions=discord.Permissions(mention_everyone=True),
+    )
     @is_staff()
     async def announce(
         self,
@@ -111,7 +115,11 @@ class AdminCog(commands.Cog):
 
     # ── /lock ─────────────────────────────────────────────────
 
-    @discord.slash_command(name="lock", description="Lock a channel so members cannot send messages. Soldier+ only.")
+    @discord.slash_command(
+        name="lock",
+        description="Lock a channel so members cannot send messages. Soldier+ only.",
+        default_member_permissions=discord.Permissions(manage_channels=True),
+    )
     @is_staff()
     async def lock(
         self,
@@ -151,7 +159,11 @@ class AdminCog(commands.Cog):
 
     # ── /unlock ───────────────────────────────────────────────
 
-    @discord.slash_command(name="unlock", description="Unlock a previously locked channel. Soldier+ only.")
+    @discord.slash_command(
+        name="unlock",
+        description="Unlock a previously locked channel. Soldier+ only.",
+        default_member_permissions=discord.Permissions(manage_channels=True),
+    )
     @is_staff()
     async def unlock(
         self,
@@ -191,7 +203,11 @@ class AdminCog(commands.Cog):
 
     # ── /slowmode ─────────────────────────────────────────────
 
-    @discord.slash_command(name="slowmode", description="Set slowmode on a channel. Soldier+ only.")
+    @discord.slash_command(
+        name="slowmode",
+        description="Set slowmode on a channel. Soldier+ only.",
+        default_member_permissions=discord.Permissions(manage_channels=True),
+    )
     @is_staff()
     async def slowmode(
         self,
@@ -220,7 +236,11 @@ class AdminCog(commands.Cog):
 
     # ── /setnick ──────────────────────────────────────────────
 
-    @discord.slash_command(name="setnick", description="Change a member's nickname. Soldier+ only.")
+    @discord.slash_command(
+        name="setnick",
+        description="Change a member's nickname. Soldier+ only.",
+        default_member_permissions=discord.Permissions(manage_nicknames=True),
+    )
     @is_staff()
     async def setnick(
         self,
@@ -247,7 +267,11 @@ class AdminCog(commands.Cog):
 
     # ── /memberinfo ───────────────────────────────────────────
 
-    @discord.slash_command(name="memberinfo", description="View detailed info about a member.")
+    @discord.slash_command(
+        name="memberinfo",
+        description="View detailed info about a member.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
     @is_staff()
     async def memberinfo(
         self,
@@ -313,7 +337,11 @@ class AdminCog(commands.Cog):
 
     # ── /roleinfo ─────────────────────────────────────────────
 
-    @discord.slash_command(name="roleinfo", description="View info about a role.")
+    @discord.slash_command(
+        name="roleinfo",
+        description="View info about a role.",
+        default_member_permissions=discord.Permissions(manage_roles=True),
+    )
     @is_staff()
     async def roleinfo(
         self,
@@ -448,7 +476,11 @@ class AdminCog(commands.Cog):
 
     # ── /sync ─────────────────────────────────────────────────
 
-    @discord.slash_command(name="sync", description="Force sync slash commands. Godfather only.")
+    @discord.slash_command(
+        name="sync",
+        description="Force sync slash commands. Godfather only.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
     @is_godfather()
     async def sync(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)
@@ -461,7 +493,11 @@ class AdminCog(commands.Cog):
 
     # ── /shutdown ─────────────────────────────────────────────
 
-    @discord.slash_command(name="shutdown", description="Cleanly shut down the bot. Godfather only.")
+    @discord.slash_command(
+        name="shutdown",
+        description="Cleanly shut down the bot. Godfather only.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
     @is_godfather()
     async def shutdown(self, ctx: discord.ApplicationContext) -> None:
         await ctx.respond("⚙️ The Architect is going offline. Goodbye.", ephemeral=True)
@@ -470,7 +506,11 @@ class AdminCog(commands.Cog):
 
     # ── /reboot ───────────────────────────────────────────────
 
-    @discord.slash_command(name="reboot", description="Reboot server by clearing all message contents. Godfather only.")
+    @discord.slash_command(
+        name="reboot",
+        description="Reboot server by clearing all message contents. Godfather only.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
     @is_godfather()
     async def reboot(self, ctx: discord.ApplicationContext) -> None:
         """

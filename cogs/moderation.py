@@ -341,7 +341,11 @@ class ModerationCog(commands.Cog):
 
     # ── /warn ─────────────────────────────────────────────────
 
-    @discord.slash_command(name="warn", description="Issue a warning to a member.")
+    @discord.slash_command(
+        name="warn",
+        description="Issue a warning to a member.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
     async def warn(
         self,
         ctx: discord.ApplicationContext,
@@ -436,7 +440,11 @@ class ModerationCog(commands.Cog):
 
     # ── /warnings ─────────────────────────────────────────────
 
-    @discord.slash_command(name="warnings", description="View all warnings for a member.")
+    @discord.slash_command(
+        name="warnings",
+        description="View all warnings for a member.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
     async def warnings(
         self,
         ctx: discord.ApplicationContext,
@@ -488,7 +496,11 @@ class ModerationCog(commands.Cog):
 
     # ── /clearwarnings ────────────────────────────────────────
 
-    @discord.slash_command(name="clearwarnings", description="Clear all warnings for a member. Consigliere+ only.")
+    @discord.slash_command(
+        name="clearwarnings",
+        description="Clear all warnings for a member. Consigliere+ only.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
     async def clearwarnings(
         self,
         ctx: discord.ApplicationContext,
@@ -532,7 +544,11 @@ class ModerationCog(commands.Cog):
 
     # ── /timeout ──────────────────────────────────────────────
 
-    @discord.slash_command(name="timeout", description="Timeout a member.")
+    @discord.slash_command(
+        name="timeout",
+        description="Timeout a member.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
     async def timeout(
         self,
         ctx: discord.ApplicationContext,
@@ -653,7 +669,11 @@ class ModerationCog(commands.Cog):
 
     # ── /untimeout ────────────────────────────────────────────
 
-    @discord.slash_command(name="untimeout", description="Remove a timeout from a member.")
+    @discord.slash_command(
+        name="untimeout",
+        description="Remove a timeout from a member.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
     async def untimeout(
         self,
         ctx: discord.ApplicationContext,
@@ -689,7 +709,11 @@ class ModerationCog(commands.Cog):
 
     # ── /kick ─────────────────────────────────────────────────
 
-    @discord.slash_command(name="kick", description="Kick a member from the server. Enforcer+ only.")
+    @discord.slash_command(
+        name="kick",
+        description="Kick a member from the server. Enforcer+ only.",
+        default_member_permissions=discord.Permissions(kick_members=True),
+    )
     async def kick(
         self,
         ctx: discord.ApplicationContext,
@@ -773,7 +797,11 @@ class ModerationCog(commands.Cog):
 
     # ── /ban ──────────────────────────────────────────────────
 
-    @discord.slash_command(name="ban", description="Ban a member from the server. Lawyer+ only.")
+    @discord.slash_command(
+        name="ban",
+        description="Ban a member from the server. Lawyer+ only.",
+        default_member_permissions=discord.Permissions(ban_members=True),
+    )
     async def ban(
         self,
         ctx: discord.ApplicationContext,
@@ -858,7 +886,11 @@ class ModerationCog(commands.Cog):
 
     # ── /unban ────────────────────────────────────────────────
 
-    @discord.slash_command(name="unban", description="Unban a user. Lawyer+ only.")
+    @discord.slash_command(
+        name="unban",
+        description="Unban a user. Lawyer+ only.",
+        default_member_permissions=discord.Permissions(ban_members=True),
+    )
     async def unban(
         self,
         ctx: discord.ApplicationContext,
@@ -923,7 +955,11 @@ class ModerationCog(commands.Cog):
 
     # ── /purge ────────────────────────────────────────────────
 
-    @discord.slash_command(name="purge", description="Delete messages in bulk in this channel or voice chat. Soldier+ only.")
+    @discord.slash_command(
+        name="purge",
+        description="Delete messages in bulk in this channel or voice chat. Soldier+ only.",
+        default_member_permissions=discord.Permissions(manage_messages=True),
+    )
     async def purge(
         self,
         ctx: discord.ApplicationContext,
@@ -1409,7 +1445,11 @@ class ModerationCog(commands.Cog):
 
     # ── /tempban ──────────────────────────────────────────────
 
-    @discord.slash_command(name="tempban", description="Temporarily ban a member. Lawyer+ only.")
+    @discord.slash_command(
+        name="tempban",
+        description="Temporarily ban a member. Lawyer+ only.",
+        default_member_permissions=discord.Permissions(ban_members=True),
+    )
     async def tempban(
         self,
         ctx: discord.ApplicationContext,
@@ -1641,7 +1681,11 @@ class AntiSpamCog(commands.Cog):
 
     # ── /slowmode suggest ─────────────────────────────────────
 
-    @discord.slash_command(name="slowsuggest", description="Analyse a channel and suggest a slowmode setting. Staff only.")
+    @discord.slash_command(
+        name="slowsuggest",
+        description="Analyse a channel and suggest a slowmode setting. Staff only.",
+        default_member_permissions=discord.Permissions(manage_channels=True),
+    )
     async def slowsuggest(
         self,
         ctx: discord.ApplicationContext,

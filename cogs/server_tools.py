@@ -34,7 +34,11 @@ class ServerToolsCog(commands.Cog):
 
     # ── /lockdown ─────────────────────────────────────────────
 
-    @discord.slash_command(name="lockdown", description="Lock every channel in the server. Godfather/Underboss only.")
+    @discord.slash_command(
+        name="lockdown",
+        description="Lock every channel in the server. Godfather/Underboss only.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
     # Music Locker channels are included in lockdown by default
     # Members cannot send commands during a lockdown
 
@@ -92,7 +96,11 @@ class ServerToolsCog(commands.Cog):
         await ctx.respond(f"✅ Lockdown active. {locked} channels locked.", ephemeral=True)
         log.info(f"{ctx.author} initiated server lockdown: {reason}")
 
-    @discord.slash_command(name="unlockdown", description="Lift server lockdown. Godfather/Underboss only.")
+    @discord.slash_command(
+        name="unlockdown",
+        description="Lift server lockdown. Godfather/Underboss only.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
     async def unlockdown(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -132,7 +140,11 @@ class ServerToolsCog(commands.Cog):
 
     # ── /unban-list ───────────────────────────────────────────
 
-    @discord.slash_command(name="unbanlist", description="View all banned members. Staff only.")
+    @discord.slash_command(
+        name="unbanlist",
+        description="View all banned members. Staff only.",
+        default_member_permissions=discord.Permissions(ban_members=True),
+    )
     @is_staff()
     async def unbanlist(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)
@@ -161,7 +173,11 @@ class ServerToolsCog(commands.Cog):
 
     # ── /slowmode-all ─────────────────────────────────────────
 
-    @discord.slash_command(name="slowmodeall", description="Apply slowmode to all channels. Staff only.")
+    @discord.slash_command(
+        name="slowmodeall",
+        description="Apply slowmode to all channels. Staff only.",
+        default_member_permissions=discord.Permissions(manage_channels=True),
+    )
     @is_staff()
     async def slowmodeall(
         self,
@@ -185,7 +201,11 @@ class ServerToolsCog(commands.Cog):
 
     # ── /pin ──────────────────────────────────────────────────
 
-    @discord.slash_command(name="pin", description="Pin a message by ID. Staff only.")
+    @discord.slash_command(
+        name="pin",
+        description="Pin a message by ID. Staff only.",
+        default_member_permissions=discord.Permissions(manage_messages=True),
+    )
     @is_staff()
     async def pin(
         self,
@@ -204,7 +224,11 @@ class ServerToolsCog(commands.Cog):
 
     # ── /move ─────────────────────────────────────────────────
 
-    @discord.slash_command(name="move", description="Move a member to a voice channel. Staff only.")
+    @discord.slash_command(
+        name="move",
+        description="Move a member to a voice channel. Staff only.",
+        default_member_permissions=discord.Permissions(move_members=True),
+    )
     @is_staff()
     async def move(
         self,
@@ -226,7 +250,11 @@ class ServerToolsCog(commands.Cog):
 
     # ── /massrole ─────────────────────────────────────────────
 
-    @discord.slash_command(name="massrole", description="Add or remove a role from all members. Godfather only.")
+    @discord.slash_command(
+        name="massrole",
+        description="Add or remove a role from all members. Godfather only.",
+        default_member_permissions=discord.Permissions(manage_roles=True),
+    )
     async def massrole(
         self,
         ctx: discord.ApplicationContext,
@@ -267,7 +295,11 @@ class ServerToolsCog(commands.Cog):
 
     # ── /xpignore group ───────────────────────────────────────
 
-    xpignore_group = discord.SlashCommandGroup(name="xpignore", description="Manage channels ignored by the XP system. Staff only.")
+    xpignore_group = discord.SlashCommandGroup(
+        name="xpignore",
+        description="Manage channels ignored by the XP system. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
 
     @xpignore_group.command(name="toggle", description="Toggle XP earning on/off for a channel. Staff only.")
     @is_staff()

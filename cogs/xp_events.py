@@ -45,7 +45,11 @@ class XPEventsCog(commands.Cog):
 
     # ── XP Multiplier ─────────────────────────────────────────
 
-    @discord.slash_command(name="xpmultiplier", description="Toggle a double XP event. Staff only.")
+    @discord.slash_command(
+        name="xpmultiplier",
+        description="Toggle a double XP event. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
     @is_staff()
     async def xpmultiplier(
         self,
@@ -211,7 +215,11 @@ class XPEventsCog(commands.Cog):
     # Staff can add/remove these with /channelxp
     _channel_multipliers: dict = {}
 
-    channelxp_group = discord.SlashCommandGroup(name="channelxp", description="Manage channel XP multipliers. Staff only.")
+    channelxp_group = discord.SlashCommandGroup(
+        name="channelxp",
+        description="Manage channel XP multipliers. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
 
     @channelxp_group.command(name="set", description="Set an XP multiplier for a specific channel. Staff only.")
     @is_staff()

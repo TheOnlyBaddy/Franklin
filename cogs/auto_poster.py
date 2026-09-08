@@ -271,6 +271,7 @@ class AutoPosterCog(commands.Cog):
     @discord.slash_command(
         name="autopost",
         description="Populate or refresh official estate embeds across all channels or a specific channel.",
+        default_member_permissions=discord.Permissions(administrator=True),
     )
     async def autopost(
         self,

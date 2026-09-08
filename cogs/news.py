@@ -433,7 +433,11 @@ class NewsCog(commands.Cog):
 
     # ── Slash Commands ────────────────────────────────────────────
 
-    news_group = discord.SlashCommandGroup(name="news", description="Game news feeds and broadcast management. Staff only.")
+    news_group = discord.SlashCommandGroup(
+        name="news",
+        description="Game news feeds and broadcast management. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
 
     @news_group.command(
         name="check",

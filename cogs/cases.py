@@ -31,7 +31,11 @@ class CasesCog(commands.Cog):
         self.bot = bot
 
     # ── /note group ───────────────────────────────────────────
-    note_group = discord.SlashCommandGroup(name="note", description="Manage persistent staff notes. Staff only.")
+    note_group = discord.SlashCommandGroup(
+        name="note",
+        description="Manage persistent staff notes. Staff only.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
 
     @note_group.command(name="add", description="Add a persistent staff note for a member. Staff only.")
     @is_staff()
@@ -117,7 +121,11 @@ class CasesCog(commands.Cog):
         log.info(f"{ctx.author} cleared {count} notes for {member}")
 
     # ── /case command ──────────────────────────────────────────
-    @discord.slash_command(name="case", description="View a member's case file of warnings, actions, and notes. Staff only.")
+    @discord.slash_command(
+        name="case",
+        description="View a member's case file of warnings, actions, and notes. Staff only.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
     @is_staff()
     async def case(
         self,

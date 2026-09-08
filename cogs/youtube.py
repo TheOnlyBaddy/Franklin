@@ -776,7 +776,11 @@ class YouTubeCog(commands.Cog):
             log.error(f"HTTP error posting for {name}: {e}")
             return False
 
-    spotlight_group = discord.SlashCommandGroup("spotlight", "Spotlight creator commands.")
+    spotlight_group = discord.SlashCommandGroup(
+        "spotlight",
+        "Spotlight creator commands.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
 
     # ── /checkfeed ────────────────────────────────────────────
 

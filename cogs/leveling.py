@@ -438,7 +438,11 @@ class LevelingCog(commands.Cog):
         await ctx.respond(embed=embed)
 
     # ── /xp group (Staff Only) ────────────────────────────────
-    xp_admin = discord.SlashCommandGroup(name="xp", description="Manage member XP and leveling. Staff only.")
+    xp_admin = discord.SlashCommandGroup(
+        name="xp",
+        description="Manage member XP and leveling. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
 
     @xp_admin.command(name="give", description="Award XP to a member. Staff only.")
     @is_staff()

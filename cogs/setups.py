@@ -1372,7 +1372,8 @@ class SetupsCog(commands.Cog):
 
     @discord.slash_command(
         name="setup-champion-award",
-        description="Award the weekly Setup Champion role to a member. Staff only."
+        description="Award the weekly Setup Champion role to a member. Staff only.",
+        default_member_permissions=discord.Permissions(manage_roles=True),
     )
     @is_staff()
     async def award_setup_champion(

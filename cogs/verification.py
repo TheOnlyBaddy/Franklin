@@ -199,6 +199,7 @@ class VerificationCog(commands.Cog):
     @discord.slash_command(
         name="verify-stats",
         description="View verification statistics. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
     )
     @is_staff()
     async def verify_stats(self, ctx: discord.ApplicationContext) -> None:

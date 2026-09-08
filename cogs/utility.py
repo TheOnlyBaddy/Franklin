@@ -71,7 +71,11 @@ class UtilityCog(commands.Cog):
 
     # ── /poll ─────────────────────────────────────────────────
 
-    @discord.slash_command(name="poll", description="Create a poll with reactions. Staff only.")
+    @discord.slash_command(
+        name="poll",
+        description="Create a poll with reactions. Staff only.",
+        default_member_permissions=discord.Permissions(manage_messages=True),
+    )
     @is_staff()
     async def poll(
         self,
@@ -185,7 +189,11 @@ class UtilityCog(commands.Cog):
 
     # ── /embed ────────────────────────────────────────────────
 
-    @discord.slash_command(name="embed", description="Build and post a custom embed. Staff only.")
+    @discord.slash_command(
+        name="embed",
+        description="Build and post a custom embed. Staff only.",
+        default_member_permissions=discord.Permissions(manage_messages=True),
+    )
     @is_staff()
     async def embed(
         self,
@@ -218,7 +226,11 @@ class UtilityCog(commands.Cog):
 
     # ── /dm ───────────────────────────────────────────────────
 
-    @discord.slash_command(name="dm", description="Send an official DM to a member from the bot. Staff only.")
+    @discord.slash_command(
+        name="dm",
+        description="Send an official DM to a member from the bot. Staff only.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
+    )
     @is_staff()
     async def dm(
         self,

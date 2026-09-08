@@ -138,7 +138,11 @@ class WelcomeCog(commands.Cog):
         except discord.Forbidden:
             pass
 
-    @discord.slash_command(name="welcome_test", description="Simulate a welcome card with random GIF in #grand-entrance. Staff only.")
+    @discord.slash_command(
+        name="welcome_test",
+        description="Simulate a welcome card with random GIF in #grand-entrance. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
     @is_staff()
     async def welcome_test(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)

@@ -243,7 +243,8 @@ class StatsCog(commands.Cog):
 
     @discord.slash_command(
         name="status",
-        description="Live health and hosting status for Franklin and all estate music bots. Moderator only."
+        description="Live health and hosting status for Franklin and all estate music bots. Moderator only.",
+        default_member_permissions=discord.Permissions(moderate_members=True),
     )
     @is_moderator()
     async def status(self, ctx: discord.ApplicationContext) -> None:

@@ -129,7 +129,11 @@ class WordFilterCog(commands.Cog):
         if matched:
             await self._handle_violation(after, matched)
 
-    wordfilter_group = discord.SlashCommandGroup("wordfilter", "Manage the word filter settings.")
+    wordfilter_group = discord.SlashCommandGroup(
+        "wordfilter",
+        "Manage the word filter settings.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
 
     @wordfilter_group.command(name="add", description="Add a word to the filter. Moderator+ only.")
     @is_moderator()
