@@ -274,8 +274,8 @@ XP Formula: `100 × level^1.5` per level threshold
 ### 🎉 Engagement
 | Command | Access | Description |
 |---------|--------|-------------|
-| `/giveaway prize duration winners #channel` | Staff | Start timed giveaway |
-| `/reroll message_id` | Staff | Reroll giveaway winner |
+| `/giveaway start prize duration [winners]` | Staff | Start timed giveaway in `#active-giveaways` |
+| `/giveaway reroll message_id` | Staff | Reroll giveaway winner |
 | `/trivia` | Everyone | Start live trivia question |
 | `/triviascore [member]` | Everyone | View trivia score |
 | `/poll question option1 option2 [option3] [option4]` | Staff | Create reaction poll |

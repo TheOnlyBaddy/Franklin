@@ -31,7 +31,6 @@ class GiveawayCog(commands.Cog):
         prize: discord.Option(str, "What are you giving away?", required=True),
         duration: discord.Option(str, "Duration: 10m, 1h, 6h, 24h", required=True),
         winners: discord.Option(int, "Number of winners", required=False, default=1),
-        channel: discord.Option(discord.TextChannel, "Channel to post in (default: #active-giveaways)", required=False, default=None),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -52,9 +51,9 @@ class GiveawayCog(commands.Cog):
             await ctx.respond("❌ Use `m`, `h`, or `d`.", ephemeral=True)
             return
 
-        # Target resolution: explicitly selected channel -> #active-giveaways -> ctx.channel
-        target = channel
-        if not target and config.Channels.ACTIVE_GIVEAWAYS:
+        # Target is strictly #active-giveaways in The Prize Room
+        target = None
+        if config.Channels.ACTIVE_GIVEAWAYS:
             target = ctx.guild.get_channel(config.Channels.ACTIVE_GIVEAWAYS)
         if not target:
             target = discord.utils.get(ctx.guild.text_channels, name="active-giveaways") or discord.utils.get(ctx.guild.text_channels, name="🎁・active-giveaways")
@@ -212,12 +211,11 @@ class GiveawayCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         message_id: discord.Option(str, "Message ID of the giveaway", required=True),
-        channel: discord.Option(discord.TextChannel, "Channel the giveaway is in (default: #active-giveaways)", required=False, default=None),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        target_ch = channel
-        if not target_ch and config.Channels.ACTIVE_GIVEAWAYS:
+        target_ch = None
+        if config.Channels.ACTIVE_GIVEAWAYS:
             target_ch = ctx.guild.get_channel(config.Channels.ACTIVE_GIVEAWAYS)
         if not target_ch:
             target_ch = discord.utils.get(ctx.guild.text_channels, name="active-giveaways") or discord.utils.get(ctx.guild.text_channels, name="🎁・active-giveaways")

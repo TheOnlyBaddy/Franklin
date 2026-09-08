@@ -384,17 +384,17 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 1. **Start Timed Giveaway:**
    ```text
-   /giveaway prize:Luxury Throne duration:1m winners:1 channel:#giveaways
+   /giveaway start prize:Luxury Throne duration:1m winners:1
    ```
-   * *Expected:* Posts giveaway embed inside `#giveaways` with a 🎉 button reaction.
+   * *Expected:* Posts giveaway embed inside `#active-giveaways` with a 🎉 reaction.
 2. **Join & Complete Flow:**
    * React with 🎉 on the giveaway post.
-   * *Expected:* Once the 1-minute timer expires, the bot picks a winner, updates the embed, and pings the winner in `#giveaways`.
+   * *Expected:* Once the 1-minute timer expires, the bot picks a winner, updates the embed, pings the winner in `#active-giveaways`, and posts a permanent victory ledger into `#past-winners`.
 3. **Rerolling Winner:**
    ```text
-   /reroll message_id:GIVEAWAY_MESSAGE_ID
+   /giveaway reroll message_id:GIVEAWAY_MESSAGE_ID
    ```
-   * *Expected:* Bot selects a new random winner from existing reactions.
+   * *Expected:* Bot selects a new random winner from existing reactions and updates `#past-winners`.
 
 ---
 
