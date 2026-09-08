@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import discord
 from datetime import datetime
+import config
 from config import Colours, EMBED_FOOTER, EMBED_FOOTER_ICON
 
 
@@ -84,7 +85,6 @@ def permission_denied_embed(
 
     current_rank = "Member"
     if member and isinstance(member, discord.Member):
-        import config
         order = [
             (config.Roles.GODFATHER,   "The Godfather"),
             (config.Roles.UNDERBOSS,   "The Underboss"),
@@ -136,8 +136,6 @@ def welcome(member: discord.Member) -> discord.Embed:
     Welcome embed sent to #welcome when a new member joins.
     Luxury-themed, on-brand, guides member to next steps.
     """
-    import config
-
     # Calculate human residents (strictly excluding bot accounts)
     bot_count = sum(1 for m in member.guild.members if getattr(m, "bot", False))
     if member.guild.member_count:

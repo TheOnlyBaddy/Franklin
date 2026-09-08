@@ -686,7 +686,6 @@ async def main() -> None:
         if isinstance(ctx.author, discord.Member):
             if ctx.author.guild_permissions.administrator:
                 return True
-            import config
             if ctx.author.roles and any(r.id in config.ALL_STAFF for r in ctx.author.roles):
                 return True
 

@@ -5,6 +5,7 @@
 
 import discord
 from discord.ext import commands
+import config
 
 STAFF_ROLES = {
     "The Godfather",
@@ -42,7 +43,6 @@ def check_is_staff(member: discord.Member | discord.User) -> bool:
     if isinstance(member, discord.Member):
         if member.guild_permissions.administrator:
             return True
-        import config
         if any(r.id in config.ALL_STAFF for r in member.roles):
             return True
     return False
@@ -61,7 +61,6 @@ def is_moderator():
         if isinstance(ctx.author, discord.Member):
             if ctx.author.guild_permissions.administrator:
                 return True
-            import config
             if any(r.id in config.MOD_AND_ABOVE for r in ctx.author.roles):
                 return True
         raise ModeratorRestrictionError()
@@ -73,7 +72,6 @@ def is_godfather():
         if isinstance(ctx.author, discord.Member):
             if ctx.author.guild_permissions.administrator:
                 return True
-            import config
             if any(r.id == config.Roles.GODFATHER for r in ctx.author.roles):
                 return True
         raise GodfatherRestrictionError()

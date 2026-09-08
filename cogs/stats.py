@@ -7,6 +7,7 @@
 import logging
 from datetime import datetime, timezone, date
 import discord
+import config
 from discord.ext import commands
 from sqlalchemy import select, func
 from database.db import get_session
@@ -248,8 +249,6 @@ class StatsCog(commands.Cog):
     )
     @is_moderator()
     async def status(self, ctx: discord.ApplicationContext) -> None:
-        import config
-
         # Strict channel check: Only executable inside #bot-status channel
         bot_status_ch_id = getattr(config.Channels, "BOT_STATUS", None)
         is_bot_status = False
@@ -270,7 +269,6 @@ class StatsCog(commands.Cog):
         await ctx.defer(ephemeral=False)
         guild = ctx.guild
 
-        import config
         import database.failover as failover
         from database.models import BotLeaderLock, HostTelemetry
         from radio.manager import get_radio_bot_by_channel
