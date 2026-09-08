@@ -105,6 +105,7 @@ class WelcomeCog(commands.Cog):
         if channel:
             try:
                 await channel.send(embed=welcome_embed(member))
+                log.info(f"👋 [WELCOME] Dispatched entrance bulletin to #grand-entrance for @{member.name} ({member.id})")
             except discord.HTTPException as e:
                 log.error(f"Failed to send welcome: {e}")
 

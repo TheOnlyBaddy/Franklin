@@ -20,7 +20,7 @@ from config import Channels, Roles
 from discord.ext import commands
 from utils.checks import is_staff
 
-log = logging.getLogger("architect.verification")
+log = logging.getLogger("architect")
 
 # ── IDs ───────────────────────────────────────────────────────
 CHANNEL_VERIFY      = Channels.VERIFY
@@ -134,7 +134,7 @@ class VerifyButton(discord.ui.View):
             f"⚠️ **Don't forget to claim your status in {claim_mention} as they are important too!**",
             ephemeral=True,
         )
-        log.info(f"{member} verified (account age: {account_age} days)")
+        log.info(f"🛡️ [VERIFIED] @{member.name} ({member.id}) verified — Assigned 'The Gentlemen' (Account age: {account_age}d)")
 
 
 class VerificationCog(commands.Cog):
@@ -145,7 +145,7 @@ class VerificationCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self):
         self.bot.add_view(VerifyButton())
-        log.info("Verification view registered.")
+        log.info("🔐  Security Gateway  : Verification button view registered")
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
@@ -177,7 +177,7 @@ class VerificationCog(commands.Cog):
             if butler_role:
                 try:
                     await member.add_roles(butler_role, reason="Automated: Bot joined, assigning Bot/Butler role")
-                    log.info(f"Assigned {butler_role.name} role to bot: {member}")
+                    log.info(f"🤖 [BOT JOIN] @{member.name} ({member.id}) — Assigned {butler_role.name} role")
                 except discord.Forbidden:
                     log.error(f"Could not assign {butler_role.name} role to bot {member} — check permissions and role hierarchy")
             else:
@@ -187,12 +187,12 @@ class VerificationCog(commands.Cog):
         stranger = guild.get_role(ROLE_STRANGER)
 
         if not stranger:
-            log.warning(f"The Stranger role not found in {guild.name}")
+            log.warning(f"⚠️ The Stranger role not found in {guild.name}")
             return
 
         try:
             await member.add_roles(stranger, reason="New member — pending verification")
-            log.info(f"Assigned The Stranger to {member}")
+            log.info(f"👤 [MEMBER JOIN] @{member.name} ({member.id}) — Assigned holding role 'The Stranger' (Pending Verification)")
         except discord.Forbidden:
             log.error(f"Could not assign The Stranger to {member} — check role hierarchy")
 
