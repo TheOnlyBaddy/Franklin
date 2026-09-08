@@ -121,6 +121,7 @@ class Channels:
     OFF_THE_RECORD       = _int("CHANNEL_OFF_THE_RECORD")
     ON_AIR_CHAT          = _int("CHANNEL_ON_AIR_CHAT")
     PRODUCTION_CHAT      = _int("CHANNEL_PRODUCTION_CHAT")
+    GIVEAWAY_RULES       = _int("CHANNEL_GIVEAWAY_RULES") or _int("CHANNEL_GIVEAWAY_ANNOUNCEMENTS")
     GIVEAWAY_INFO        = _int("CHANNEL_GIVEAWAY_INFO")
     ACTIVE_GIVEAWAYS     = _int("CHANNEL_ACTIVE_GIVEAWAYS")
     PAST_WINNERS         = _int("CHANNEL_PAST_WINNERS")
@@ -388,6 +389,7 @@ RULES_MIDDLE_GIF: str = resolve_tenor_url(os.getenv("RULES_MIDDLE_GIF", ""))
 SPOTLIGHT_TOP_GIF: str = resolve_tenor_url(os.getenv("SPOTLIGHT_TOP_GIF", "")) 
 BOOST_PERKS_GIF: str = resolve_tenor_url(os.getenv("BOOST_PERKS_GIF", ""))
 BOT_ONLINE_GIF: str = resolve_tenor_url(os.getenv("BOT_ONLINE_GIF", ""))
+MAJOR_GIVEAWAY_BANNER: str = resolve_tenor_url(os.getenv("MAJOR_GIVEAWAY_BANNER", ""))
 
 # ── Dynamic Random GIF Pool ──────────────────────────────────
 # Curated luxury anime GIF pool for member welcomes & dispatches

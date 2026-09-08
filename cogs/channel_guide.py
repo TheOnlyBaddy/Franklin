@@ -42,18 +42,25 @@ CATEGORIES = {
         "description": "Imperial giveaways, active loot drops, Nitro rewards, and the Hall of Fortune winners ledger.",
         "text_channels": [
             {
+                "id": Channels.GIVEAWAY_RULES,
+                "name": "giveaway-rules",
+                "emoji": "📜",
+                "purpose": "Official Imperial giveaway bylaws, entry eligibility criteria, anti-alt policy, and 48h claim guidelines.",
+                "guidelines": "Review the rules before participating in active giveaways.",
+            },
+            {
                 "id": Channels.GIVEAWAY_INFO,
                 "name": "giveaway-info",
                 "emoji": "📋",
-                "purpose": "Official Imperial giveaway bylaws, entry eligibility criteria, and fair-play protocols.",
-                "guidelines": "Review the rules before participating in active giveaways.",
+                "purpose": "Showcase of the current major headline giveaway, launch schedule, and grand prize preview.",
+                "guidelines": "Check back regularly for flagship seasonal drops and high-tier hardware giveaways.",
             },
             {
                 "id": Channels.ACTIVE_GIVEAWAYS,
                 "name": "active-giveaways",
                 "emoji": "🎁",
                 "purpose": "Active community giveaways featuring Discord Nitro, video games, steam keys, and luxury perks.",
-                "guidelines": "Click the interactive entry buttons to participate. Free to enter for all verified citizens.",
+                "guidelines": "Click the interactive entry buttons or reactions to participate. Free to enter for all verified citizens.",
             },
             {
                 "id": Channels.PAST_WINNERS,
