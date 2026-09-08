@@ -28,8 +28,7 @@ The following table documents the dedicated simulation commands designed to test
 In addition to test simulation commands, The Architect includes production diagnostic commands that allow staff to inspect system state, force data synchronization, and verify functionality safely:
 
 | Command | Cog Module | Permitted Ranks | Purpose & Diagnostic Output |
-| :--- | :--- | :--- | :--- |
-| `/status` | [`StatsCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/stats.py) | Moderator+ in `#bot-status` | Displays live telemetry: Active bot leader instance, Render quota (750h tracker), heartbeat timestamp, ping latency, and status of all 3 GTA V radio bots + Franklin Records. |
+| `#bot-status` Dashboard | [`StatsCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot-complete-v2/architect-bot/cogs/stats.py) | Automated Monitor | Autonomous real-time persistent telemetry dashboard in `#bot-status`. Auto-refreshes every 30s with active node, uptime, monthly hours used, and failover succession projection. |
 | `/spotlight check` | [`YouTubeCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/youtube.py) | Staff | Manually triggers an immediate scan of all creator YouTube RSS feeds without waiting for the 10-minute loop. |
 | `/news check` | [`NewsCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/news.py) | Staff | Forces an immediate scan and reconciliation of all game news feeds and webhooks. |
 | `/slowsuggest` | [`AntiSpamCog`](file:///c:/Users/barnw/OneDrive/Documents/Projects/architect-bot/cogs/antispam.py) | Staff | Analyzes recent channel message velocity (messages/sec) and recommends optimal slowmode cooldowns. |

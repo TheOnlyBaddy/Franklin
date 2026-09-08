@@ -644,19 +644,19 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ---
 
-## MODULE 23 — Bot Cluster Status & Health Telemetry
+## MODULE 23 — Bot Cluster Status & Real-Time Telemetry Dashboard
 
-**Commands Tested:** `/status`
+**Component Tested:** `#bot-status` Live Dashboard
 
-1. **Channel Restriction Verification:**
-   * In any channel other than `#bot-status` (`1545529959114612757`), run `/status`.
-   * *Expected:* Ephemerally rejects: `❌ This command can only be executed in <#1545529959114612757>!`.
-2. **Cluster Health Telemetry in `#bot-status`:**
-   * Inside `#bot-status` (`1545529959114612757`), run `/status`.
-   * *Expected:* Returns an elaborate gold-embellished cluster status report embed displaying:
-     * **Master Controller (The Architect / Franklin):** Online status, hosting node name & machine priority, ping latency, uptime, loaded cog count.
-     * **GTA V Radio Stations (Radio Los Santos, West Coast Classics, Non-Stop-Pop FM):** Online/voice client status, connected channel mention, self-deafened badge, and currently playing song / idle state.
-     * **Franklin Records (Anywhere Music):** Online status, connected channel (or standby message), self-deafened badge, and current playback track.
+1. **Persistent Real-Time Dashboard in `#bot-status`:**
+   * Check the pinned status message in `#bot-status` (`1545529959114612757`).
+   * *Expected:* Displays a clean, uncluttered real-time telemetry card auto-refreshing every 30s:
+     * **Currently Running On:** Active node, status 🟢, process uptime, gateway latency.
+     * **Monthly Runtime:** Active month time elapsed, quota limit/unlimited status.
+     * **Next Failover Node:** Next standby host, takeover condition / projected switchover date.
+2. **Channel Command Restriction:**
+   * Run any bot command in `#bot-status`.
+   * *Expected:* Blocked with error explaining `#bot-status` is strictly reserved for live system telemetry.
 
 ---
 

@@ -28,9 +28,6 @@ class ChannelRestrictionError(commands.CheckFailure):
 class StatusOnlyChannelError(commands.CheckFailure):
     pass
 
-class StatusCommandRestrictedError(commands.CheckFailure):
-    pass
-
 
 
 def char_width(c: str) -> int:
@@ -431,7 +428,7 @@ class ArchitectBot(discord.Bot):
                         bot_status_ch = await guild.create_text_channel(
                             name="🤖・bot-status",
                             category=records_room_cat,
-                            topic="Live status of all Estate systems and cluster nodes. Use /status here.",
+                            topic="Live status of all Estate systems and cluster nodes.",
                             reason="Automated: Creating bot-status channel under Records Room"
                         )
                         log.info(f"Dynamically created bot-status channel: {bot_status_ch.id}")
@@ -544,23 +541,10 @@ class ArchitectBot(discord.Bot):
                 butler_mention = f"<#{config.Channels.BUTLER_COMMANDS}>" if config.Channels.BUTLER_COMMANDS else "#butler-commands"
                 embed = discord.Embed(
                     title="🤖  Channel Reserved for Bot Status",
-                    description=f"The {mention} channel is strictly reserved for the `/status` command.\nPlease run other bot commands in {butler_mention}.",
+                    description=f"The {mention} channel is strictly reserved for live system telemetry.\nPlease run bot commands in {butler_mention}.",
                     colour=0xE74C3C,
                 )
-                log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for /status")
-            elif isinstance(original_error, StatusCommandRestrictedError):
-                bot_status_ch = None
-                if config.Channels.BOT_STATUS:
-                    bot_status_ch = ctx.guild.get_channel(config.Channels.BOT_STATUS)
-                if not bot_status_ch:
-                    bot_status_ch = discord.utils.get(ctx.guild.text_channels, name="bot-status") or discord.utils.get(ctx.guild.text_channels, name="🤖・bot-status")
-                mention = bot_status_ch.mention if bot_status_ch else "#bot-status"
-                embed = discord.Embed(
-                    title="🤖  Command Restricted to Bot Status Channel",
-                    description=f"The `/status` command can **only** be executed in the {mention} channel.",
-                    colour=0xC9A84C,
-                )
-                log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Command restricted to {mention}")
+                log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for live status telemetry")
             elif isinstance(original_error, ChannelRestrictionError):
                 butler_ch = None
                 if config.Channels.BUTLER_COMMANDS:
@@ -716,15 +700,9 @@ async def main() -> None:
         elif hasattr(ctx.channel, "name") and ctx.channel.name and "bot-status" in ctx.channel.name.lower():
             is_bot_status_channel = True
 
-        # In bot-status channel: ONLY /status is allowed
+        # In bot-status channel: pure status feed channel (no commands allowed)
         if is_bot_status_channel:
-            if cmd_name == "status":
-                return True
             raise StatusOnlyChannelError()
-
-        # Outside bot-status channel: /status is strictly prohibited
-        if cmd_name == "status":
-            raise StatusCommandRestrictedError()
 
         # Exempt Voice Channel built-in text chats (for TTS, GTA V Music Radio, and Franklin Records /music)
         if isinstance(ctx.channel, discord.VoiceChannel):

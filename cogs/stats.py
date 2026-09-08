@@ -12,13 +12,10 @@ import config
 from discord.ext import commands, tasks
 from sqlalchemy import select, func
 from database.db import get_session
-from database.models import MemberXP, Warning, BotLeaderLock, HostTelemetry
-from utils.checks import is_moderator
+from database.models import MemberXP, Warning, HostTelemetry
 
 from cogs.leveling import xp_progress, role_for_level as leveling_role_for_level
 import database.failover as failover
-from radio.manager import get_radio_bot_by_channel
-from cogs.music import get_franklin_records_player
 
 log = logging.getLogger("architect")
 
@@ -29,7 +26,7 @@ def role_for_level(level: int) -> str:
 
 
 async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
-    """Build the luxury real-time telemetry dashboard embed for #bot-status and /status."""
+    """Build the clean, real-time telemetry dashboard embed for #bot-status."""
     host_emoji, host_name = failover.get_instance_display()
     instance_name, priority = failover.get_instance_info()
 
@@ -38,19 +35,8 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
     if not any(host_display.startswith(e) for e in ["🖥️", "🟣", "☁️"]):
         host_display = f"{host_emoji} {host_display}"
 
-    # Query database failover lock
-    lock_res = await session.execute(select(BotLeaderLock).where(BotLeaderLock.id == 1))
-    lock = lock_res.scalar_one_or_none()
-
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     current_month_name = now_utc.strftime("%B %Y")
-
-    if lock:
-        lock_pulse = f"<t:{int(lock.last_heartbeat.timestamp())}:R>"
-        lock_leader = f"`{lock.leader_name}` (Priority #{lock.priority})"
-    else:
-        lock_pulse = "*Offline / Initializing*"
-        lock_leader = f"`{instance_name}` (Priority #{priority})"
 
     # Query all host telemetries
     h_res = await session.execute(select(HostTelemetry))
@@ -63,174 +49,87 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
     current_mins = (current_secs % 3600) // 60
 
     embed = discord.Embed(
-        title="🏛️  THE RICHMEN'S ESTATE — CLUSTER & SYSTEMS TELEMETRY",
-        description=(
-            f"> 👑 **Active Leader:** {lock_leader} · **Pulse:** {lock_pulse}\n"
-            f"> 📡 *Real-time autonomous failover telemetry dashboard. Auto-refreshes every 30s.*"
-        ),
+        title="🏛️  THE RICHMEN'S ESTATE — BOT TELEMETRY",
+        description="📡 *Live cluster telemetry & automated failover monitor. Auto-refreshes every 30s.*",
         colour=config.Colours.GOLD if hasattr(config, "Colours") else 0xC9A84C,
         timestamp=datetime.utcnow(),
     )
     if bot.user and bot.user.display_avatar:
         embed.set_thumbnail(url=bot.user.display_avatar.url)
 
-    # 1. Active Cluster Node (Current Instance)
+    # 1. Currently Running On
     ping = round(bot.latency * 1000) if bot.latency is not None and not (bot.latency != bot.latency) else 0
     boot_ts = getattr(bot, "boot_timestamp", None)
     boot_str = f"<t:{boot_ts}:R>" if boot_ts else "Active"
     boot_full = f"<t:{boot_ts}:f>" if boot_ts else "Just now"
 
     embed.add_field(
-        name="👑  Active Cluster Node (Current Instance)",
+        name="👑  Currently Running On",
         value=(
-            f"🟢 **Operational & Dominant Leader**\n"
-            f"• **Host:** **{host_display}** (`{instance_name}`)\n"
-            f"• **Priority Level:** `Rank #{priority}`\n"
-            f"• **Gateway Latency:** `{ping}ms` · **Active Cogs:** `{len(bot.cogs)}` loaded\n"
-            f"• **Process Uptime:** {boot_str} *(Started {boot_full})*"
+            f"• **Host Node:** **{host_display}** (`{instance_name}`)\n"
+            f"• **System Status:** 🟢 `Active & Operational`\n"
+            f"• **Process Uptime:** {boot_str} *(Started {boot_full})*\n"
+            f"• **Gateway Latency:** `{ping}ms`"
         ),
         inline=False,
     )
 
-    # 2. Monthly Quota & Hours Used (For Active Host)
+    # 2. Monthly Runtime & Quota
     is_render = instance_name.startswith("render-")
     limit_hours = failover.RENDER_MONTHLY_LIMIT_HOURS if is_render else None
-
-    def make_progress_bar(pct: float, length: int = 16) -> str:
-        filled = int((pct / 100.0) * length)
-        filled = max(0, min(length, filled))
-        return "█" * filled + "░" * (length - filled)
 
     if limit_hours:
         pct = min(100.0, (current_secs / (limit_hours * 3600)) * 100)
         rem_secs = max(0, (limit_hours * 3600) - current_secs)
         rem_hrs = rem_secs // 3600
         rem_mins = (rem_secs % 3600) // 60
-        bar = make_progress_bar(pct, 16)
-        quota_val = (
-            f"**{current_hrs}h {current_mins:02d}m** / `{limit_hours}h` ({pct:.1f}%)\n"
-            f"`[{bar}]`\n"
-            f"⏳ **Remaining Quota:** `{rem_hrs}h {rem_mins:02d}m` available this month"
-        )
+        quota_lines = [
+            f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** / `{limit_hours}h` ({pct:.1f}%)",
+            f"• **Remaining Quota:** `{rem_hrs}h {rem_mins:02d}m` available this month",
+        ]
     else:
-        bar = "█" * 16
-        quota_val = (
-            f"**{current_hrs}h {current_mins:02d}m** / `Unlimited` (100% Local Hardware)\n"
-            f"`[{bar}]`\n"
-            f"♾️ **No Cloud Quota Restrictions** *(Dedicated Local Host)*"
-        )
+        quota_lines = [
+            f"• **Time Used:** **{current_hrs}h {current_mins:02d}m** this month",
+            f"• **Host Quota:** `Unlimited` *(Dedicated Local Hardware)*",
+        ]
 
     embed.add_field(
-        name=f"⏱️  Active Host Quota Usage — {current_month_name}",
-        value=quota_val,
+        name=f"⏱️  Monthly Runtime ({current_month_name})",
+        value="\n".join(quota_lines),
         inline=False,
     )
 
-    # 3. Failover Succession & Switch Projection
-    next_node, next_display, next_priority, trigger_condition = failover.get_next_failover_node(instance_name)
-
-    # Calculate month-end reset
-    year = now_utc.year + (now_utc.month // 12)
-    month = (now_utc.month % 12) + 1
-    next_month_dt = datetime(year, month, 1, 0, 0, 0)
-    month_reset_ts = int(next_month_dt.timestamp())
-
-    failover_lines = [
-        f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
-        f"• **Switchover Trigger:** {trigger_condition}",
-    ]
+    # 3. Next Failover Node
+    next_node, next_display, next_priority, _ = failover.get_next_failover_node(instance_name)
 
     if is_render:
         rem_secs = max(0, (failover.RENDER_MONTHLY_LIMIT_HOURS * 3600) - current_secs)
         switch_dt = now_utc + timedelta(seconds=rem_secs)
         switch_ts = int(switch_dt.timestamp())
-        failover_lines.append(f"• 📅 **Projected Switchover (24/7 Run):** <t:{switch_ts}:F> (<t:{switch_ts}:R>)")
 
         safety_rem_secs = max(0, (failover.RENDER_SAFETY_FAILOVER_HOURS * 3600) - current_secs)
         safety_dt = now_utc + timedelta(seconds=safety_rem_secs)
         safety_ts = int(safety_dt.timestamp())
-        failover_lines.append(f"• 🚨 **Safety Preemption (745h Cutoff):** <t:{safety_ts}:F> (<t:{safety_ts}:R>)")
-    else:
-        failover_lines.append(
-            f"• ⚡ **Switchover Readiness:** `Standby armed` · Switches instantly if local connection drops (>35s)"
-        )
 
-    failover_lines.append(f"• 🔄 **Render Monthly Reset:** <t:{month_reset_ts}:D> (<t:{month_reset_ts}:R>)")
+        failover_lines = [
+            f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
+            f"• **Projected Switchover (24/7):** <t:{switch_ts}:F> (<t:{switch_ts}:R>)",
+            f"• **Safety Preemption (745h):** <t:{safety_ts}:R>",
+        ]
+    else:
+        failover_lines = [
+            f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
+            f"• **Switch Condition:** Standby armed · Instant takeover if local host disconnects (>35s)",
+        ]
 
     embed.add_field(
-        name="⚡  Next Failover Node & Transition Projection",
+        name="⚡  Next Failover Node",
         value="\n".join(failover_lines),
         inline=False,
     )
 
-    # 4. Multi-Host Cluster Ledger
-    known_nodes = [
-        ("local", "🖥️ Local PC", None, 1),
-        ("render-main", "🟣 Render Main", 750, 2),
-        ("render-secondary", "🟣 Render Secondary", 750, 3),
-        ("render-baddy", "🟣 Render Baddy", 750, 4),
-        ("render-micheal", "🟣 Render Micheal", 750, 5),
-    ]
-    cluster_lines = []
-    for key, label, limit_hrs, p_rank in known_nodes:
-        rec = all_hosts.get(key)
-        if rec:
-            time_since = (now_utc - rec.last_heartbeat).total_seconds()
-            if time_since <= 45 and rec.status == "ACTIVE":
-                badge = "🟢 `ACTIVE`"
-            elif time_since <= 45:
-                badge = "🟡 `STANDBY`"
-            else:
-                badge = "⚪ `OFFLINE`"
-
-            s = rec.seconds_this_month
-            h = s // 3600
-            m = (s % 3600) // 60
-            t_str = f"{h}h {m:02d}m"
-            if limit_hrs:
-                p = min(100.0, (s / (limit_hrs * 3600)) * 100)
-                cluster_lines.append(f"• {badge} **{label}** (P{p_rank}) ➔ `{t_str} / {limit_hrs}h` ({p:.1f}%)")
-            else:
-                cluster_lines.append(f"• {badge} **{label}** (P{p_rank}) ➔ `{t_str}` *(Unlimited)*")
-        else:
-            if limit_hrs:
-                cluster_lines.append(f"• ⚪ `OFFLINE` **{label}** (P{p_rank}) ➔ `0h 00m / {limit_hrs}h`")
-            else:
-                cluster_lines.append(f"• ⚪ `OFFLINE` **{label}** (P{p_rank}) ➔ `0h 00m` *(Unlimited)*")
-
-    embed.add_field(
-        name=f"☁️  Cluster Fleet Ledger ({current_month_name})",
-        value="\n".join(cluster_lines),
-        inline=False,
-    )
-
-    # 5. Audio Subsystems (GTA V Radio & Franklin Records)
-    radio_online = 0
-    total_radio = len(config.RadioStations.ALL_STATIONS)
-    for station in config.RadioStations.ALL_STATIONS:
-        r_bot = get_radio_bot_by_channel(station["channel_id"])
-        if r_bot and r_bot.is_ready() and r_bot.voice_client and r_bot.voice_client.is_connected():
-            radio_online += 1
-
-    fr_player = get_franklin_records_player(bot)
-    if fr_player and fr_player.is_connected() and fr_player.current_channel:
-        fr_str = f"🟢 Connected in {fr_player.current_channel.mention}"
-    elif fr_player:
-        fr_str = "🟢 Standby (Available for summoning)"
-    else:
-        fr_str = "⚪ Offline"
-
-    embed.add_field(
-        name="📻  Audio Infrastructure & Fleet Bots",
-        value=(
-            f"• 📻 **GTA V Radio Stations:** `{radio_online}/{total_radio}` Active Broadcasting 24/7\n"
-            f"• 🎙️ **Franklin Records:** {fr_str}"
-        ),
-        inline=False,
-    )
-
     embed.set_footer(
-        text="The Richmen's Estate · Telemetry Dashboard · Real-Time Monitor",
+        text="The Richmen's Estate · Telemetry Monitor · Auto-refreshes every 30s",
         icon_url=bot.user.display_avatar.url if (bot.user and bot.user.display_avatar) else None
     )
     return embed
@@ -430,35 +329,6 @@ class StatsCog(commands.Cog):
         )
 
         embed.set_footer(text="The Richmen's Estate · Estate Analytics")
-        await ctx.respond(embed=embed)
-
-    @discord.slash_command(
-        name="status",
-        description="Live health and hosting status for Franklin and all estate music bots. Moderator only.",
-        default_member_permissions=discord.Permissions(moderate_members=True),
-    )
-    @is_moderator()
-    async def status(self, ctx: discord.ApplicationContext) -> None:
-        # Strict channel check: Only executable inside #bot-status channel
-        bot_status_ch_id = getattr(config.Channels, "BOT_STATUS", None)
-        is_bot_status = False
-        if bot_status_ch_id and ctx.channel.id == bot_status_ch_id:
-            is_bot_status = True
-        elif hasattr(ctx.channel, "name") and "bot-status" in (ctx.channel.name or "").lower():
-            is_bot_status = True
-
-        if not is_bot_status:
-            status_ch = ctx.guild.get_channel(bot_status_ch_id) if (bot_status_ch_id and ctx.guild) else None
-            ch_mention = status_ch.mention if status_ch else "#bot-status"
-            await ctx.respond(
-                f"❌ `/status` is strictly restricted to the {ch_mention} channel.",
-                ephemeral=True
-            )
-            return
-
-        await ctx.defer(ephemeral=False)
-        async with await get_session() as session:
-            embed = await build_status_embed(self.bot, session)
         await ctx.respond(embed=embed)
 
     async def update_status_dashboard(self, is_boot: bool = False) -> bool:
