@@ -1,7 +1,7 @@
 # ============================================================
 #  THE ARCHITECT BOT — database/failover.py
 #  Automated multi-host failover using Supabase DB Leader Lock
-#  Priority: Local (1) -> Render Main (2) -> Secondary (3) -> Baddy (4) -> Micheal (5)
+#  Priority: Render Main (1) -> Secondary (2) -> Baddy (3) -> Micheal (4) -> Local (5)
 # ============================================================
 
 import asyncio
@@ -15,22 +15,21 @@ from database.models import BotLeaderLock, HostTelemetry
 log = logging.getLogger("architect")
 
 # Priority map for hosts (Lower number = Higher Priority)
-# 1. Local Machine -> 2. Render (Main) -> 3. Render (Secondary) -> 4. Render (Baddy) -> 5. Render (Micheal)
+# 1. Render (Main) -> 2. Render (Secondary) -> 3. Render (Baddy) -> 4. Render (Micheal) -> 5. Local Machine
 HOST_PRIORITIES = {
-    "local": 1,
-    "render-main": 2,
-    "franklin-main": 2,
-    "render-secondary": 3,
-    "franklin-secondary": 3,
-    "render-baddy": 4,
-    "franklin-baddy": 4,
-    "render-micheal": 5,
-    "franklin-micheal": 5,
+    "render-main": 1,
+    "franklin-main": 1,
+    "render-secondary": 2,
+    "franklin-secondary": 2,
+    "render-baddy": 3,
+    "franklin-baddy": 3,
+    "render-micheal": 4,
+    "franklin-micheal": 4,
+    "local": 5,
 }
 
 # Human-readable labels and emojis for boot announcements & status
 HOST_DISPLAY_NAMES = {
-    "local": ("🖥️", "Local Machine"),
     "render-main": ("🟣", "Render (Main)"),
     "franklin-main": ("🟣", "Render (Main)"),
     "render-secondary": ("🟣", "Render (Secondary)"),
@@ -39,16 +38,17 @@ HOST_DISPLAY_NAMES = {
     "franklin-baddy": ("🟣", "Render (Baddy)"),
     "render-micheal": ("🟣", "Render (Micheal)"),
     "franklin-micheal": ("🟣", "Render (Micheal)"),
+    "local": ("🖥️", "Local Machine"),
 }
 
 
 # Priority sequence for sequential cluster failovers
 FAILOVER_SEQUENCE = [
-    "local",
     "render-main",
     "render-secondary",
     "render-baddy",
     "render-micheal",
+    "local",
 ]
 
 # Render monthly free-tier quotas and safety transition threshold (hours)
@@ -96,11 +96,10 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
         except ValueError:
             candidates = [n for n in FAILOVER_SEQUENCE if n != current]
 
-        # For non-local nodes, allow cycling back to earlier render nodes if needed
-        if current != "local":
-            for n in FAILOVER_SEQUENCE:
-                if n != "local" and n != current and n not in candidates:
-                    candidates.append(n)
+        # Allow circular sequence evaluation so all other nodes are checked
+        for n in FAILOVER_SEQUENCE:
+            if n != current and n not in candidates:
+                candidates.append(n)
 
         # Find the first candidate that has sent a heartbeat within the last 45 seconds
         for cand in candidates:
@@ -119,7 +118,7 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
     if current == "local":
         next_name = "render-main"
         emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
-        trigger = "Instant standby takeover upon Local Machine disconnect (35s heartbeat timeout)."
+        trigger = "Auto-yields to Render (Main) when cloud primary node connects."
         return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger, False
 
     try:

@@ -155,13 +155,18 @@ async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
             failover_lines = [
                 f"• **Next in Line:** {next_display} (`{next_node}` · Priority #{next_priority})",
                 f"• **Standby Status:** {standby_status_str}",
-                f"• **Switch Trigger:** Instant takeover if local host disconnects (>35s)",
+                f"• **Switch Trigger:** Auto-yields to {next_display} when cloud primary node connects",
             ]
     else:
+        notice = (
+            "⚠️ Active cloud host running with no standby backups online"
+            if is_render
+            else "⚠️ Local machine running in fallback mode *(All cloud nodes offline)*"
+        )
         failover_lines = [
             f"• **Next in Line:** ⚪ None *(All Render backup nodes offline)*",
             f"• **Standby Status:** 🔴 `Disconnected / No Active Standby`",
-            f"• **Protection Notice:** ⚠️ Local machine running with no automated backup",
+            f"• **Protection Notice:** {notice}",
         ]
 
     embed.add_field(
