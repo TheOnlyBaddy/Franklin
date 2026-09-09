@@ -602,72 +602,134 @@ class AdminCog(commands.Cog):
         """
         Backend platform shutdown control.
         Restricted exclusively to role ID 1509846652733886556. Not even Godfather can bypass.
-        Provides interactive choice between Render (Cloud) and Local hosting.
+        Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
         """
         # Strict role requirement check — NOT EVEN GODFATHER CAN BYPASS UNLESS THEY HAVE THE ROLE
         if not has_stop_role(ctx.author):
             log.warning(f"Unauthorized /stop attempt by {ctx.author} ({ctx.author.id})")
             await ctx.respond(
-                "❌ **Access Denied.** You do not have the required role (<@&1509846652733886556>) to use this backend shutdown control.",
+                "❌ **Access Denied.** You do not have the required role (`1509846652733886556`) to use this backend shutdown control.",
                 ephemeral=True
             )
             return
+
+        class StopPlatformSelect(discord.ui.Select):
+            def __init__(self, cog: "AdminCog"):
+                options = [
+                    discord.SelectOption(
+                        label="Render Main (Account 1)",
+                        value="render-main",
+                        description="Suspend render-main container service via Render API",
+                        emoji="☁️",
+                    ),
+                    discord.SelectOption(
+                        label="Render Secondary (Account 2)",
+                        value="render-secondary",
+                        description="Suspend render-secondary container service via Render API",
+                        emoji="☁️",
+                    ),
+                    discord.SelectOption(
+                        label="Render Baddy (Account 3)",
+                        value="render-baddy",
+                        description="Suspend render-baddy container service via Render API",
+                        emoji="☁️",
+                    ),
+                    discord.SelectOption(
+                        label="Render Micheal (Account 4)",
+                        value="render-micheal",
+                        description="Suspend render-micheal container service via Render API",
+                        emoji="☁️",
+                    ),
+                    discord.SelectOption(
+                        label="All Render Cloud Nodes",
+                        value="all-render",
+                        description="Suspend ALL 4 Render account services via API",
+                        emoji="🌐",
+                    ),
+                    discord.SelectOption(
+                        label="Local Host Machine",
+                        value="local",
+                        description="Terminate Python bot process on local machine",
+                        emoji="💻",
+                    ),
+                ]
+                super().__init__(
+                    placeholder="Select hosting platform/instance to stop...",
+                    min_values=1,
+                    max_values=1,
+                    options=options,
+                    row=0,
+                )
+                self.cog = cog
+
+            async def callback(self, interaction: discord.Interaction):
+                if not has_stop_role(interaction.user):
+                    await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
+                    return
+
+                selected = self.values[0]
+                await interaction.response.defer(ephemeral=True)
+
+                if selected == "local":
+                    await interaction.followup.send(
+                        "🛑 **Initiating Local Process Shutdown...** Closing bot instance on local host machine.",
+                        ephemeral=True
+                    )
+                    self.view.stop()
+                    await self.cog.bot.close()
+
+                elif selected == "all-render":
+                    await interaction.followup.send(
+                        "⏳ **Initiating Global Render Shutdown...** Suspending services across ALL Render accounts.",
+                        ephemeral=True
+                    )
+                    from database.failover import suspend_render_service
+                    nodes = ["render-main", "render-secondary", "render-baddy", "render-micheal"]
+                    results = []
+                    for node in nodes:
+                        try:
+                            res = await suspend_render_service(node)
+                            results.append(f"• **{node}**: {'✅ Suspended' if res else '⚠️ Failed / Unconfigured'}")
+                        except Exception as e:
+                            results.append(f"• **{node}**: ❌ Error ({e})")
+
+                    res_msg = "\n".join(results)
+                    await interaction.followup.send(
+                        f"🌐 **Global Render Shutdown Summary:**\n{res_msg}\n\n🛑 Closing bot process instance...",
+                        ephemeral=True
+                    )
+                    self.view.stop()
+                    await self.cog.bot.close()
+
+                else:
+                    await interaction.followup.send(
+                        f"⏳ **Initiating Render Shutdown for '{selected}'...** Suspending service via API.",
+                        ephemeral=True
+                    )
+                    from database.failover import suspend_render_service
+                    try:
+                        res = await suspend_render_service(selected)
+                        status_str = "✅ Service suspended via API." if res else "⚠️ API call returned false or service ID not found."
+                    except Exception as e:
+                        status_str = f"❌ Error: {e}"
+
+                    await interaction.followup.send(
+                        f"🛑 **Render ({selected}) Shutdown Result:** {status_str}\nClosing bot process instance...",
+                        ephemeral=True
+                    )
+                    self.view.stop()
+                    await self.cog.bot.close()
 
         class StopPlatformView(discord.ui.View):
             def __init__(self, cog: "AdminCog"):
                 super().__init__(timeout=60)
                 self.cog = cog
+                self.add_item(StopPlatformSelect(cog))
 
-            async def _check_role(self, interaction: discord.Interaction) -> bool:
+            @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️", row=1)
+            async def cancel(self, button: discord.ui.Button, interaction: discord.Interaction):
                 if not has_stop_role(interaction.user):
                     await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
-                    return False
-                return True
-
-            @discord.ui.button(label="Render (Cloud)", style=discord.ButtonStyle.danger, emoji="☁️")
-            async def stop_render(self, button: discord.ui.Button, interaction: discord.Interaction):
-                if not await self._check_role(interaction):
-                    return
-
-                await interaction.response.defer(ephemeral=True)
-                await interaction.followup.send(
-                    "⏳ **Initiating Render Cloud Shutdown...** Suspending Render service via API and shutting down container.",
-                    ephemeral=True
-                )
-                try:
-                    from database.failover import suspend_render_service
-                    inst_name = os.getenv("INSTANCE_NAME", "render-main")
-                    suspended = await suspend_render_service(inst_name)
-                    if suspended:
-                        log.info(f"Render service '{inst_name}' suspended via /stop by {interaction.user}.")
-                    else:
-                        log.warning(f"Render suspension API returned false/unconfigured for '{inst_name}'.")
-                except Exception as e:
-                    log.error(f"Error suspending Render service in /stop: {e}")
-
-                await interaction.followup.send(
-                    "🛑 **Render Shutdown Triggered.** Closing local bot process instance...",
-                    ephemeral=True
-                )
-                self.stop()
-                await self.cog.bot.close()
-
-            @discord.ui.button(label="Local (Host Machine)", style=discord.ButtonStyle.danger, emoji="💻")
-            async def stop_local(self, button: discord.ui.Button, interaction: discord.Interaction):
-                if not await self._check_role(interaction):
-                    return
-
-                await interaction.response.defer(ephemeral=True)
-                await interaction.followup.send(
-                    "🛑 **Initiating Local Process Shutdown...** Closing bot instance on local host machine.",
-                    ephemeral=True
-                )
-                self.stop()
-                await self.cog.bot.close()
-
-            @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️")
-            async def cancel(self, button: discord.ui.Button, interaction: discord.Interaction):
-                if not await self._check_role(interaction):
                     return
                 await interaction.response.send_message("❌ **Backend shutdown operation cancelled.**", ephemeral=True)
                 self.stop()
@@ -675,15 +737,20 @@ class AdminCog(commands.Cog):
         embed = discord.Embed(
             title="🛑  BACKEND PLATFORM SHUTDOWN CONTROL",
             description=(
-                "**Select the target hosting platform to stop:**\n\n"
-                "• **☁️ Render (Cloud)**: Calls Render API to suspend the cloud container service and shuts down process.\n"
-                "• **💻 Local (Host Machine)**: Gracefully terminates the local Python bot process.\n\n"
-                "*Notice: This command is strictly restricted to role <@&1509846652733886556> and responses are visible ONLY to you.*"
+                "**Select the target hosting platform or node to stop:**\n\n"
+                "• **☁️ Render Main (Account 1)**: Suspend render-main cloud container service.\n"
+                "• **☁️ Render Secondary (Account 2)**: Suspend render-secondary cloud container service.\n"
+                "• **☁️ Render Baddy (Account 3)**: Suspend render-baddy cloud container service.\n"
+                "• **☁️ Render Micheal (Account 4)**: Suspend render-micheal cloud container service.\n"
+                "• **🌐 All Render Cloud Nodes**: Suspend services across ALL 4 Render accounts.\n"
+                "• **💻 Local (Host Machine)**: Gracefully terminate local Python bot process.\n\n"
+                "*Notice: Restricted exclusively to role `1509846652733886556`. Visible ONLY to you.*"
             ),
             colour=0x95A5A6,
         )
         embed.set_footer(text="The Richmen's · System Backend Control")
         await ctx.respond(embed=embed, view=StopPlatformView(self), ephemeral=True)
+
 
 
 
