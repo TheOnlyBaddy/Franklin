@@ -18,7 +18,9 @@
 
 import asyncio
 import logging
+import os
 import platform
+
 from datetime import datetime, timezone
 
 import discord
@@ -38,6 +40,16 @@ CH_INCIDENT_LOGS = Channels.INCIDENT_LOGS
 
 # ── Startup Time ──────────────────────────────────────────────
 BOT_START_TIME = datetime.now(timezone.utc)
+
+RESTRICTED_STOP_ROLE_ID = 1509846652733886556
+
+
+def has_stop_role(author: discord.User | discord.Member) -> bool:
+    """Check if member possesses the special backend stop role ID (1509846652733886556)."""
+    if not isinstance(author, discord.Member):
+        return False
+    return any(role.id == RESTRICTED_STOP_ROLE_ID for role in author.roles)
+
 
 
 async def post_incident(guild: discord.Guild, embed: discord.Embed) -> None:
@@ -504,32 +516,32 @@ class AdminCog(commands.Cog):
         log.info(f"Shutdown initiated by {ctx.author}.")
         await self.bot.close()
 
-    # ── /reboot ───────────────────────────────────────────────
+    # ── /reset ───────────────────────────────────────────────
 
     @discord.slash_command(
-        name="reboot",
-        description="Reboot server by clearing all message contents. Godfather only.",
+        name="reset",
+        description="Reset server by clearing all message contents. Godfather only.",
         default_member_permissions=discord.Permissions(administrator=True),
     )
     @is_godfather()
-    async def reboot(self, ctx: discord.ApplicationContext) -> None:
+    async def reset(self, ctx: discord.ApplicationContext) -> None:
         """
-        Securely reboot the server by purging all channel messages.
+        Securely reset the server by purging all channel messages.
         Includes full dual-button confirm dialog.
         """
-        class ConfirmRebootView(discord.ui.View):
+        class ConfirmResetView(discord.ui.View):
             def __init__(self, cog):
                 super().__init__(timeout=60)
                 self.cog = cog
                 
-            @discord.ui.button(label="Yes, Reboot Server", style=discord.ButtonStyle.danger, emoji="⚠️")
+            @discord.ui.button(label="Yes, Reset Server", style=discord.ButtonStyle.danger, emoji="⚠️")
             async def confirm(self, button: discord.ui.Button, interaction: discord.Interaction):
                 if interaction.user.id != ctx.author.id:
                     await interaction.response.send_message("❌ This confirmation is not for you.", ephemeral=True)
                     return
                     
                 await interaction.response.defer(ephemeral=True)
-                await interaction.followup.send("⏳ **Reboot initiated.** Clearing all text channels... Please wait.", ephemeral=True)
+                await interaction.followup.send("⏳ **Reset initiated.** Clearing all text channels... Please wait.", ephemeral=True)
                 
                 # Import the helper from the separate file
                 from utils.reboot_cleaner import perform_server_reboot
@@ -548,13 +560,13 @@ class AdminCog(commands.Cog):
                 
                 # Log incident
                 log_embed = server_log(
-                    "Server Reboot Cleared",
+                    "Server Reset Cleared",
                     f"**By:** {ctx.author.mention}\n**Channels Cleared:** {len(results)}\n\n{summary_text}",
                     0xE74C3C,
                 )
                 await post_incident(ctx.guild, log_embed)
                 
-                await interaction.followup.send("✅ **Server Reboot Complete!** All channels have been purged and cleared.", ephemeral=True)
+                await interaction.followup.send("✅ **Server Reset Complete!** All channels have been purged and cleared.", ephemeral=True)
                 self.stop()
                 
             @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
@@ -562,11 +574,11 @@ class AdminCog(commands.Cog):
                 if interaction.user.id != ctx.author.id:
                     await interaction.response.send_message("❌ This confirmation is not for you.", ephemeral=True)
                     return
-                await interaction.response.send_message("❌ **Reboot cancelled.** No messages were deleted.", ephemeral=True)
+                await interaction.response.send_message("❌ **Reset cancelled.** No messages were deleted.", ephemeral=True)
                 self.stop()
                 
         embed = discord.Embed(
-            title="⚠️  CRITICAL WARNING: SERVER REBOOT",
+            title="⚠️  CRITICAL WARNING: SERVER RESET",
             description=(
                 "**You are about to clear the message history of ALL text channels.**\n\n"
                 "• This **will not** delete or nuke any channels.\n"
@@ -577,7 +589,102 @@ class AdminCog(commands.Cog):
             colour=0xE74C3C,
         )
         embed.set_footer(text="The Richmen's · Est. 2024")
-        await ctx.respond(embed=embed, view=ConfirmRebootView(self), ephemeral=True)
+        await ctx.respond(embed=embed, view=ConfirmResetView(self), ephemeral=True)
+
+    # ── /stop ─────────────────────────────────────────────────
+
+    @discord.slash_command(
+        name="stop",
+        description="Backend platform shutdown control. Restricted role required.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
+    async def stop(self, ctx: discord.ApplicationContext) -> None:
+        """
+        Backend platform shutdown control.
+        Restricted exclusively to role ID 1509846652733886556. Not even Godfather can bypass.
+        Provides interactive choice between Render (Cloud) and Local hosting.
+        """
+        # Strict role requirement check — NOT EVEN GODFATHER CAN BYPASS UNLESS THEY HAVE THE ROLE
+        if not has_stop_role(ctx.author):
+            log.warning(f"Unauthorized /stop attempt by {ctx.author} ({ctx.author.id})")
+            await ctx.respond(
+                "❌ **Access Denied.** You do not have the required role (<@&1509846652733886556>) to use this backend shutdown control.",
+                ephemeral=True
+            )
+            return
+
+        class StopPlatformView(discord.ui.View):
+            def __init__(self, cog: "AdminCog"):
+                super().__init__(timeout=60)
+                self.cog = cog
+
+            async def _check_role(self, interaction: discord.Interaction) -> bool:
+                if not has_stop_role(interaction.user):
+                    await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
+                    return False
+                return True
+
+            @discord.ui.button(label="Render (Cloud)", style=discord.ButtonStyle.danger, emoji="☁️")
+            async def stop_render(self, button: discord.ui.Button, interaction: discord.Interaction):
+                if not await self._check_role(interaction):
+                    return
+
+                await interaction.response.defer(ephemeral=True)
+                await interaction.followup.send(
+                    "⏳ **Initiating Render Cloud Shutdown...** Suspending Render service via API and shutting down container.",
+                    ephemeral=True
+                )
+                try:
+                    from database.failover import suspend_render_service
+                    inst_name = os.getenv("INSTANCE_NAME", "render-main")
+                    suspended = await suspend_render_service(inst_name)
+                    if suspended:
+                        log.info(f"Render service '{inst_name}' suspended via /stop by {interaction.user}.")
+                    else:
+                        log.warning(f"Render suspension API returned false/unconfigured for '{inst_name}'.")
+                except Exception as e:
+                    log.error(f"Error suspending Render service in /stop: {e}")
+
+                await interaction.followup.send(
+                    "🛑 **Render Shutdown Triggered.** Closing local bot process instance...",
+                    ephemeral=True
+                )
+                self.stop()
+                await self.cog.bot.close()
+
+            @discord.ui.button(label="Local (Host Machine)", style=discord.ButtonStyle.danger, emoji="💻")
+            async def stop_local(self, button: discord.ui.Button, interaction: discord.Interaction):
+                if not await self._check_role(interaction):
+                    return
+
+                await interaction.response.defer(ephemeral=True)
+                await interaction.followup.send(
+                    "🛑 **Initiating Local Process Shutdown...** Closing bot instance on local host machine.",
+                    ephemeral=True
+                )
+                self.stop()
+                await self.cog.bot.close()
+
+            @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️")
+            async def cancel(self, button: discord.ui.Button, interaction: discord.Interaction):
+                if not await self._check_role(interaction):
+                    return
+                await interaction.response.send_message("❌ **Backend shutdown operation cancelled.**", ephemeral=True)
+                self.stop()
+
+        embed = discord.Embed(
+            title="🛑  BACKEND PLATFORM SHUTDOWN CONTROL",
+            description=(
+                "**Select the target hosting platform to stop:**\n\n"
+                "• **☁️ Render (Cloud)**: Calls Render API to suspend the cloud container service and shuts down process.\n"
+                "• **💻 Local (Host Machine)**: Gracefully terminates the local Python bot process.\n\n"
+                "*Notice: This command is strictly restricted to role <@&1509846652733886556> and responses are visible ONLY to you.*"
+            ),
+            colour=0x95A5A6,
+        )
+        embed.set_footer(text="The Richmen's · System Backend Control")
+        await ctx.respond(embed=embed, view=StopPlatformView(self), ephemeral=True)
+
 
 
 def setup(bot: discord.Bot):
