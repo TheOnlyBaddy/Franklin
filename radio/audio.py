@@ -32,6 +32,22 @@ if raw_cookies:
     except Exception as e:
         log.warning(f"Could not write cookies file from environment: {e}")
 
+class YTDLLogger:
+    """Custom yt-dlp logger that intercepts and handles internal warnings/errors cleanly."""
+    def debug(self, msg: str):
+        pass
+
+    def warning(self, msg: str):
+        pass
+
+    def error(self, msg: str):
+        # Silence expected YouTube datacenter IP bot-blocks from stdout/stderr since fallback handles them
+        if any(term in msg.lower() for term in ("sign in to confirm", "confirm you’re not a bot", "confirm you're not a bot", "bot")):
+            log.debug(f"yt-dlp expected bot-check (handled by fallback): {msg}")
+        else:
+            log.warning(f"yt-dlp error: {msg}")
+
+
 # Optimized yt-dlp extraction options
 YTDL_OPTIONS = {
     "format": "bestaudio/best",
@@ -45,6 +61,7 @@ YTDL_OPTIONS = {
     "logtostderr": False,
     "quiet": True,
     "no_warnings": True,
+    "logger": YTDLLogger(),
     "default_search": "ytsearch",
     "source_address": "0.0.0.0",  # Bind to IPv4
     "extractor_args": {
@@ -145,7 +162,7 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
                 except Exception as oe_err:
                     log.debug(f"oEmbed resolution failed: {oe_err}")
 
-            log.warning(f"YouTube blocked cloud IP for '{clean_search}'. Auto-falling back to SoundCloud for '{title_to_search}'...")
+            log.info(f"🔄 YouTube blocked cloud IP for '{clean_search}'. Switching to SoundCloud for '{title_to_search}'...")
             try:
                 sc_query = f"scsearch:{title_to_search}"
                 sc_data = await loop.run_in_executor(
