@@ -89,9 +89,6 @@ YTDL_OPTIONS = {
 }
 
 
-if os.path.exists(COOKIES_FILE):
-    YTDL_OPTIONS["cookiefile"] = COOKIES_FILE
-
 # Lightweight flat searcher (extracts YouTube search results without player bot challenges)
 YTDL_SEARCH_OPTIONS = {
     "extract_flat": True,
@@ -112,6 +109,11 @@ YTDL_FALLBACK_OPTIONS = {
     "source_address": "0.0.0.0",
 }
 
+if os.path.exists(COOKIES_FILE):
+    YTDL_OPTIONS["cookiefile"] = COOKIES_FILE
+    YTDL_SEARCH_OPTIONS["cookiefile"] = COOKIES_FILE
+    YTDL_FALLBACK_OPTIONS["cookiefile"] = COOKIES_FILE
+
 # FFmpeg streaming buffer options
 FFMPEG_OPTIONS = {
     "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
@@ -121,6 +123,7 @@ FFMPEG_OPTIONS = {
 ytdl = yt_dlp.YoutubeDL(YTDL_OPTIONS)
 ytdl_search = yt_dlp.YoutubeDL(YTDL_SEARCH_OPTIONS)
 ytdl_fallback = yt_dlp.YoutubeDL(YTDL_FALLBACK_OPTIONS)
+
 
 
 
