@@ -14,7 +14,9 @@ from datetime import datetime, timezone, timedelta
 warnings.filterwarnings("ignore", message="PyNaCl is not installed")
 
 import discord
+import aiohttp
 import colorlog
+
 
 import config
 import database.db as db
@@ -639,14 +641,16 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     def _asyncio_exception_handler(loop: asyncio.AbstractEventLoop, context: dict) -> None:
         exc = context.get("exception")
-        if isinstance(exc, (aiohttp.ClientConnectionResetError, aiohttp.ServerDisconnectedError, ConnectionResetError, BrokenPipeError)):
+        if exc and isinstance(exc, (aiohttp.ClientConnectionResetError, aiohttp.ServerDisconnectedError, ConnectionResetError, BrokenPipeError)):
             return
         msg = str(context.get("message", ""))
-        if "Cannot write to closing transport" in msg or "closing transport" in str(exc):
+        exc_str = str(exc) if exc else ""
+        if any(noise in msg or noise in exc_str for noise in ("Cannot write to closing transport", "closing transport", "Task was destroyed but it is pending")):
             return
         loop.default_exception_handler(context)
 
     loop.set_exception_handler(_asyncio_exception_handler)
+
 
     if not config.TOKEN:
         log.critical("❌  DISCORD_TOKEN is not set in .env")
