@@ -21,7 +21,16 @@ except Exception:
 import os
 
 # Check for optional cookies.txt in project root for authenticated scraping
+# Check for optional cookies in environment or cookies.txt in project root
 COOKIES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cookies.txt")
+raw_cookies = os.getenv("YOUTUBE_COOKIES") or os.getenv("COOKIES_TXT")
+if raw_cookies:
+    try:
+        with open(COOKIES_FILE, "w", encoding="utf-8") as f:
+            f.write(raw_cookies)
+        log.info("Loaded YouTube cookies from YOUTUBE_COOKIES environment variable.")
+    except Exception as e:
+        log.warning(f"Could not write cookies file from environment: {e}")
 
 # Optimized yt-dlp extraction options
 YTDL_OPTIONS = {
@@ -40,8 +49,8 @@ YTDL_OPTIONS = {
     "source_address": "0.0.0.0",  # Bind to IPv4
     "extractor_args": {
         "youtube": {
-            # Use mobile client endpoints which do not trigger web bot sign-in blocks
-            "player_client": ["ios", "android", "web"],
+            # Use Android & iOS mobile client endpoints to minimize datacenter IP bot detection
+            "player_client": ["android", "ios", "mweb"],
         }
     },
 }
@@ -85,8 +94,9 @@ class Song:
 async def extract_song(query: str, requester: discord.Member) -> Song | None:
     """
     Extracts audio stream metadata using yt-dlp asynchronously.
-    Supports YouTube URLs, searches, and SoundCloud.
+    Supports YouTube URLs, searches, and SoundCloud with automatic fallback.
     """
+    raw_query = query
     # Direct search prefix for non-URLs to bypass the generic extractor
     if not query.startswith("http://") and not query.startswith("https://"):
         query = f"ytsearch:{query}"
@@ -111,6 +121,41 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
 
         return Song(data, requester)
     except Exception as e:
+        err_msg = str(e).lower()
+        # If YouTube blocks cloud/datacenter IP (Sign in to confirm you're not a bot) or 429:
+        # Fall back to SoundCloud search seamlessly so playback never breaks!
+        if any(term in err_msg for term in ("sign in", "confirm you’re not a bot", "confirm you're not a bot", "bot detection", "429", "too many requests")):
+            clean_search = raw_query.replace("ytsearch:", "").strip()
+            title_to_search = clean_search
+
+            # If a direct YouTube URL was blocked, resolve its title via YouTube's public oEmbed API
+            if clean_search.startswith("http") and ("youtube.com" in clean_search or "youtu.be" in clean_search):
+                try:
+                    import urllib.request, json
+                    oembed_url = f"https://www.youtube.com/oembed?url={clean_search}&format=json"
+                    req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+                    with urllib.request.urlopen(req, timeout=5) as resp:
+                        oembed_data = json.loads(resp.read().decode("utf-8"))
+                        title_to_search = oembed_data.get("title") or clean_search
+                        log.info(f"Resolved YouTube URL title via public oEmbed: '{title_to_search}'")
+                except Exception as oe_err:
+                    log.debug(f"oEmbed resolution failed: {oe_err}")
+
+            log.warning(f"YouTube blocked cloud IP for '{clean_search}'. Auto-falling back to SoundCloud for '{title_to_search}'...")
+            try:
+                sc_query = f"scsearch:{title_to_search}"
+                sc_data = await loop.run_in_executor(
+                    None,
+                    lambda: ytdl.extract_info(sc_query, download=False)
+                )
+                if sc_data and "entries" in sc_data and sc_data["entries"]:
+                    item = sc_data["entries"][0]
+                    item["stream_url"] = item.get("url")
+                    log.info(f"✅ Successfully extracted '{title_to_search}' via SoundCloud fallback.")
+                    return Song(item, requester)
+            except Exception as sc_err:
+                log.error(f"SoundCloud fallback also failed for '{title_to_search}': {sc_err}")
+
         log.error(f"Failed to extract song metadata for '{query}': {e}")
         return None
 

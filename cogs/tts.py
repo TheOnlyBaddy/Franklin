@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import tempfile
+import time
 import uuid
 import discord
 from discord.ext import commands
@@ -87,6 +88,8 @@ TTS_LANGUAGES = {
 }
 
 DEFAULT_VOICE = "en-IN-NeerjaExpressiveNeural"
+# Silence duration (seconds) before repeating the speaker's name on continuous messages
+TTS_NAME_BREAK_TIMEOUT = 15.0
 
 # Allotted GTA V Radio voice channels — TTS is blocked here to avoid conflicts with 24/7 radio bots
 ALLOTTED_RADIO_VCS = {
@@ -104,6 +107,8 @@ class TTSSession:
         self.voice: str = voice
         self.queue: asyncio.Queue = asyncio.Queue()
         self.worker_task: asyncio.Task | None = None
+        self.last_speaker_id: int | None = None
+        self.last_spoken_time: float = 0.0
 
 
 class TTSCog(commands.Cog):
@@ -155,11 +160,15 @@ class TTSCog(commands.Cog):
         while guild_id in self.sessions:
             session = self.sessions[guild_id]
             try:
-                # Wait for next item in queue (author, text, per-user voice)
+                # Wait for next item in queue (author_id, author_name, text, per-user voice)
                 item = await session.queue.get()
-                if len(item) == 3:
+                if len(item) == 4:
+                    author_id, author_name, text, voice = item
+                elif len(item) == 3:
+                    author_id = None
                     author_name, text, voice = item
                 else:
+                    author_id = None
                     author_name, text = item
                     voice = session.voice
 
@@ -168,7 +177,20 @@ class TTSCog(commands.Cog):
                     session.queue.task_done()
                     break
 
-                full_speech_text = f"{author_name} says: {text}"
+                now = time.time()
+                # Check if this message is continuous from the same speaker
+                # (same author and gap since last speech is under TTS_NAME_BREAK_TIMEOUT)
+                is_continuous = (
+                    author_id is not None
+                    and session.last_speaker_id == author_id
+                    and (now - session.last_spoken_time) < TTS_NAME_BREAK_TIMEOUT
+                )
+
+                if is_continuous:
+                    full_speech_text = text
+                else:
+                    full_speech_text = f"{author_name} says: {text}"
+                    session.last_speaker_id = author_id
 
                 # Generate temporary MP3 file using the author's chosen language/voice
                 temp_filename = os.path.join(tempfile.gettempdir(), f"tts_{uuid.uuid4().hex}.mp3")
@@ -193,6 +215,7 @@ class TTSCog(commands.Cog):
                 while session.vc.is_playing() or session.vc.is_paused():
                     await asyncio.sleep(0.3)
 
+                session.last_spoken_time = time.time()
                 session.queue.task_done()
 
                 # Cleanup temp file
@@ -245,8 +268,8 @@ class TTSCog(commands.Cog):
         user_voice = self.user_voices.get(message.author.id, session.voice)
         log.info(f"Queued TTS in VC '{vc_channel.name}' [{user_voice}]: {author_name} says '{clean_text}'")
 
-        # Push to queue with author's personalized voice
-        await session.queue.put((author_name, clean_text, user_voice))
+        # Push to queue with author ID and author's personalized voice
+        await session.queue.put((message.author.id, author_name, clean_text, user_voice))
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState) -> None:

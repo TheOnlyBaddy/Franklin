@@ -459,7 +459,11 @@ class ArchitectBot(discord.Bot):
             ctx.action_denied = True
             return
         cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
-        channel_name = getattr(ctx.channel, "name", "DM")
+        vc = getattr(ctx.author, "voice", None)
+        if vc and vc.channel and (isinstance(ctx.channel, discord.VoiceChannel) or cmd_name in ("play", "music", "records", "record", "tts", "radio")):
+            channel_name = vc.channel.name
+        else:
+            channel_name = getattr(ctx.channel, "name", "DM")
 
         def extract_options(options):
             opts = []
@@ -483,7 +487,11 @@ class ArchitectBot(discord.Bot):
         if getattr(ctx, "action_denied", False):
             return
         cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
-        channel_name = getattr(ctx.channel, "name", "DM")
+        vc = getattr(ctx.author, "voice", None)
+        if vc and vc.channel and (isinstance(ctx.channel, discord.VoiceChannel) or cmd_name in ("play", "music", "records", "record", "tts", "radio")):
+            channel_name = vc.channel.name
+        else:
+            channel_name = getattr(ctx.channel, "name", "DM")
         log.info(f"✅ [EXECUTED] /{cmd_name} by @{ctx.author} in #{channel_name}")
 
     async def on_command(self, ctx: commands.Context) -> None:

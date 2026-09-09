@@ -473,7 +473,7 @@ class FranklinRecordsPlayer:
             return
         vc_name = self.current_channel.name if self.current_channel else "Voice Channel"
         await self.disconnect(reason="manual")
-        await ctx.respond(f"👋 **{self.name}** has left **{vc_name}**.")
+        await ctx.respond(f"👋 **{self.name}** has left **{vc_name}**.", ephemeral=True)
 
     def count_human_listeners(self, leaving_member_id: int | None = None) -> int:
         """Count human (non-bot) members currently inside Franklin Records' active VC."""
@@ -1054,21 +1054,24 @@ class MusicCog(commands.Cog):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
-        await ctx.defer(ephemeral=False)
+        await ctx.defer(ephemeral=True)
         target_vc = ctx.author.voice.channel
         connected = await player.ensure_voice(target_vc, ctx.channel)
         if connected:
+            chat_label = " *(Built-in VC Chat)*" if ctx.channel.id == target_vc.id else ""
             embed = discord.Embed(
                 title="🎙️  Franklin Records Connected",
                 description=(
-                    f"**Franklin Records** has joined **{target_vc.name}** and is self-deafened! 🎧\n\n"
+                    f"**Franklin Records** has joined <#{target_vc.id}> and is self-deafened! 🎧\n\n"
+                    f"**Bound Text Chat:** <#{ctx.channel.id}>{chat_label}\n"
+                    f"**Requested By:** {ctx.author.mention}\n\n"
                     "• Use `/music play <query>` here to stream tracks\n"
                     "• Use `/music leave` to disconnect"
                 ),
                 colour=ESTATE_GOLD
             )
             embed.set_footer(text="Franklin Records · The Richmen's Estate")
-            await ctx.respond(embed=embed)
+            await ctx.respond(embed=embed, ephemeral=True)
         else:
             await ctx.respond("❌ Franklin Records failed to connect to your Voice Channel.", ephemeral=True)
 
@@ -1163,6 +1166,52 @@ class MusicCog(commands.Cog):
                     await r_bot.on_voice_state_update(member, before, after)
         except Exception:
             pass
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        """
+        Backup Music Bot Suppressor & Failsafe Controller.
+        Suppresses external music bot commands (FredBoat, Jockie) while Franklin
+        audio is operational. If Franklin's audio engine is down, allows them as a failsafe.
+        """
+        if not message.guild or message.guild.id != config.GUILD_ID:
+            return
+
+        BACKUP_BOT_IDS = {
+            184405311681986560,  # FredBoat♪♪
+            411916947773587456,  # Jockie Music
+        }
+        BACKUP_PREFIXES = (";;", "m!", "m2!", "m3!", "m4!", "!play", "-play")
+
+        # 1. Check if Franklin / Radio audio engine is operational
+        player = self._get_franklin_player()
+        is_franklin_healthy = player is not None
+
+        # While Franklin is healthy, suppress external backup bots
+        if is_franklin_healthy:
+            # A) Auto-delete responses from backup music bots to keep chat 100% clean
+            if message.author.id in BACKUP_BOT_IDS:
+                try:
+                    await message.delete()
+                    log.info(f"🧹 Suppressed backup music bot response from {message.author.name} in #{message.channel.name}")
+                except Exception:
+                    pass
+                return
+
+            # B) Auto-delete member messages attempting to trigger backup bots (admins exempt for testing)
+            if not message.author.bot and not getattr(message.author.guild_permissions, "administrator", False):
+                content = message.content.strip().lower()
+                if any(content.startswith(p) for p in BACKUP_PREFIXES):
+                    try:
+                        await message.delete()
+                        await message.channel.send(
+                            f"🎧 {message.author.mention} Please use Franklin's **`/play`** or **`/music`**! "
+                            f"External music bots are reserved as an emergency backup.",
+                            delete_after=6
+                        )
+                        log.info(f"🧹 Suppressed backup music command '{content[:25]}' from @{message.author} in #{message.channel.name}")
+                    except Exception:
+                        pass
 
 
 def setup(bot: discord.Bot):
