@@ -68,7 +68,7 @@ def clean_song_title(title: str) -> str:
 
 # Primary yt-dlp extraction options (direct audio stream)
 YTDL_OPTIONS = {
-    "format": "bestaudio/best",
+    "format": "bestaudio/best/b",
     "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
     "restrictfilenames": True,
     "noplaylist": True,
@@ -82,11 +82,12 @@ YTDL_OPTIONS = {
     "source_address": "0.0.0.0",  # Bind to IPv4
     "extractor_args": {
         "youtube": {
-            # Use android & web clients which provide reliable direct audio formats
-            "player_client": ["android", "web"],
+            # Use TV & Creator endpoints to bypass cloud/datacenter IP bot detection on Render/AWS
+            "player_client": ["tv_embedded", "android_creator", "android", "web"],
         }
     },
 }
+
 
 if os.path.exists(COOKIES_FILE):
     YTDL_OPTIONS["cookiefile"] = COOKIES_FILE
