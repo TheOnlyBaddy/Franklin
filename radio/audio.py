@@ -74,7 +74,11 @@ class Song:
         self.title: str = data.get("title", "Unknown Track")
         self.url: str = data.get("webpage_url") or data.get("url", "")
         self.stream_url: str = data.get("stream_url", "")
-        self.duration: int = data.get("duration", 0)
+        raw_dur = data.get("duration", 0)
+        try:
+            self.duration: int = int(float(raw_dur)) if raw_dur else 0
+        except (ValueError, TypeError):
+            self.duration: int = 0
         self.thumbnail: str = data.get("thumbnail", "")
         self.uploader: str = data.get("uploader", "Unknown Artist")
         self.requester: discord.Member = requester
@@ -84,11 +88,11 @@ class Song:
         """Format seconds into MM:SS or HH:MM:SS."""
         if not self.duration:
             return "Live Stream 🔴"
-        mins, secs = divmod(self.duration, 60)
+        mins, secs = divmod(int(self.duration), 60)
         hours, mins = divmod(mins, 60)
         if hours:
-            return f"{hours:d}:{mins:02d}:{secs:02d}"
-        return f"{mins:02d}:{secs:02d}"
+            return f"{int(hours):d}:{int(mins):02d}:{int(secs):02d}"
+        return f"{int(mins):02d}:{int(secs):02d}"
 
 
 async def extract_song(query: str, requester: discord.Member) -> Song | None:
