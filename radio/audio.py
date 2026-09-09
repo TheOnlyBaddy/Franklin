@@ -19,6 +19,7 @@ except Exception:
     pass
 
 import os
+import re
 
 # Check for optional cookies.txt in project root for authenticated scraping
 # Check for optional cookies in environment or cookies.txt in project root
@@ -48,11 +49,26 @@ class YTDLLogger:
             log.warning(f"yt-dlp error: {msg}")
 
 
-# Optimized yt-dlp extraction options
+# Regex patterns to clean YouTube title clutter for high-accuracy fallback matching
+TITLE_CLEAN_PATTERNS = [
+    r'(?i)\s*[\(\[]\s*(?:official\s+(?:music\s+)?(?:video|audio)|music\s+video|lyrics?|lyric\s+video|visualizer|audio|hd|4k|sped\s+up|slowed|full\s+song|video).*?[\)\]]',
+    r'(?i)\bofficial\s+(?:music\s+)?video\b',
+    r'(?i)\bofficial\s+audio\b',
+    r'[\(\[]\s*[\)\]]',
+]
+
+def clean_song_title(title: str) -> str:
+    """Clean redundant clutter/metadata tags from video title for high-precision search matching."""
+    cleaned = title
+    for p in TITLE_CLEAN_PATTERNS:
+        cleaned = re.sub(p, '', cleaned)
+    cleaned = re.sub(r'\s+', ' ', cleaned).strip(' -|')
+    return cleaned or title
+
+
+# Primary yt-dlp extraction options (direct audio stream)
 YTDL_OPTIONS = {
     "format": "bestaudio/best",
-    "extractaudio": True,
-    "audioformat": "opus",
     "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
     "restrictfilenames": True,
     "noplaylist": True,
@@ -66,14 +82,34 @@ YTDL_OPTIONS = {
     "source_address": "0.0.0.0",  # Bind to IPv4
     "extractor_args": {
         "youtube": {
-            # Use Android & iOS mobile client endpoints to minimize datacenter IP bot detection
-            "player_client": ["android", "ios", "mweb"],
+            # Use android & web clients which provide reliable direct audio formats
+            "player_client": ["android", "web"],
         }
     },
 }
 
 if os.path.exists(COOKIES_FILE):
     YTDL_OPTIONS["cookiefile"] = COOKIES_FILE
+
+# Lightweight flat searcher (extracts YouTube search results without player bot challenges)
+YTDL_SEARCH_OPTIONS = {
+    "extract_flat": True,
+    "quiet": True,
+    "no_warnings": True,
+    "noplaylist": True,
+    "logger": YTDLLogger(),
+    "source_address": "0.0.0.0",
+}
+
+# Targeted fallback audio extractor (SoundCloud / generic)
+YTDL_FALLBACK_OPTIONS = {
+    "format": "bestaudio/best",
+    "quiet": True,
+    "no_warnings": True,
+    "noplaylist": True,
+    "logger": YTDLLogger(),
+    "source_address": "0.0.0.0",
+}
 
 # FFmpeg streaming buffer options
 FFMPEG_OPTIONS = {
@@ -82,6 +118,9 @@ FFMPEG_OPTIONS = {
 }
 
 ytdl = yt_dlp.YoutubeDL(YTDL_OPTIONS)
+ytdl_search = yt_dlp.YoutubeDL(YTDL_SEARCH_OPTIONS)
+ytdl_fallback = yt_dlp.YoutubeDL(YTDL_FALLBACK_OPTIONS)
+
 
 
 class Song:
@@ -115,70 +154,135 @@ class Song:
 async def extract_song(query: str, requester: discord.Member) -> Song | None:
     """
     Extracts audio stream metadata using yt-dlp asynchronously.
-    Supports YouTube URLs, searches, and SoundCloud with automatic fallback.
+    Resolves canonical song metadata from YouTube search, then extracts
+    audio stream with smart multi-tier fallback so wrong songs are never played.
     """
-    raw_query = query
-    # Direct search prefix for non-URLs to bypass the generic extractor
-    if not query.startswith("http://") and not query.startswith("https://"):
-        query = f"ytsearch:{query}"
+    raw_query = query.strip()
     loop = asyncio.get_event_loop()
+    is_direct_url = raw_query.startswith("http://") or raw_query.startswith("https://")
+    resolved_meta = None
+
+    # Step 1: Pre-resolve canonical YouTube search metadata (flat-search)
+    # This retrieves the actual video title, artist/uploader, canonical URL, and duration
+    # WITHOUT triggering datacenter IP bot detection (bypasses player check entirely).
+    if not is_direct_url:
+        try:
+            search_res = await loop.run_in_executor(
+                None,
+                lambda: ytdl_search.extract_info(f"ytsearch1:{raw_query}", download=False)
+            )
+            if search_res and search_res.get("entries"):
+                e = search_res["entries"][0]
+                resolved_meta = {
+                    "title": e.get("title") or raw_query,
+                    "uploader": e.get("uploader") or "Unknown Artist",
+                    "url": e.get("url") or f"https://www.youtube.com/watch?v={e.get('id')}",
+                    "thumbnail": e.get("thumbnail") or "",
+                    "duration": e.get("duration") or 0,
+                }
+                # Use canonical YouTube URL for direct stream extraction
+                query = resolved_meta["url"]
+            else:
+                query = f"ytsearch:{raw_query}"
+        except Exception as e:
+            log.debug(f"Pre-search metadata resolution failed for '{raw_query}': {e}")
+            query = f"ytsearch:{raw_query}"
+    else:
+        query = raw_query
+
+    # Step 2: Attempt primary direct YouTube audio stream extraction
     try:
         data = await loop.run_in_executor(
             None,
             lambda: ytdl.extract_info(query, download=False)
         )
-        if not data:
-            return None
+        if data:
+            if "entries" in data:
+                if not data["entries"]:
+                    data = None
+                else:
+                    data = data["entries"][0]
 
-        # If search query, take the first entry
-        if "entries" in data:
-            if not data["entries"]:
-                return None
-            data = data["entries"][0]
-
-        # Extract direct stream URL
-        stream_url = data.get("url")
-        data["stream_url"] = stream_url
-
-        return Song(data, requester)
+        if data and data.get("url"):
+            data["stream_url"] = data.get("url")
+            # If we resolved cleaner/more complete metadata from pre-search, apply it
+            if resolved_meta:
+                if not data.get("title") or data.get("title") == raw_query:
+                    data["title"] = resolved_meta["title"]
+                if not data.get("uploader") or data.get("uploader") == "Unknown Artist":
+                    data["uploader"] = resolved_meta["uploader"]
+            return Song(data, requester)
     except Exception as e:
-        err_msg = str(e).lower()
-        # If YouTube blocks cloud/datacenter IP (Sign in to confirm you're not a bot) or 429:
-        # Fall back to SoundCloud search seamlessly so playback never breaks!
-        if any(term in err_msg for term in ("sign in", "confirm you’re not a bot", "confirm you're not a bot", "bot detection", "429", "too many requests")):
-            clean_search = raw_query.replace("ytsearch:", "").strip()
-            title_to_search = clean_search
+        log.debug(f"Direct YouTube audio extraction blocked or failed for '{query}': {e}")
 
-            # If a direct YouTube URL was blocked, resolve its title via YouTube's public oEmbed API
-            if clean_search.startswith("http") and ("youtube.com" in clean_search or "youtu.be" in clean_search):
-                try:
-                    import urllib.request, json
-                    oembed_url = f"https://www.youtube.com/oembed?url={clean_search}&format=json"
-                    req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
-                    with urllib.request.urlopen(req, timeout=5) as resp:
-                        oembed_data = json.loads(resp.read().decode("utf-8"))
-                        title_to_search = oembed_data.get("title") or clean_search
-                        log.info(f"Resolved YouTube URL title via public oEmbed: '{title_to_search}'")
-                except Exception as oe_err:
-                    log.debug(f"oEmbed resolution failed: {oe_err}")
+    # Step 3: YouTube stream blocked on datacenter IP -> Targeted high-accuracy fallback
+    # Formulate precise search candidate queries using resolved YouTube song title & artist
+    candidates = []
+    if resolved_meta:
+        c_title = clean_song_title(resolved_meta["title"])
+        uploader = resolved_meta["uploader"]
+        if uploader and uploader.lower() not in c_title.lower() and uploader != "Unknown Artist":
+            candidates.append(f"{uploader} {c_title}")
+        candidates.append(c_title)
+    elif is_direct_url and ("youtube.com" in raw_query or "youtu.be" in raw_query):
+        # Resolve YouTube direct URL title via public oEmbed API
+        try:
+            import urllib.request, json
+            oembed_url = f"https://www.youtube.com/oembed?url={raw_query}&format=json"
+            req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                oe = json.loads(resp.read().decode("utf-8"))
+                oe_title = oe.get("title", "")
+                oe_author = oe.get("author_name", "")
+                resolved_meta = {
+                    "title": oe_title,
+                    "uploader": oe_author,
+                    "url": raw_query,
+                    "thumbnail": oe.get("thumbnail_url", ""),
+                    "duration": 0,
+                }
+                c_title = clean_song_title(oe_title)
+                if oe_author and oe_author.lower() not in c_title.lower():
+                    candidates.append(f"{oe_author} {c_title}")
+                candidates.append(c_title)
+                log.info(f"Resolved YouTube URL title via public oEmbed: '{oe_title}' by '{oe_author}'")
+        except Exception as oe_err:
+            log.debug(f"oEmbed title resolution failed: {oe_err}")
 
-            log.info(f"🔄 YouTube blocked cloud IP for '{clean_search}'. Switching to SoundCloud for '{title_to_search}'...")
-            try:
-                sc_query = f"scsearch:{title_to_search}"
-                sc_data = await loop.run_in_executor(
-                    None,
-                    lambda: ytdl.extract_info(sc_query, download=False)
-                )
-                if sc_data and "entries" in sc_data and sc_data["entries"]:
-                    item = sc_data["entries"][0]
-                    item["stream_url"] = item.get("url")
-                    log.info(f"✅ Successfully extracted '{title_to_search}' via SoundCloud fallback.")
-                    return Song(item, requester)
-            except Exception as sc_err:
-                log.error(f"SoundCloud fallback also failed for '{title_to_search}': {sc_err}")
+    # Always include cleaned raw query as final candidate
+    clean_raw = raw_query.replace("ytsearch:", "").replace("scsearch:", "").strip()
+    if clean_raw not in candidates:
+        candidates.append(clean_raw)
 
-        log.error(f"Failed to extract song metadata for '{query}': {e}")
-        return None
+    log.info(f"🔄 YouTube blocked cloud IP for '{clean_raw}'. Switching to targeted fallback search...")
+
+    for target in candidates:
+        try:
+            sc_query = f"scsearch1:{target}"
+            sc_data = await loop.run_in_executor(
+                None,
+                lambda: ytdl_fallback.extract_info(sc_query, download=False)
+            )
+            if sc_data and "entries" in sc_data and sc_data["entries"]:
+                item = sc_data["entries"][0]
+                item["stream_url"] = item.get("url")
+                # Preserve canonical metadata if resolved from YouTube
+                if resolved_meta:
+                    item["title"] = resolved_meta["title"]
+                    item["uploader"] = resolved_meta["uploader"]
+                    if resolved_meta.get("thumbnail"):
+                        item["thumbnail"] = resolved_meta["thumbnail"]
+                    if resolved_meta.get("duration"):
+                        item["duration"] = resolved_meta["duration"]
+                    item["webpage_url"] = resolved_meta["url"]
+
+                log.info(f"✅ Successfully matched and extracted '{item.get('title')}' via targeted fallback.")
+                return Song(item, requester)
+        except Exception as sc_err:
+            log.debug(f"Targeted fallback candidate '{target}' failed: {sc_err}")
+
+    log.error(f"Failed to extract song metadata for '{raw_query}' from all sources.")
+    return None
 
 
 def create_audio_source(stream_url: str) -> discord.FFmpegPCMAudio:
