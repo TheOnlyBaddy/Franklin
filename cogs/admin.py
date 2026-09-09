@@ -676,48 +676,43 @@ class AdminCog(commands.Cog):
                         ephemeral=True
                     )
                     self.view.stop()
+                    await asyncio.sleep(1.5)
                     await self.cog.bot.close()
 
                 elif selected == "all-render":
-                    await interaction.followup.send(
-                        "⏳ **Initiating Global Render Shutdown...** Suspending services across ALL Render accounts.",
-                        ephemeral=True
-                    )
                     from database.failover import suspend_render_service
                     nodes = ["render-main", "render-secondary", "render-baddy", "render-micheal"]
                     results = []
                     for node in nodes:
                         try:
                             res = await suspend_render_service(node)
-                            results.append(f"• **{node}**: {'✅ Suspended' if res else '⚠️ Failed / Unconfigured'}")
+                            results.append(f"• **{node}**: {'✅ Successfully Suspended' if res else '⚠️ Failed / Unconfigured'}")
                         except Exception as e:
                             results.append(f"• **{node}**: ❌ Error ({e})")
 
                     res_msg = "\n".join(results)
                     await interaction.followup.send(
-                        f"🌐 **Global Render Shutdown Summary:**\n{res_msg}\n\n🛑 Closing bot process instance...",
+                        f"🔴 **Global Render Shutdown Summary:**\n{res_msg}\n\n🛑 Closing local process instance...",
                         ephemeral=True
                     )
                     self.view.stop()
+                    await asyncio.sleep(1.5)
                     await self.cog.bot.close()
 
                 else:
-                    await interaction.followup.send(
-                        f"⏳ **Initiating Render Shutdown for '{selected}'...** Suspending service via API.",
-                        ephemeral=True
-                    )
                     from database.failover import suspend_render_service
                     try:
                         res = await suspend_render_service(selected)
-                        status_str = "✅ Service suspended via API." if res else "⚠️ API call returned false or service ID not found."
+                        status_str = f"✅ **Successfully Suspended!** Render service `{selected}` has been suspended via API." if res else f"⚠️ API call returned false or service ID for `{selected}` not found."
                     except Exception as e:
                         status_str = f"❌ Error: {e}"
 
                     await interaction.followup.send(
-                        f"🛑 **Render ({selected}) Shutdown Result:** {status_str}\nClosing bot process instance...",
+                        f"🛑 **Render ({selected}) Shutdown Result:**\n{status_str}\n\nClosing process instance...",
                         ephemeral=True
                     )
                     self.view.stop()
+                    await asyncio.sleep(1.5)
                     await self.cog.bot.close()
 
         class StopPlatformView(discord.ui.View):
@@ -750,6 +745,156 @@ class AdminCog(commands.Cog):
         )
         embed.set_footer(text="The Richmen's · System Backend Control")
         await ctx.respond(embed=embed, view=StopPlatformView(self), ephemeral=True)
+
+    # ── /start ────────────────────────────────────────────────
+
+    @discord.slash_command(
+        name="start",
+        description="Backend platform startup control. Restricted role required.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
+    async def start(self, ctx: discord.ApplicationContext) -> None:
+        """
+        Backend platform startup control.
+        Restricted exclusively to role ID 1509846652733886556. Not even Godfather can bypass.
+        Provides interactive dropdown choice to unsuspend/resume Render cloud nodes.
+        """
+        # Strict role requirement check — NOT EVEN GODFATHER CAN BYPASS UNLESS THEY HAVE THE ROLE
+        if not has_stop_role(ctx.author):
+            log.warning(f"Unauthorized /start attempt by {ctx.author} ({ctx.author.id})")
+            await ctx.respond(
+                "❌ **Access Denied.** You do not have the required role (`1509846652733886556`) to use this backend startup control.",
+                ephemeral=True
+            )
+            return
+
+        class StartPlatformSelect(discord.ui.Select):
+            def __init__(self, cog: "AdminCog"):
+                options = [
+                    discord.SelectOption(
+                        label="Render Main (Account 1)",
+                        value="render-main",
+                        description="Resume render-main container service via Render API",
+                        emoji="⚡",
+                    ),
+                    discord.SelectOption(
+                        label="Render Secondary (Account 2)",
+                        value="render-secondary",
+                        description="Resume render-secondary container service via Render API",
+                        emoji="⚡",
+                    ),
+                    discord.SelectOption(
+                        label="Render Baddy (Account 3)",
+                        value="render-baddy",
+                        description="Resume render-baddy container service via Render API",
+                        emoji="⚡",
+                    ),
+                    discord.SelectOption(
+                        label="Render Micheal (Account 4)",
+                        value="render-micheal",
+                        description="Resume render-micheal container service via Render API",
+                        emoji="⚡",
+                    ),
+                    discord.SelectOption(
+                        label="All Render Cloud Nodes",
+                        value="all-render",
+                        description="Resume ALL 4 Render account services via API",
+                        emoji="🌐",
+                    ),
+                    discord.SelectOption(
+                        label="Local Host Machine",
+                        value="local",
+                        description="Informational guide for local host machine launch",
+                        emoji="💻",
+                    ),
+                ]
+                super().__init__(
+                    placeholder="Select hosting platform/instance to start...",
+                    min_values=1,
+                    max_values=1,
+                    options=options,
+                    row=0,
+                )
+                self.cog = cog
+
+            async def callback(self, interaction: discord.Interaction):
+                if not has_stop_role(interaction.user):
+                    await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
+                    return
+
+                selected = self.values[0]
+                await interaction.response.defer(ephemeral=True)
+
+                if selected == "local":
+                    await interaction.followup.send(
+                        "ℹ️ **Local Host Machine Startup Notice:**\nLocal instances must be launched directly on your computer terminal via `python main.py`.",
+                        ephemeral=True
+                    )
+                    self.view.stop()
+
+                elif selected == "all-render":
+                    from database.failover import resume_render_service
+                    nodes = ["render-main", "render-secondary", "render-baddy", "render-micheal"]
+                    results = []
+                    for node in nodes:
+                        try:
+                            res = await resume_render_service(node)
+                            results.append(f"• **{node}**: {'✅ Successfully Resumed' if res else '⚠️ Failed / Unconfigured'}")
+                        except Exception as e:
+                            results.append(f"• **{node}**: ❌ Error ({e})")
+
+                    res_msg = "\n".join(results)
+                    await interaction.followup.send(
+                        f"🟢 **Global Render Startup Summary:**\n{res_msg}\n\nServices are spinning up on Render Cloud!",
+                        ephemeral=True
+                    )
+                    self.view.stop()
+
+                else:
+                    from database.failover import resume_render_service
+                    try:
+                        res = await resume_render_service(selected)
+                        status_str = f"✅ **Successfully Resumed!** Render service `{selected}` is resuming via API." if res else f"⚠️ API call returned false or service ID for `{selected}` not found."
+                    except Exception as e:
+                        status_str = f"❌ Error: {e}"
+
+                    await interaction.followup.send(
+                        f"🟢 **Render ({selected}) Startup Result:**\n{status_str}",
+                        ephemeral=True
+                    )
+                    self.view.stop()
+
+        class StartPlatformView(discord.ui.View):
+            def __init__(self, cog: "AdminCog"):
+                super().__init__(timeout=60)
+                self.cog = cog
+                self.add_item(StartPlatformSelect(cog))
+
+            @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️", row=1)
+            async def cancel(self, button: discord.ui.Button, interaction: discord.Interaction):
+                if not has_stop_role(interaction.user):
+                    await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
+                    return
+                await interaction.response.send_message("❌ **Backend startup operation cancelled.**", ephemeral=True)
+                self.stop()
+
+        embed = discord.Embed(
+            title="⚡  BACKEND PLATFORM STARTUP CONTROL",
+            description=(
+                "**Select the target hosting platform or node to start/resume:**\n\n"
+                "• **⚡ Render Main (Account 1)**: Resume render-main cloud container service.\n"
+                "• **⚡ Render Secondary (Account 2)**: Resume render-secondary cloud container service.\n"
+                "• **⚡ Render Baddy (Account 3)**: Resume render-baddy cloud container service.\n"
+                "• **⚡ Render Micheal (Account 4)**: Resume render-micheal cloud container service.\n"
+                "• **🌐 All Render Cloud Nodes**: Resume services across ALL 4 Render accounts.\n"
+                "• **💻 Local (Host Machine)**: Instructions for local host machine process launch.\n\n"
+                "*Notice: Restricted exclusively to role `1509846652733886556`. Visible ONLY to you.*"
+            ),
+            colour=0x2ECC71,
+        )
+        embed.set_footer(text="The Richmen's · System Backend Control")
+        await ctx.respond(embed=embed, view=StartPlatformView(self), ephemeral=True)
+
 
 
 
