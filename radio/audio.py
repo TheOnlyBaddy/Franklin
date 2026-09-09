@@ -68,7 +68,7 @@ def clean_song_title(title: str) -> str:
 
 # Primary yt-dlp extraction options (direct audio stream)
 YTDL_OPTIONS = {
-    "format": "bestaudio/best/b",
+    "format": "bestaudio/best",
     "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
     "restrictfilenames": True,
     "noplaylist": True,
@@ -80,13 +80,14 @@ YTDL_OPTIONS = {
     "logger": YTDLLogger(),
     "default_search": "ytsearch",
     "source_address": "0.0.0.0",  # Bind to IPv4
+    "js_runtimes": {"node": {}},
     "extractor_args": {
         "youtube": {
-            # Use TV & Creator endpoints to bypass cloud/datacenter IP bot detection on Render/AWS
-            "player_client": ["tv_embedded", "android_creator", "android", "web"],
+            "player_client": ["android", "web"],
         }
     },
 }
+
 
 
 # Lightweight flat searcher (extracts YouTube search results without player bot challenges)
