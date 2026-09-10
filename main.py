@@ -558,10 +558,16 @@ class ArchitectBot(discord.Bot):
                 )
                 log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for live status telemetry")
             elif isinstance(original_error, ChannelRestrictionError):
-                is_music_cmd = ("music" in cmd_name or any(
-                    kw in cmd_name for kw in ("play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "leave", "records")
-                ))
-                if is_music_cmd:
+                if cmd_name == "tts":
+                    embed = discord.Embed(
+                        title="🗣️  TTS Command Restricted",
+                        description="The **`/tts`** command can only be used inside **Voice Channel text chats** while connected to voice.",
+                        colour=0xC9A84C,
+                    )
+                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channel text chats")
+                elif "music" in cmd_name or any(
+                    kw in cmd_name for kw in ("play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "leave", "records", "record")
+                ):
                     music_ch = None
                     music_ch_id = getattr(config.Channels, "MUSIC_COMMANDS", None) or getattr(config, "CHANNEL_MUSIC_COMMANDS", None)
                     if music_ch_id:
@@ -572,7 +578,7 @@ class ArchitectBot(discord.Bot):
                     mention = music_ch.mention if music_ch else "#music-commands"
                     embed = discord.Embed(
                         title="🎵  Music Command Restricted",
-                        description=f"Music commands can only be used in **Voice Channel text chats** or {mention}.",
+                        description=f"Music & Records commands can only be used in **Voice Channel text chats** or {mention}.",
                         colour=0xC9A84C,
                     )
                     log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channels / {mention}")
