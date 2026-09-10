@@ -558,19 +558,38 @@ class ArchitectBot(discord.Bot):
                 )
                 log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for live status telemetry")
             elif isinstance(original_error, ChannelRestrictionError):
-                butler_ch = None
-                if config.Channels.BUTLER_COMMANDS:
-                    butler_ch = ctx.guild.get_channel(config.Channels.BUTLER_COMMANDS)
-                if not butler_ch:
-                    butler_ch = discord.utils.get(ctx.guild.text_channels, name="butler-commands")
-                
-                mention = butler_ch.mention if butler_ch else "#butler-commands"
-                embed = discord.Embed(
-                    title="🤖  Command Restricted",
-                    description=f"Bot commands can only be used in the {mention} channel.",
-                    colour=0xC9A84C,
-                )
-                log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel restricted: bot commands must be executed in {mention}")
+                is_music_cmd = ("music" in cmd_name or any(
+                    kw in cmd_name for kw in ("play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "leave", "records")
+                ))
+                if is_music_cmd:
+                    music_ch = None
+                    music_ch_id = getattr(config.Channels, "MUSIC_COMMANDS", None) or getattr(config, "CHANNEL_MUSIC_COMMANDS", None)
+                    if music_ch_id:
+                        music_ch = ctx.guild.get_channel(music_ch_id)
+                    if not music_ch:
+                        music_ch = discord.utils.get(ctx.guild.text_channels, name="music-commands") or discord.utils.get(ctx.guild.text_channels, name="the-deck")
+
+                    mention = music_ch.mention if music_ch else "#music-commands"
+                    embed = discord.Embed(
+                        title="🎵  Music Command Restricted",
+                        description=f"Music commands can only be used in **Voice Channel text chats** or {mention}.",
+                        colour=0xC9A84C,
+                    )
+                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channels / {mention}")
+                else:
+                    butler_ch = None
+                    if config.Channels.BUTLER_COMMANDS:
+                        butler_ch = ctx.guild.get_channel(config.Channels.BUTLER_COMMANDS)
+                    if not butler_ch:
+                        butler_ch = discord.utils.get(ctx.guild.text_channels, name="butler-commands")
+
+                    mention = butler_ch.mention if butler_ch else "#butler-commands"
+                    embed = discord.Embed(
+                        title="🤖  Command Restricted",
+                        description=f"Bot commands can only be used in the {mention} channel.",
+                        colour=0xC9A84C,
+                    )
+                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel restricted: bot commands must be executed in {mention}")
             elif isinstance(original_error, StaffRestrictionError):
                 embed = permission_denied_embed(
                     command_name=cmd_name,
