@@ -254,5 +254,63 @@ class UtilityCog(commands.Cog):
         except discord.Forbidden:
             await ctx.respond(f"❌ Could not DM **{member.display_name}** — they may have DMs disabled.", ephemeral=True)
 
+    # ── /pfp & /avatar ────────────────────────────────────────
+
+    @discord.slash_command(
+        name="pfp",
+        description="Display a member's profile picture / avatar.",
+    )
+    async def pfp(
+        self,
+        ctx: discord.ApplicationContext,
+        member: discord.Option(discord.Member, "Member whose PFP to view (default: yourself)", required=False, default=None),
+    ) -> None:
+        """Display high-resolution profile picture for a member."""
+        await ctx.defer(ephemeral=False)
+
+        target = member or ctx.author
+
+        if not target.display_avatar:
+            await ctx.respond("❌ Member does not have an avatar.", ephemeral=True)
+            return
+
+        avatar_url = target.display_avatar.with_size(1024).url
+
+        embed = discord.Embed(
+            title=f"🖼️  {target.display_name}'s Profile Picture",
+            colour=0xC9A84C,
+        )
+        embed.set_image(url=avatar_url)
+
+        png_url = target.display_avatar.with_format("png").with_size(1024).url
+        jpg_url = target.display_avatar.with_format("jpeg").with_size(1024).url
+        webp_url = target.display_avatar.with_format("webp").with_size(1024).url
+
+        format_links = f"[PNG]({png_url}) • [JPG]({jpg_url}) • [WEBP]({webp_url})"
+        if target.display_avatar.is_animated():
+            gif_url = target.display_avatar.with_format("gif").with_size(1024).url
+            format_links += f" • [GIF]({gif_url})"
+
+        embed.description = f"**Download Formats:** {format_links}"
+        embed.set_footer(text="The Richmen's Estate · Utility Core")
+
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="Open High-Res PFP", url=avatar_url, emoji="🖼️"))
+
+        await ctx.respond(embed=embed, view=view)
+
+    @discord.slash_command(
+        name="avatar",
+        description="Display a member's profile picture / avatar.",
+    )
+    async def avatar(
+        self,
+        ctx: discord.ApplicationContext,
+        member: discord.Option(discord.Member, "Member whose avatar to view (default: yourself)", required=False, default=None),
+    ) -> None:
+        """Alias for /pfp command."""
+        await self.pfp(ctx, member)
+
+
 def setup(bot: discord.Bot):
     bot.add_cog(UtilityCog(bot))
