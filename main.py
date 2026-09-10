@@ -266,6 +266,7 @@ COGS = [
     "cogs.music",
     "cogs.auto_poster",
     "cogs.channel_guide",
+    "cogs.channel_guard",
 ]
 
 COG_LABELS = {
@@ -299,6 +300,7 @@ COG_LABELS = {
     "cogs.music":         ("📻", "Music Controller"),
     "cogs.auto_poster":   ("📢", "Auto Poster"),
     "cogs.channel_guide": ("🗺️ ", "Channel Guide"),
+    "cogs.channel_guard": ("🛡️", "Channel Guard"),
 }
 
 
