@@ -706,45 +706,52 @@ async def main() -> None:
                 return True
 
         cmd_name = str(ctx.command).lower() if hasattr(ctx, "command") and ctx.command else ""
+        ch_name = getattr(ctx.channel, "name", "").lower()
 
-        # Check if this is the bot-status channel
+        # 1. Pure status feed channel (no member commands allowed)
         is_bot_status_channel = False
         if config.Channels.BOT_STATUS and ctx.channel.id == config.Channels.BOT_STATUS:
             is_bot_status_channel = True
-        elif hasattr(ctx.channel, "name") and ctx.channel.name and "bot-status" in ctx.channel.name.lower():
+        elif "bot-status" in ch_name:
             is_bot_status_channel = True
 
-        # In bot-status channel: pure status feed channel (no commands allowed)
         if is_bot_status_channel:
             raise StatusOnlyChannelError()
 
-        # Exempt Voice Channel built-in text chats (for TTS, GTA V Music Radio, and Franklin Records /music)
+        # 2. Pure guide channels (no member commands allowed)
+        music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO
+        if (music_info_ch_id and ctx.channel.id == music_info_ch_id) or ("music-commands-info" in ch_name):
+            raise ChannelRestrictionError()
+
+        setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO
+        if (setup_info_ch_id and ctx.channel.id == setup_info_ch_id) or ("setup-lounge-info" in ch_name):
+            raise ChannelRestrictionError()
+
+        # 3. /tts (Text-to-Speech): Strictly restricted to Voice Channel text chats
+        if cmd_name == "tts":
+            if isinstance(ctx.channel, discord.VoiceChannel):
+                return True
+            raise ChannelRestrictionError()
+
+        # 4. /music & /records (Franklin Records): Restricted to #music-commands / #the-deck or Voice Channel chats
+        is_music_cmd = ("music" in cmd_name or cmd_name in (
+            "records", "record", "play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "leave"
+        ))
+        if is_music_cmd:
+            music_ch_id = getattr(config.Channels, "MUSIC_COMMANDS", None) or getattr(config, "CHANNEL_MUSIC_COMMANDS", None)
+            if (music_ch_id and ctx.channel.id == music_ch_id) or ("music-commands" in ch_name or "the-deck" in ch_name):
+                return True
+            if isinstance(ctx.channel, discord.VoiceChannel):
+                return True
+            raise ChannelRestrictionError()
+
+        # 5. Exempt Voice Channel built-in text chats for in-voice commands
         if isinstance(ctx.channel, discord.VoiceChannel):
             return True
 
-        # In #music-commands-info: pure guide channel (no member commands allowed)
-        music_info_ch_id = config.Channels.MUSIC_COMMANDS_INFO
-        if (music_info_ch_id and ctx.channel.id == music_info_ch_id) or ("music-commands-info" in getattr(ctx.channel, "name", "").lower()):
-            raise ChannelRestrictionError()
-
-        # In #setup-lounge-info: pure guide channel (no member commands allowed)
-        setup_info_ch_id = config.Channels.SETUP_LOUNGE_INFO
-        if (setup_info_ch_id and ctx.channel.id == setup_info_ch_id) or ("setup-lounge-info" in getattr(ctx.channel, "name", "").lower()):
-            raise ChannelRestrictionError()
-
-        if cmd_name in [
-            "new", "play", "pause", "resume", "skip", "stop", "queue", "nowplaying",
-            "leave", "tts", "records", "record", "music", "analytics", "estateanalytics",
-            "autopost"
-        ] or "music" in cmd_name:
-            return True
-
-        # Check if Butler Commands channel
+        # 6. Standard Franklin commands: Restricted to #butler-commands
         butler_ch_id = config.Channels.BUTLER_COMMANDS
-        if butler_ch_id and ctx.channel.id == butler_ch_id:
-            return True
-
-        if hasattr(ctx.channel, "name") and ctx.channel.name and "butler-commands" in ctx.channel.name.lower():
+        if (butler_ch_id and ctx.channel.id == butler_ch_id) or ("butler-commands" in ch_name):
             return True
 
         # If it doesn't match, raise the restriction error
