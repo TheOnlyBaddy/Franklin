@@ -242,6 +242,8 @@ class LevelingCog(commands.Cog):
 
         if new_level > old_level:
             await self._handle_level_up(message.author, message.guild, new_level)
+        else:
+            await self._sync_member_level_role(message.author, message.guild, new_level)
 
     async def _auto_spam_warn(self, message: discord.Message) -> None:
         """Issues an automatic warning for spam detection."""
@@ -335,6 +337,29 @@ class LevelingCog(commands.Cog):
                     await channel.send(embed=embed)
                 except discord.HTTPException as e:
                     log.error(f"Failed to send level-up message: {e}")
+
+    async def _sync_member_level_role(self, member: discord.Member, guild: discord.Guild, level: int) -> None:
+        """Ensures member has the exact rank role corresponding to their level, regardless of leaderboard position."""
+        target_role_id, target_role_name = role_for_level(level)
+        target_role = guild.get_role(target_role_id)
+
+        roles_to_remove = [
+            guild.get_role(rid)
+            for rid in ALL_RANK_ROLE_IDS
+            if rid != target_role_id
+        ]
+        roles_to_remove = [r for r in roles_to_remove if r and r in member.roles]
+
+        try:
+            if roles_to_remove:
+                await member.remove_roles(*roles_to_remove, reason="Level role synchronization")
+            if target_role and target_role not in member.roles:
+                await member.add_roles(target_role, reason=f"Level role assignment for Level {level}")
+                log.info(f"Assigned level role '{target_role_name}' to {member.display_name} (Level {level})")
+        except discord.Forbidden:
+            log.error(f"Missing permissions to manage level roles for {member}")
+        except discord.HTTPException as e:
+            log.error(f"Failed to sync level roles for {member}: {e}")
 
     async def _send_levelup_dm(self, member: discord.Member, level: int, role_name: str) -> None:
         """Send a level-up DM to the member when they earn a new rank title."""
@@ -593,6 +618,40 @@ class LevelingCog(commands.Cog):
             ephemeral=True,
         )
         log.info(f"{ctx.author} reset {member}'s XP")
+
+    # ── /xp syncall ───────────────────────────────────────────
+
+    @xp_admin.command(name="syncall", description="Sync level roles for ALL server members based on their XP. Staff only.")
+    @is_staff()
+    async def syncall_roles(self, ctx: discord.ApplicationContext) -> None:
+        """Scan all server members and synchronize their level roles based on earned XP."""
+        await ctx.defer(ephemeral=True)
+
+        async with await get_session() as session:
+            result = await session.execute(
+                select(MemberXP).where(MemberXP.guild_id == ctx.guild.id)
+            )
+            all_records = result.scalars().all()
+
+        if not all_records:
+            await ctx.respond("❌ No XP data records found in database.", ephemeral=True)
+            return
+
+        synced_count = 0
+        for record in all_records:
+            member = ctx.guild.get_member(record.user_id)
+            if not member:
+                continue
+
+            level = level_from_xp(record.total_xp)
+            await self._sync_member_level_role(member, ctx.guild, level)
+            synced_count += 1
+
+        await ctx.respond(
+            f"✅ Successfully synchronized level roles for **{synced_count}** members across the server!",
+            ephemeral=True,
+        )
+        log.info(f"{ctx.author} ran /xp syncall — synchronized {synced_count} members")
 
 
 def setup(bot: discord.Bot):
