@@ -118,6 +118,84 @@ class TTSCog(commands.Cog):
         self.sessions: dict[int, TTSSession] = {}
         self.user_voices: dict[int, str] = {}  # user_id -> voice_code
 
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        """Load saved per-user TTS voice preferences on bot startup."""
+        await self._load_user_voices()
+
+    # ── Database & Persistent Storage ─────────────────────────────
+
+    async def _load_user_voices(self) -> None:
+        """Load saved per-user TTS voice preferences from PostgreSQL DB and local JSON backup."""
+        # 1. Load from local JSON backup first
+        json_path = os.path.join("database", "tts_voices.json")
+        if os.path.exists(json_path):
+            try:
+                import json
+                with open(json_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    for k, v in data.items():
+                        self.user_voices[int(k)] = v
+                log.info(f"Loaded {len(data)} user TTS voice preferences from local JSON.")
+            except Exception as e:
+                log.warning(f"Could not load local TTS voices JSON: {e}")
+
+        # 2. Sync from PostgreSQL database if configured
+        try:
+            from database.db import get_session
+            from database.models import UserTTSVoice
+            from sqlalchemy import select
+
+            async with get_session() as session:
+                res = await session.execute(select(UserTTSVoice))
+                records = res.scalars().all()
+                for r in records:
+                    self.user_voices[r.user_id] = r.voice_code
+                if records:
+                    log.info(f"Loaded {len(records)} user TTS voice preferences from Database.")
+        except Exception as e:
+            log.debug(f"Notice loading TTS voices from DB: {e}")
+
+    async def _save_user_voice(self, user_id: int, voice_code: str) -> None:
+        """Save a user's chosen TTS voice preference to PostgreSQL DB and local JSON backup."""
+        self.user_voices[user_id] = voice_code
+
+        # 1. Save to local JSON file
+        try:
+            import json
+            json_dir = "database"
+            os.makedirs(json_dir, exist_ok=True)
+            json_path = os.path.join(json_dir, "tts_voices.json")
+            data = {}
+            if os.path.exists(json_path):
+                try:
+                    with open(json_path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                except Exception:
+                    data = {}
+            data[str(user_id)] = voice_code
+            with open(json_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+        except Exception as e:
+            log.warning(f"Could not save TTS voice to local JSON: {e}")
+
+        # 2. Upsert to PostgreSQL database
+        try:
+            from database.db import get_session
+            from database.models import UserTTSVoice
+
+            async with get_session() as session:
+                rec = await session.get(UserTTSVoice, user_id)
+                if rec:
+                    rec.voice_code = voice_code
+                else:
+                    rec = UserTTSVoice(user_id=user_id, voice_code=voice_code)
+                    session.add(rec)
+                await session.commit()
+                log.info(f"Persisted TTS voice preference for user {user_id} -> {voice_code}")
+        except Exception as e:
+            log.debug(f"Notice persisting TTS voice to DB: {e}")
+
     def _clean_text(self, message: discord.Message) -> str:
         """Clean message content for smooth natural TTS reading."""
         text = message.content or ""
@@ -278,27 +356,31 @@ class TTSCog(commands.Cog):
             return
 
         session = self.sessions[member.guild.id]
-        if session.vc and session.vc.is_connected():
-            # Count human members in the bot's current VC
-            human_count = sum(1 for m in session.vc.channel.members if not m.bot)
-            if human_count == 0:
-                log.info(f"Auto-leaving empty VC '{session.vc.channel.name}' — no humans left.")
-                # Stop audio immediately and clear the queue
-                if session.vc.is_playing():
-                    session.vc.stop()
-                while not session.queue.empty():
-                    try:
-                        session.queue.get_nowait()
-                        session.queue.task_done()
-                    except asyncio.QueueEmpty:
-                        break
-                await self._stop_session(member.guild.id)
+        if session.vc and session.vc.is_connected() and session.vc.channel:
+            was_in = before.channel and before.channel.id == session.vc.channel.id
+            is_in = after.channel and after.channel.id == session.vc.channel.id
+
+            if not was_in and not is_in:
+                return
+
+            if was_in and not is_in:
+                human_count = sum(1 for m in session.vc.channel.members if not m.bot and m.id != member.id)
+                if human_count == 0:
+                    log.info(f"Auto-leaving empty VC '{session.vc.channel.name}' — no humans left.")
+                    if session.vc.is_playing():
+                        session.vc.stop()
+                    while not session.queue.empty():
+                        try:
+                            session.queue.get_nowait()
+                            session.queue.task_done()
+                        except asyncio.QueueEmpty:
+                            break
+                    await self._stop_session(member.guild.id)
 
     async def _stop_session(self, guild_id: int) -> None:
         """Cleanly disconnect and destroy TTS session."""
         if guild_id in self.sessions:
             session = self.sessions.pop(guild_id)
-            # Stop any currently playing audio
             if session.vc and session.vc.is_playing():
                 session.vc.stop()
             if session.worker_task and not session.worker_task.done():
@@ -321,10 +403,8 @@ class TTSCog(commands.Cog):
         """Change the personal TTS language/voice for the user."""
         await ctx.defer(ephemeral=True)
 
-        # Lookup either exact display name or code
         voice_code = TTS_LANGUAGES.get(language)
         if not voice_code:
-            # Fallback search if partial match
             match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
             if match:
                 voice_code = match
@@ -337,15 +417,16 @@ class TTSCog(commands.Cog):
 
         display_name = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
 
-        # Save this user's personal voice preference (per-user, not session-wide)
-        self.user_voices[ctx.author.id] = voice_code
+        # Persist this user's personal voice preference across reboots
+        await self._save_user_voice(ctx.author.id, voice_code)
 
         embed = discord.Embed(
             title="🌐  Personal TTS Voice Set",
             description=(
                 f"Your narrator voice is now set to **{display_name}**! 🎙️\n\n"
                 f"• Whenever **you** type in VC chat, everyone will hear your words spoken in **{display_name}**.\n"
-                f"• Other members will continue speaking in their own chosen languages."
+                f"• Other members will continue speaking in their own chosen languages.\n"
+                f"• *Your preference is permanently saved across sessions.*"
             ),
             colour=0xC9A84C,
         )
@@ -431,7 +512,7 @@ class TTSCog(commands.Cog):
             )
             return
 
-        # If user passed a language, update personal preference
+        # If user passed a language, persist personal preference
         voice_desc = None
         if language:
             voice_code = TTS_LANGUAGES.get(language)
@@ -440,7 +521,7 @@ class TTSCog(commands.Cog):
                 if match:
                     voice_code = match
             if voice_code:
-                self.user_voices[ctx.author.id] = voice_code
+                await self._save_user_voice(ctx.author.id, voice_code)
                 voice_desc = next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
 
         # Check if bot is already connected to voice in this guild
@@ -483,7 +564,7 @@ class TTSCog(commands.Cog):
 
         if not vc or not vc.is_connected():
             try:
-                vc = await target_vc.connect(timeout=15.0, reconnect=True)
+                vc = await target_vc.connect(timeout=15.0, reconnect=True, self_deaf=True)
             except Exception as e:
                 ctx.action_denied = True
                 log.error(f"❌ [FAILED] /tts to connect to VC '{target_vc.name}': {e}")
@@ -537,7 +618,7 @@ class TTSCog(commands.Cog):
                 if match:
                     voice_code = match
             if voice_code and author_id:
-                self.user_voices[author_id] = voice_code
+                await self._save_user_voice(author_id, voice_code)
 
         vc = target_vc.guild.voice_client
         if vc and vc.is_connected() and guild_id in self.sessions:
@@ -555,7 +636,7 @@ class TTSCog(commands.Cog):
 
         if not vc or not vc.is_connected():
             try:
-                vc = await target_vc.connect(timeout=15.0, reconnect=True)
+                vc = await target_vc.connect(timeout=15.0, reconnect=True, self_deaf=True)
             except Exception as e:
                 log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
                 return False

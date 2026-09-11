@@ -587,9 +587,12 @@ PANELS = [
         _panel(
             "✨  𝐆𝐄𝐍𝐄𝐑𝐀𝐋 𝐈𝐍𝐓𝐄𝐑𝐄𝐒𝐓𝐒",
             (
-                "*Select the societies and clubs you wish to join within the Estate. Expand your presence across multiple circles.*\n\n"
+                "*Select the societies and clubs you wish to join within the Estate. Claiming a role unlocks access to dedicated category channels and lounges.*\n\n"
                 "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "💼 `AVAILABLE GROUPS` — Broadcasters, Setup Barons, and Gamers."
+                "🔓 **ROLE UNLOCKS & PERKS:**\n"
+                "• 🎮 **Gamer** ➔ Unlocks the **Gaming Floor** & squad LFG lobbies\n"
+                "• 🎙️ **The Broadcaster** ➔ Unlocks stream promotion in `#content-creators` & broadcasting chat\n"
+                "• 🖥️ **The Setup Baron** ➔ Unlocks battlestation showcases in `#battlestation-setups` & PC hardware chat"
             ),
         ),
         build_interest_view,
@@ -598,9 +601,12 @@ PANELS = [
         _panel(
             "🎮  𝐆𝐀𝐌𝐄 𝐓𝐈𝐓𝐋𝐄𝐒",
             (
-                "*Unlock access to specific gaming divisions. Selecting a title automatically assigns the Gamer role and opens your rank dashboard.*\n\n"
+                "*Unlock access to specific gaming divisions. Selecting a title automatically assigns the Gamer role and opens your interactive rank selector.*\n\n"
                 "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "🏆 `ACTIVE LOBBIES` — Grand Theft Auto, Valorant, and Minecraft."
+                "🔓 **ROLE UNLOCKS & PERKS:**\n"
+                "• 🚗 **Grand Theft Auto** ➔ Unlocks GTA category channels, heist squad LFG & rank selector\n"
+                "• 🎯 **Valorant** ➔ Unlocks Valorant category channels, comp squad LFG, clips & rank selector\n"
+                "• ⛏️ **Minecraft** ➔ Unlocks Minecraft category channels, SMP server info & rank selector"
             ),
             0x3498DB,
         ),
@@ -612,7 +618,15 @@ PANELS = [
             (
                 "*Specify the hardware platforms you game, create, or develop on. Multiple platform tags are permitted.*\n\n"
                 "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "🖥️ `HARDWARE DEPARTMENTS` — PC, PlayStation, Xbox, Nintendo, Mac, Linux, and Mobile."
+                "🔓 **ROLE UNLOCKS & PERKS:**\n"
+                "• 🖥️ **PC Master Race** ➔ Displays PC badge & enables PC hardware/LFG ping compatibility\n"
+                "• 🎮 **PlayStation Nation** ➔ Displays PlayStation badge & enables PSN gaming/LFG ping compatibility\n"
+                "• 🟢 **Xbox Legion** ➔ Displays Xbox badge & enables Xbox gaming/LFG ping compatibility\n"
+                "• 🔴 **Nintendo Empire** ➔ Displays Switch badge & enables Nintendo gaming/LFG ping compatibility\n"
+                "• 🍎 **Mac Society** ➔ Displays Mac badge & enables Apple hardware/gaming chat\n"
+                "• 🐧 **Linux Order** ➔ Displays Linux badge & enables open-source/gaming discussion\n"
+                "• 📱 **Mobile Clan** ➔ Displays Mobile badge & enables mobile gaming/LFG compatibility\n"
+                "• 🕹️ **Handheld Guild** ➔ Displays Handheld badge & enables Steam Deck/ROG Ally gaming chat"
             ),
             0x5865F2,
         ),
@@ -622,9 +636,16 @@ PANELS = [
         _panel(
             "🌍  𝐓𝐇𝐄 𝐒𝐄𝐀𝐒 & 𝐎𝐂𝐄𝐀𝐍𝐒",
             (
-                "*Select the geographical ocean or sea of your residency. Only one active regional sea can be assigned at a time.*\n\n"
+                "*Select the geographical region of your residency for timezone & match coordination. Choose one option.*\n\n"
                 "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "🌊 `THE SEAS` — East Blue, North Blue, West Blue, South Blue, African Sea, Middle Blue, and Grand Line."
+                "🔓 **ROLE UNLOCKS & PERKS:**\n"
+                "• 🌊 **East Blue** ➔ US East / North America regional timezone tag & match pairing\n"
+                "• ❄️ **North Blue** ➔ Europe regional timezone tag & match pairing\n"
+                "• 🌅 **West Blue** ➔ US West / Pacific regional timezone tag & match pairing\n"
+                "• 🌿 **South Blue** ➔ South America / Oceania regional timezone tag & match pairing\n"
+                "• 🌍 **African Sea** ➔ Africa regional timezone tag & match pairing\n"
+                "• 🌙 **Middle Blue** ➔ Middle East regional timezone tag & match pairing\n"
+                "• 🌊 **Grand Line** ➔ Asia / Global regional timezone tag & match pairing"
             ),
             0x57F287,
         ),
@@ -632,11 +653,16 @@ PANELS = [
     ),
     (
         _panel(
-            "📣  <b>𝐍𝝝𝐓𝐈𝐅𝐈𝐂𝐀𝐓𝐈𝝝𝐍 𝐏𝐈𝐍𝐆𝐒</b>",
+            "📣  𝐍𝐎𝐓𝐈𝐅𝐈𝐂𝐀𝐓𝐈𝐎𝐍 𝐏𝐈𝐍𝐆𝐒",
             (
-                "*Subscribe to direct announcements and updates. Customize which events notify your terminal.*\n\n"
+                "*Subscribe to direct announcements and updates. Customize which notifications reach your terminal.*\n\n"
                 "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "🔔 `DISPATCH LIST` — Server Announcements, Prizes, Creator Feeds, Events, and Tournaments."
+                "🔓 **ROLE UNLOCKS & PERKS:**\n"
+                "• 📣 **Empire Announcements** ➔ Opt-in pings for executive updates, server expansions & news\n"
+                "• 🎁 **Prize Notifications** ➔ Opt-in pings for Nitro raffles, game key drops & giveaways\n"
+                "• 📺 **Creator Notifications** ➔ Opt-in pings when partner creators go live or drop videos\n"
+                "• 🎉 **Event Notifications** ➔ Opt-in pings for community game nights, movie nights & events\n"
+                "• 🏆 **Tournament Notifications** ➔ Opt-in pings for esports tournaments & leaderboard competitions"
             ),
             0xFEE75C,
         ),
@@ -644,11 +670,13 @@ PANELS = [
     ),
     (
         _panel(
-            "🔞  𝐀𝐆𝐄 𝐃𝐄𝐂𝐋𝐀𝐑𝐀𝐓𝐈𝝝𝐍",
+            "🔞  𝐀𝐆𝐄 𝐃𝐄𝐂𝐋𝐀𝐑𝐀𝐓𝐈𝐎𝐍",
             (
                 "*Declare your age bracket for access to maturity-restricted lounges. Choose one option.*\n\n"
                 "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "🔞 `ACCESS BRACKET` — Adult (18+) or Minor (18-)."
+                "🔓 **ROLE UNLOCKS & PERKS:**\n"
+                "• 🧒 **18+** ➔ Unlocks full access to 18+ mature lounges & adult discussion suites\n"
+                "• 🔞 **18-** ➔ Assigns standard resident access without 18+ mature lounges"
             ),
             0xED4245,
         ),
@@ -658,9 +686,12 @@ PANELS = [
         _panel(
             "⚧️  𝐆𝐄𝐍𝐃𝐄𝐑 𝐈𝐃𝐄𝐍𝐓𝐈𝐓𝐘",
             (
-                "*Select your gender identity to personalize your resident credentials. Choose one option.*\n\n"
+                "*Select your gender identity to personalize your resident credentials on your member profile. Choose one option.*\n\n"
                 "**━━━━━━━━━━━━━━━━━━━━━━**\n"
-                "⚧️ `IDENTITY TAGS` — Male, Female, or Rather Not Say."
+                "🔓 **ROLE UNLOCKS & PERKS:**\n"
+                "• ♂️ **Male** ➔ Adds Male identity badge to your member profile\n"
+                "• ♀️ **Female** ➔ Adds Female identity badge to your member profile\n"
+                "• 🤫 **Rather Not Say** ➔ Keeps gender identity private on your member profile"
             ),
             0xED49A8,
         ),

@@ -104,6 +104,7 @@ class RadioStationBot(discord.Bot):
 
     def __init__(self, station_config: dict):
         intents = discord.Intents.default()
+        intents.members = True
         intents.voice_states = True
         intents.guilds = True
         intents.message_content = True
@@ -191,7 +192,7 @@ class RadioStationBot(discord.Bot):
                         pass
 
             try:
-                self.voice_client = await channel.connect(reconnect=True, timeout=20.0)
+                self.voice_client = await channel.connect(reconnect=True, timeout=20.0, self_deaf=True)
                 # Deafen radio bot in voice channel to save bandwidth and prevent audio capture
                 if channel.guild:
                     try:
@@ -232,7 +233,7 @@ class RadioStationBot(discord.Bot):
                 continue
             if leaving_member_id and m.id == leaving_member_id:
                 continue
-            if m.voice and m.voice.channel and m.voice.channel.id == self.channel_id:
+            if m.voice is None or (m.voice.channel and m.voice.channel.id == self.channel_id):
                 count += 1
         return count
 

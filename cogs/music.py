@@ -191,7 +191,7 @@ class FranklinRecordsPlayer:
 
             # Connect cleanly using target_channel on FranklinRecordsBot
             try:
-                self.voice_client = await target_channel.connect(reconnect=True, timeout=20.0)
+                self.voice_client = await target_channel.connect(reconnect=True, timeout=20.0, self_deaf=True)
                 if target_channel.guild:
                     try:
                         await target_channel.guild.change_voice_state(channel=target_channel, self_mute=False, self_deaf=True)
@@ -487,7 +487,7 @@ class FranklinRecordsPlayer:
                 continue
             if leaving_member_id and m.id == leaving_member_id:
                 continue
-            if m.voice and m.voice.channel and m.voice.channel.id == self.current_channel.id:
+            if m.voice is None or (m.voice.channel and m.voice.channel.id == self.current_channel.id):
                 count += 1
         return count
 
@@ -516,6 +516,7 @@ class FranklinRecordsBot(discord.Bot):
 
     def __init__(self, token: str):
         intents = discord.Intents.default()
+        intents.members = True
         intents.voice_states = True
         intents.guilds = True
         intents.message_content = True

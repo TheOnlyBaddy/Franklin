@@ -297,3 +297,15 @@ class HostTelemetry(Base):
     seconds_this_month: Mapped[int]  = mapped_column(BigInteger, default=0, nullable=False)
     month_key: Mapped[str]           = mapped_column(String(16), nullable=False)  # e.g. "2026-09"
     last_heartbeat: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+
+# ── User TTS Voice Preferences ────────────────────────────────
+class UserTTSVoice(Base):
+    __tablename__ = "user_tts_voices"
+
+    user_id: Mapped[int]        = mapped_column(BigInteger, primary_key=True)
+    voice_code: Mapped[str]     = mapped_column(String(128), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), onupdate=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<UserTTSVoice user={self.user_id} voice={self.voice_code}>"
