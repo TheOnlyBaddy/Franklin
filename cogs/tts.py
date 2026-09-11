@@ -146,7 +146,7 @@ class TTSCog(commands.Cog):
             from database.models import UserTTSVoice
             from sqlalchemy import select
 
-            async with get_session() as session:
+            async with await get_session() as session:
                 res = await session.execute(select(UserTTSVoice))
                 records = res.scalars().all()
                 for r in records:
@@ -184,7 +184,7 @@ class TTSCog(commands.Cog):
             from database.db import get_session
             from database.models import UserTTSVoice
 
-            async with get_session() as session:
+            async with await get_session() as session:
                 rec = await session.get(UserTTSVoice, user_id)
                 if rec:
                     rec.voice_code = voice_code
@@ -564,7 +564,7 @@ class TTSCog(commands.Cog):
 
         if not vc or not vc.is_connected():
             try:
-                vc = await target_vc.connect(timeout=15.0, reconnect=True, self_deaf=True)
+                vc = await target_vc.connect(timeout=15.0, reconnect=True)
             except Exception as e:
                 ctx.action_denied = True
                 log.error(f"❌ [FAILED] /tts to connect to VC '{target_vc.name}': {e}")
@@ -636,7 +636,7 @@ class TTSCog(commands.Cog):
 
         if not vc or not vc.is_connected():
             try:
-                vc = await target_vc.connect(timeout=15.0, reconnect=True, self_deaf=True)
+                vc = await target_vc.connect(timeout=15.0, reconnect=True)
             except Exception as e:
                 log.error(f"Failed to connect to VC '{target_vc.name}': {e}")
                 return False

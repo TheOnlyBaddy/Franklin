@@ -191,7 +191,7 @@ class FranklinRecordsPlayer:
 
             # Connect cleanly using target_channel on FranklinRecordsBot
             try:
-                self.voice_client = await target_channel.connect(reconnect=True, timeout=20.0, self_deaf=True)
+                self.voice_client = await target_channel.connect(reconnect=True, timeout=20.0)
                 if target_channel.guild:
                     try:
                         await target_channel.guild.change_voice_state(channel=target_channel, self_mute=False, self_deaf=True)

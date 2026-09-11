@@ -192,7 +192,7 @@ class RadioStationBot(discord.Bot):
                         pass
 
             try:
-                self.voice_client = await channel.connect(reconnect=True, timeout=20.0, self_deaf=True)
+                self.voice_client = await channel.connect(reconnect=True, timeout=20.0)
                 # Deafen radio bot in voice channel to save bandwidth and prevent audio capture
                 if channel.guild:
                     try:
