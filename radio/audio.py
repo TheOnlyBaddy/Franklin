@@ -117,8 +117,8 @@ if os.path.exists(COOKIES_FILE):
 
 # FFmpeg streaming buffer options
 FFMPEG_OPTIONS = {
-    "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
-    "options": "-vn -b:a 128k",
+    "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -loglevel panic",
+    "options": "-vn -b:a 128k -loglevel panic",
 }
 
 ytdl = yt_dlp.YoutubeDL(YTDL_OPTIONS)

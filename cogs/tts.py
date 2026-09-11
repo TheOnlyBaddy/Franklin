@@ -277,7 +277,7 @@ class TTSCog(commands.Cog):
 
                 # Play audio via FFmpeg
                 try:
-                    audio_source = discord.FFmpegPCMAudio(temp_filename)
+                    audio_source = discord.FFmpegPCMAudio(temp_filename, options="-vn -loglevel panic")
                     session.vc.play(audio_source)
                 except Exception as play_err:
                     log.error(f"FFmpeg playback error (is ffmpeg installed and on PATH?): {play_err}")
@@ -290,7 +290,7 @@ class TTSCog(commands.Cog):
                     continue
 
                 # Wait for audio to finish playing
-                while session.vc.is_playing() or session.vc.is_paused():
+                while session.vc and session.vc.is_connected() and (session.vc.is_playing() or session.vc.is_paused()):
                     await asyncio.sleep(0.3)
 
                 session.last_spoken_time = time.time()
