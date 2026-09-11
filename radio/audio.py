@@ -117,7 +117,7 @@ if os.path.exists(COOKIES_FILE):
 
 # FFmpeg streaming buffer options for rock-solid HTTP/HTTPS cloud playback
 FFMPEG_OPTIONS = {
-    "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_at_eof 1 -reconnect_delay_max 5 -probesize 10M -analyzeduration 10M -loglevel panic",
+    "before_options": "-protocol_whitelist file,http,https,tcp,tls,crypto -reconnect 1 -reconnect_streamed 1 -reconnect_at_eof 1 -reconnect_delay_max 5 -probesize 10M -analyzeduration 10M -loglevel panic",
     "options": "-vn -ar 48000 -ac 2 -b:a 128k -loglevel panic",
 }
 
@@ -292,14 +292,17 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
 
 async def refresh_song_stream(song: Song) -> Song:
     """Re-extract stream URL right before playback if the URL might be expired or stale."""
-    if not song or not song.url:
+    if not song:
         return song
-    try:
-        fresh = await extract_song(song.url, song.requester)
-        if fresh and fresh.stream_url:
-            return fresh
-    except Exception as e:
-        log.debug(f"Stream URL refresh notice for '{song.title}': {e}")
+    if song.stream_url:
+        return song
+    if song.url:
+        try:
+            fresh = await extract_song(song.url, song.requester)
+            if fresh and fresh.stream_url:
+                return fresh
+        except Exception as e:
+            log.debug(f"Stream URL refresh notice for '{song.title}': {e}")
     return song
 
 
