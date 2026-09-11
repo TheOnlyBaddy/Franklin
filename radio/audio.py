@@ -115,10 +115,10 @@ if os.path.exists(COOKIES_FILE):
     YTDL_SEARCH_OPTIONS["cookiefile"] = COOKIES_FILE
     YTDL_FALLBACK_OPTIONS["cookiefile"] = COOKIES_FILE
 
-# FFmpeg streaming buffer options
+# FFmpeg streaming buffer options for rock-solid HTTP/HTTPS cloud playback
 FFMPEG_OPTIONS = {
-    "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -loglevel panic",
-    "options": "-vn -b:a 128k -loglevel panic",
+    "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_at_eof 1 -reconnect_delay_max 5 -probesize 10M -analyzeduration 10M -loglevel panic",
+    "options": "-vn -ar 48000 -ac 2 -b:a 128k -loglevel panic",
 }
 
 ytdl = yt_dlp.YoutubeDL(YTDL_OPTIONS)
@@ -288,6 +288,19 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
 
     log.error(f"Failed to extract song metadata for '{raw_query}' from all sources.")
     return None
+
+
+async def refresh_song_stream(song: Song) -> Song:
+    """Re-extract stream URL right before playback if the URL might be expired or stale."""
+    if not song or not song.url:
+        return song
+    try:
+        fresh = await extract_song(song.url, song.requester)
+        if fresh and fresh.stream_url:
+            return fresh
+    except Exception as e:
+        log.debug(f"Stream URL refresh notice for '{song.title}': {e}")
+    return song
 
 
 def create_audio_source(stream_url: str) -> discord.FFmpegPCMAudio:

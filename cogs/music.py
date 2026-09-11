@@ -12,7 +12,7 @@ from discord.ext import commands, tasks
 
 import config
 from radio.manager import get_radio_bot_by_channel, RadioControlView
-from radio.audio import extract_song, create_audio_source, Song
+from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song
 from utils.checks import is_staff
 
 log = logging.getLogger("architect")
@@ -263,6 +263,8 @@ class FranklinRecordsPlayer:
                     break
 
             try:
+                song = await refresh_song_stream(song)
+                self.current_song = song
                 source = create_audio_source(song.stream_url)
 
                 def after_playback(err):

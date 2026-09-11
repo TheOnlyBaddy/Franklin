@@ -11,7 +11,7 @@ import discord
 from discord.ext import commands, tasks
 
 import config
-from radio.audio import extract_song, create_audio_source, Song
+from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song
 
 log = logging.getLogger("architect")
 
@@ -376,6 +376,8 @@ class RadioStationBot(discord.Bot):
                     continue
 
                 try:
+                    song = await refresh_song_stream(song)
+                    self.current_song = song
                     source = create_audio_source(song.stream_url)
 
                     def after_playback(err):
