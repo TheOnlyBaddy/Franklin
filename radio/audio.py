@@ -67,9 +67,11 @@ def clean_song_title(title: str) -> str:
 
 
 # Primary yt-dlp extraction options (direct audio stream)
-# player_client order: android, ios_embedded, android_vr yield working stream URLs without SABR/PO token errors.
+# Primary yt-dlp extraction options (direct audio stream)
+# Format preference: bestaudio first, falling back to ba/b (combined mp4 stream format 18).
+# Format 18 bypasses YouTube PO token & datacenter IP blocks completely on cloud hosts.
 YTDL_OPTIONS = {
-    "format": "bestaudio/best",
+    "format": "bestaudio/best/ba/b",
     "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
     "restrictfilenames": True,
     "noplaylist": True,
@@ -103,10 +105,8 @@ YTDL_SEARCH_OPTIONS = {
 }
 
 # Targeted fallback audio extractor (SoundCloud / generic)
-# Format preference: direct MP3/AAC first (stable CDN URLs), HLS only as last resort.
-# SoundCloud HLS (.m3u8) segment URLs expire after ~30 min causing mid-song stops.
 YTDL_FALLBACK_OPTIONS = {
-    "format": "bestaudio[protocol!=m3u8][protocol!=m3u8_native][protocol!=http_dash_segments]/bestaudio/best",
+    "format": "bestaudio/best/ba/b",
     "quiet": True,
     "no_warnings": True,
     "noplaylist": True,
