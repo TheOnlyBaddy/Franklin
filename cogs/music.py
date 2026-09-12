@@ -228,7 +228,6 @@ class FranklinRecordsPlayer:
 
     async def _player_worker(self):
         """Continuous background worker that streams tracks from the queue."""
-        _retry_count = 0
         while True:
             self.next_song_event.clear()
 
@@ -237,10 +236,8 @@ class FranklinRecordsPlayer:
             elif self.queue:
                 song = self.queue.popleft()
                 self.current_song = song
-                _retry_count = 0
             else:
                 self.current_song = None
-                _retry_count = 0
                 await self._start_idle_disconnect()
                 while not self.queue and not (self.loop_mode and self.current_song):
                     await asyncio.sleep(1)
@@ -265,18 +262,19 @@ class FranklinRecordsPlayer:
                 else:
                     break
 
+            # Ensure any residual playback is stopped before starting a new track
+            if self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused()):
+                try:
+                    self.voice_client.stop()
+                    await asyncio.sleep(0.2)
+                except Exception:
+                    pass
+
             playback_error = [None]
             try:
                 song = await refresh_song_stream(song)
                 self.current_song = song
                 source = create_audio_source(song.stream_url)
-
-                if self.voice_client.is_playing() or self.voice_client.is_paused():
-                    try:
-                        self.voice_client.stop()
-                        await asyncio.sleep(0.3)
-                    except Exception:
-                        pass
 
                 def after_playback(err):
                     if err:
@@ -295,16 +293,18 @@ class FranklinRecordsPlayer:
 
             await self.next_song_event.wait()
 
-            # If the song stopped mid-play due to a stream error (and not 'Already playing' race condition),
-            # retry once with a fresh stream URL by pushing it back to the front of the queue.
-            is_already_playing_err = "already playing" in str(playback_error[0]).lower() if playback_error[0] else False
-            if playback_error[0] and not is_already_playing_err and self.current_song and _retry_count < 1:
-                log.info(f"Franklin Records: Stream error — retrying '{self.current_song.title}' with fresh URL (attempt {_retry_count + 1}/1)...")
-                self.current_song.stream_url = ""  # Clear stale URL so refresh_song_stream re-extracts
-                self.queue.appendleft(self.current_song)  # Re-queue at front
-                self.current_song = None
-                _retry_count += 1
-                continue
+            # If the song stopped mid-play due to a network stream error (not ClientException),
+            # retry once with a fresh stream URL using the song's own retry_count property.
+            if playback_error[0] and self.current_song and not isinstance(playback_error[0], discord.ClientException):
+                if getattr(self.current_song, "retry_count", 0) < 1:
+                    log.info(f"Franklin Records: Stream error — retrying '{self.current_song.title}' with fresh URL...")
+                    self.current_song.retry_count = getattr(self.current_song, "retry_count", 0) + 1
+                    self.current_song.stream_url = ""  # Clear stale URL so refresh_song_stream re-extracts
+                    self.queue.appendleft(self.current_song)  # Re-queue at front
+                    self.current_song = None
+                    continue
+                else:
+                    log.warning(f"Franklin Records: Max retries reached for '{self.current_song.title}', skipping track.")
 
     async def _broadcast_now_playing(self, song: Song):
         if not self.bound_text_channel:
