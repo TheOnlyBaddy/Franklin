@@ -380,9 +380,12 @@ class RadioStationBot(discord.Bot):
                     self.current_song = song
                     source = create_audio_source(song.stream_url)
 
+                    playback_error = [None]
+
                     def after_playback(err):
                         if err:
-                            log.error(f"[{self.station_name}] Playback error: {err}")
+                            log.warning(f"[{self.station_name}] Mid-song stop for '{song.title}': {err}")
+                            playback_error[0] = err
                         self.loop.call_soon_threadsafe(self.next_song_event.set)
 
                     self.voice_client.play(source, after=after_playback)
@@ -394,9 +397,18 @@ class RadioStationBot(discord.Bot):
                 except Exception as play_err:
                     log.error(f"[{self.station_name}] Error initiating stream for '{song.title}': {play_err}")
                     self.next_song_event.set()
+                    playback_error = [None]
 
                 # Wait until current track finishes
                 await self.next_song_event.wait()
+
+                # If the song stopped mid-play due to a stream error (e.g. expired CDN URL),
+                # clear the stale stream URL and retry once with a fresh extraction.
+                if playback_error[0] and self.current_song:
+                    log.info(f"[{self.station_name}] Retrying '{self.current_song.title}' with fresh stream URL...")
+                    self.current_song.stream_url = ""  # Force re-extraction on next loop
+                    song = self.current_song
+                    continue
         except asyncio.CancelledError:
             pass  # Clean shutdown — task was cancelled by close()
 

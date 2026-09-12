@@ -105,8 +105,10 @@ YTDL_SEARCH_OPTIONS = {
 }
 
 # Targeted fallback audio extractor (SoundCloud / generic)
+# Format preference: direct MP3/AAC first (stable CDN URLs), HLS only as last resort.
+# SoundCloud HLS (.m3u8) segment URLs expire after ~30 min causing mid-song stops.
 YTDL_FALLBACK_OPTIONS = {
-    "format": "bestaudio/best",
+    "format": "bestaudio[protocol!=m3u8][protocol!=m3u8_native][protocol!=http_dash_segments]/bestaudio/best",
     "quiet": True,
     "no_warnings": True,
     "noplaylist": True,

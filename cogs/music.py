@@ -267,9 +267,12 @@ class FranklinRecordsPlayer:
                 self.current_song = song
                 source = create_audio_source(song.stream_url)
 
+                playback_error = [None]
+
                 def after_playback(err):
                     if err:
-                        log.error(f"Franklin Records playback error: {err}")
+                        log.warning(f"Franklin Records mid-song stop for '{song.title}': {err}")
+                        playback_error[0] = err
                     self.bot.loop.call_soon_threadsafe(self.next_song_event.set)
 
                 self.voice_client.play(source, after=after_playback)
@@ -279,8 +282,20 @@ class FranklinRecordsPlayer:
             except Exception as play_err:
                 log.error(f"Franklin Records stream error for '{song.title}': {play_err}")
                 self.next_song_event.set()
+                playback_error = [None]
 
             await self.next_song_event.wait()
+
+            # If the song stopped mid-play due to a stream error (e.g. expired CDN URL),
+            # re-extract a fresh stream URL and retry once rather than skipping the track.
+            if playback_error[0] and self.current_song:
+                log.info(f"Franklin Records: Retrying '{self.current_song.title}' with fresh stream URL...")
+                try:
+                    self.current_song.stream_url = ""  # Force re-extraction on next loop
+                    song = self.current_song
+                    continue
+                except Exception:
+                    pass
 
     async def _broadcast_now_playing(self, song: Song):
         if not self.bound_text_channel:
