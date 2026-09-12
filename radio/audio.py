@@ -102,6 +102,11 @@ YTDL_SEARCH_OPTIONS = {
     "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
     "socket_timeout": 10,
+    "extractor_args": {
+        "youtube": {
+            "player_client": ["android", "ios_embedded", "android_vr"],
+        }
+    },
 }
 
 # Targeted fallback audio extractor (SoundCloud / generic)
@@ -113,6 +118,11 @@ YTDL_FALLBACK_OPTIONS = {
     "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
     "socket_timeout": 15,
+    "extractor_args": {
+        "youtube": {
+            "player_client": ["android", "ios_embedded", "android_vr"],
+        }
+    },
 }
 
 if os.path.exists(COOKIES_FILE):
