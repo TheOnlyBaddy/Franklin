@@ -265,8 +265,14 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
         except Exception as oe_err:
             log.debug(f"oEmbed title resolution failed: {oe_err}")
 
-    # Always include cleaned raw query as final candidate
+    # Always include cleaned raw query as candidate, plus smart artist/title splits
     clean_raw = raw_query.replace("ytsearch:", "").replace("scsearch:", "").strip()
+    if " by " in clean_raw.lower():
+        parts = re.split(r'\s+by\s+', clean_raw, flags=re.IGNORECASE, maxsplit=1)
+        if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+            track_name, artist_name = parts[0].strip(), parts[1].strip()
+            candidates.append(f"{artist_name} {track_name}")
+            candidates.append(f"{artist_name} - {track_name}")
     if clean_raw not in candidates:
         candidates.append(clean_raw)
 
@@ -275,78 +281,83 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
     # Known expected duration from YouTube metadata (used to detect SoundCloud previews)
     expected_duration = resolved_meta.get("duration", 0) if resolved_meta else 0
 
-    # Step 3a: SoundCloud search fallback
+    # Step 3a: SoundCloud multi-result search fallback (scsearch5 checks top 5 results)
     for target in candidates:
         try:
-            sc_query = f"scsearch1:{target}"
+            sc_query = f"scsearch5:{target}"
             sc_data = await loop.run_in_executor(
                 None,
                 lambda: ytdl_fallback.extract_info(sc_query, download=False)
             )
             if sc_data and "entries" in sc_data and sc_data["entries"]:
-                item = sc_data["entries"][0]
+                entries = [e for e in sc_data["entries"] if e]
+                # Filter out short previews (<= 45s) when expected duration is longer or longer entries exist
+                valid_items = []
+                for item in entries:
+                    item_dur = item.get("duration", 0) or 0
+                    if expected_duration > 60 and item_dur <= 45:
+                        log.info(f"⚠️ SoundCloud returned a {item_dur}s preview for '{item.get('title')}'. Skipping preview.")
+                        continue
+                    valid_items.append((item_dur, item))
 
-                # Reject SoundCloud 30-second previews: SoundCloud returns exactly 30s
-                # for songs behind SoundCloud Go+ paywall. If expected_duration is known
-                # and the result is ≤35s, it's a preview — skip to next candidate/tier.
-                item_duration = item.get("duration", 0) or 0
-                if item_duration <= 35 and expected_duration > 60:
-                    log.info(f"⚠️ SoundCloud returned a {item_duration}s preview for '{target}' (expected ~{expected_duration}s). Skipping preview.")
-                    continue
+                if valid_items:
+                    # If expected duration is unknown, prefer entries longer than 45s if any exist
+                    if expected_duration == 0:
+                        long_items = [e for e in valid_items if e[0] > 45]
+                        best_item = (long_items or valid_items)[0][1]
+                    else:
+                        best_item = valid_items[0][1]
 
-                item["stream_url"] = item.get("url")
-                # Preserve canonical metadata if resolved from YouTube
-                if resolved_meta:
-                    item["title"] = resolved_meta["title"]
-                    item["uploader"] = resolved_meta["uploader"]
-                    if resolved_meta.get("thumbnail"):
-                        item["thumbnail"] = resolved_meta["thumbnail"]
-                    if resolved_meta.get("duration"):
-                        item["duration"] = resolved_meta["duration"]
-                    item["webpage_url"] = resolved_meta["url"]
+                    best_item["stream_url"] = best_item.get("url")
+                    if resolved_meta:
+                        best_item["title"] = resolved_meta["title"]
+                        best_item["uploader"] = resolved_meta["uploader"]
+                        if resolved_meta.get("thumbnail"):
+                            best_item["thumbnail"] = resolved_meta["thumbnail"]
+                        if resolved_meta.get("duration"):
+                            best_item["duration"] = resolved_meta["duration"]
+                        best_item["webpage_url"] = resolved_meta["url"]
 
-                log.info(f"✅ Successfully matched and extracted '{item.get('title')}' via SoundCloud fallback.")
-                return Song(item, requester)
+                    log.info(f"✅ Successfully matched and extracted '{best_item.get('title')}' ({best_item.get('duration', 0)}s) via SoundCloud fallback.")
+                    return Song(best_item, requester)
         except Exception as sc_err:
             log.debug(f"SoundCloud fallback candidate '{target}' failed: {sc_err}")
 
-    # Step 3b: YouTube Music fallback — ytm works on cloud IPs differently from YouTube
+    # Step 3b: YouTube Music fallback (ytsearch5 checks top 5 results)
     log.info(f"🎵 SoundCloud unavailable/preview-only for '{clean_raw}'. Trying YouTube Music fallback...")
     for target in candidates:
         try:
-            ytm_query = f"https://music.youtube.com/search?q={target.replace(' ', '+')}"
             ytm_data = await loop.run_in_executor(
                 None,
-                lambda: ytdl_fallback.extract_info(f"ytsearch1:{target}", download=False)
+                lambda: ytdl_fallback.extract_info(f"ytsearch5:{target}", download=False)
             )
             if ytm_data and "entries" in ytm_data and ytm_data["entries"]:
-                item = ytm_data["entries"][0]
-                item_duration = item.get("duration", 0) or 0
+                for item in ytm_data["entries"]:
+                    if not item:
+                        continue
+                    item_duration = item.get("duration", 0) or 0
+                    if (expected_duration > 60 and item_duration <= 45) or (expected_duration == 0 and item_duration <= 45):
+                        continue
 
-                # Skip previews from this tier too
-                if item_duration <= 35 and expected_duration > 60:
-                    continue
+                    video_url = item.get("url") or item.get("webpage_url") or f"https://www.youtube.com/watch?v={item.get('id', '')}"
+                    if not video_url:
+                        continue
 
-                # Full re-extract to get the actual stream URL
-                video_url = item.get("url") or item.get("webpage_url") or f"https://www.youtube.com/watch?v={item.get('id', '')}"
-                if not video_url:
-                    continue
-
-                full_data = await loop.run_in_executor(
-                    None,
-                    lambda: ytdl.extract_info(video_url, download=False)
-                )
-                if full_data and full_data.get("url"):
-                    full_data["stream_url"] = full_data["url"]
-                    if resolved_meta:
-                        full_data["title"] = resolved_meta["title"]
-                        full_data["uploader"] = resolved_meta["uploader"]
-                        if resolved_meta.get("thumbnail"):
-                            full_data["thumbnail"] = resolved_meta["thumbnail"]
-                        if resolved_meta.get("duration"):
-                            full_data["duration"] = resolved_meta["duration"]
-                    log.info(f"✅ Successfully matched '{full_data.get('title')}' via YouTube Music fallback.")
-                    return Song(full_data, requester)
+                    full_data = await loop.run_in_executor(
+                        None,
+                        lambda: ytdl.extract_info(video_url, download=False)
+                    )
+                    if full_data and full_data.get("url"):
+                        full_data["stream_url"] = full_data["url"]
+                        if resolved_meta:
+                            full_data["title"] = resolved_meta["title"]
+                            full_data["uploader"] = resolved_meta["uploader"]
+                            if resolved_meta.get("thumbnail"):
+                                full_data["thumbnail"] = resolved_meta["thumbnail"]
+                            if resolved_meta.get("duration"):
+                                full_data["duration"] = resolved_meta["duration"]
+                        log.info(f"✅ Successfully matched '{full_data.get('title')}' via YouTube Music fallback.")
+                        return Song(full_data, requester)
         except Exception as ytm_err:
             log.debug(f"YouTube Music fallback candidate '{target}' failed: {ytm_err}")
 
