@@ -384,6 +384,13 @@ class RadioStationBot(discord.Bot):
                     self.current_song = song
                     source = create_audio_source(song.stream_url)
 
+                    if self.voice_client.is_playing() or self.voice_client.is_paused():
+                        try:
+                            self.voice_client.stop()
+                            await asyncio.sleep(0.3)
+                        except Exception:
+                            pass
+
                     def after_playback(err):
                         if err:
                             log.warning(f"[{self.station_name}] Mid-song stop for '{song.title}': {err}")
@@ -406,7 +413,8 @@ class RadioStationBot(discord.Bot):
 
                 # If the song stopped mid-play due to a stream error, retry once with a
                 # fresh stream URL by pushing it back to the front of the queue.
-                if playback_error[0] and self.current_song and _retry_count < 1:
+                is_already_playing_err = "already playing" in str(playback_error[0]).lower() if playback_error[0] else False
+                if playback_error[0] and not is_already_playing_err and self.current_song and _retry_count < 1:
                     log.info(f"[{self.station_name}] Stream error — retrying '{self.current_song.title}' with fresh URL (attempt {_retry_count + 1}/1)...")
                     self.current_song.stream_url = ""  # Clear stale URL so refresh_song_stream re-extracts
                     self.queue.appendleft(self.current_song)  # Re-queue at front
