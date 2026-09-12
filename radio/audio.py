@@ -67,6 +67,9 @@ def clean_song_title(title: str) -> str:
 
 
 # Primary yt-dlp extraction options (direct audio stream)
+# player_client order: mweb & ios work on cloud/datacenter IPs without Node.js or PO tokens.
+# tv_embedded is a fallback that also bypasses bot-detection on cloud IPs.
+# web & android are excluded — they require PO tokens or js_runtimes (Node.js) on Render.
 YTDL_OPTIONS = {
     "format": "bestaudio/best",
     "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
@@ -80,10 +83,10 @@ YTDL_OPTIONS = {
     "logger": YTDLLogger(),
     "default_search": "ytsearch",
     "source_address": "0.0.0.0",  # Bind to IPv4
-    "js_runtimes": {"node": {}},
+    "socket_timeout": 15,
     "extractor_args": {
         "youtube": {
-            "player_client": ["android", "web"],
+            "player_client": ["mweb", "ios", "tv_embedded"],
         }
     },
 }
@@ -98,6 +101,7 @@ YTDL_SEARCH_OPTIONS = {
     "noplaylist": True,
     "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
+    "socket_timeout": 10,
 }
 
 # Targeted fallback audio extractor (SoundCloud / generic)
@@ -108,6 +112,7 @@ YTDL_FALLBACK_OPTIONS = {
     "noplaylist": True,
     "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
+    "socket_timeout": 15,
 }
 
 if os.path.exists(COOKIES_FILE):
