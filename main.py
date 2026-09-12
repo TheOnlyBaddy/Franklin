@@ -23,6 +23,21 @@ import database.db as db
 
 from discord.ext import commands
 
+# ── Monkey-patch: fix py-cord bug in VoiceClient._remove_ssrc ────────────────
+# When a user leaves VC, py-cord calls _remove_ssrc which accesses self._reader
+# without checking if it exists (it's MISSING for send-only voice clients).
+# This causes: AttributeError: '_MissingSentinel' object has no attribute 'speaking_timer'
+# Fix mirrors the guard pattern already used in _add_ssrc and _dispatch_sink.
+def _patched_remove_ssrc(self, *, user_id: int) -> None:
+    ssrc = self._id_to_ssrc.pop(user_id, None)
+    if ssrc:
+        if self._reader:
+            self._reader.speaking_timer.drop_ssrc(ssrc)
+        self._ssrc_to_id.pop(ssrc, None)
+
+discord.VoiceClient._remove_ssrc = _patched_remove_ssrc
+# ─────────────────────────────────────────────────────────────────────────────
+
 # Custom exception for channel-specific command restrictions
 class ChannelRestrictionError(commands.CheckFailure):
     pass
