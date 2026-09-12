@@ -67,9 +67,7 @@ def clean_song_title(title: str) -> str:
 
 
 # Primary yt-dlp extraction options (direct audio stream)
-# player_client order: mweb & ios work on cloud/datacenter IPs without Node.js or PO tokens.
-# tv_embedded is a fallback that also bypasses bot-detection on cloud IPs.
-# web & android are excluded — they require PO tokens or js_runtimes (Node.js) on Render.
+# player_client order: android, ios_embedded, android_vr yield working stream URLs without SABR/PO token errors.
 YTDL_OPTIONS = {
     "format": "bestaudio/best",
     "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
@@ -86,7 +84,7 @@ YTDL_OPTIONS = {
     "socket_timeout": 15,
     "extractor_args": {
         "youtube": {
-            "player_client": ["mweb", "ios", "tv_embedded"],
+            "player_client": ["android", "ios_embedded", "android_vr"],
         }
     },
 }
@@ -288,13 +286,21 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
             )
             if sc_data and "entries" in sc_data and sc_data["entries"]:
                 entries = [e for e in sc_data["entries"] if e]
-                # Filter out short previews (<= 45s) when expected duration is longer or longer entries exist
+                # Filter out short previews (<= 45s) and irrelevant/troll tracks
+                query_words = set(re.findall(r'\w+', target.lower())) - {"by", "official", "audio", "video", "lyric", "lyrics", "hd", "music"}
                 valid_items = []
                 for item in entries:
                     item_dur = item.get("duration", 0) or 0
                     if expected_duration > 60 and item_dur <= 45:
                         log.info(f"⚠️ SoundCloud returned a {item_dur}s preview for '{item.get('title')}'. Skipping preview.")
                         continue
+
+                    item_text = f"{item.get('title', '')} {item.get('uploader', '')}".lower()
+                    # If target has strong artist/track keywords, ensure at least one matches
+                    if query_words and len(query_words) >= 2 and not any(w in item_text for w in query_words if len(w) > 2):
+                        log.info(f"⚠️ SoundCloud result '{item.get('title')}' did not match keywords for '{target}'. Skipping.")
+                        continue
+
                     valid_items.append((item_dur, item))
 
                 if valid_items:
