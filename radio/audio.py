@@ -128,7 +128,7 @@ if os.path.exists(COOKIES_FILE):
 # and -reconnect_streamed 1 are used, which handle transient network drops mid-stream.
 FFMPEG_OPTIONS = {
     "before_options": "-protocol_whitelist file,http,https,tcp,tls,crypto -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -probesize 10M -analyzeduration 10M",
-    "options": "-vn -ar 48000 -ac 2 -b:a 128k",
+    "options": "-vn",
 }
 
 ytdl = yt_dlp.YoutubeDL(YTDL_OPTIONS)
