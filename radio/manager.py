@@ -346,6 +346,7 @@ class RadioStationBot(discord.Bot):
     async def _player_worker(self):
         """Continuous background worker that streams songs from the queue."""
         await self.wait_until_ready()
+        _retry_count = 0
         try:
             while not self.is_closed():
                 self.next_song_event.clear()
@@ -356,8 +357,10 @@ class RadioStationBot(discord.Bot):
                 elif self.queue:
                     song = self.queue.popleft()
                     self.current_song = song
+                    _retry_count = 0
                 else:
                     self.current_song = None
+                    _retry_count = 0
                     await asyncio.sleep(2)
                     continue
 
@@ -375,12 +378,11 @@ class RadioStationBot(discord.Bot):
                     await asyncio.sleep(3)
                     continue
 
+                playback_error = [None]
                 try:
                     song = await refresh_song_stream(song)
                     self.current_song = song
                     source = create_audio_source(song.stream_url)
-
-                    playback_error = [None]
 
                     def after_playback(err):
                         if err:
@@ -396,19 +398,20 @@ class RadioStationBot(discord.Bot):
 
                 except Exception as play_err:
                     log.error(f"[{self.station_name}] Error initiating stream for '{song.title}': {play_err}")
+                    playback_error[0] = play_err
                     self.next_song_event.set()
-                    playback_error = [None]
 
                 # Wait until current track finishes
                 await self.next_song_event.wait()
 
-                # If the song stopped mid-play due to a stream error (e.g. expired CDN URL),
-                # clear the stale stream URL and retry once with a fresh extraction.
-                if playback_error[0] and self.current_song:
-                    log.info(f"[{self.station_name}] Retrying '{self.current_song.title}' with fresh stream URL...")
-                    self.current_song.stream_url = ""  # Force re-extraction on next loop
-                    song = self.current_song
-                    continue
+                # If the song stopped mid-play due to a stream error, retry once with a
+                # fresh stream URL by pushing it back to the front of the queue.
+                if playback_error[0] and self.current_song and _retry_count < 1:
+                    log.info(f"[{self.station_name}] Stream error — retrying '{self.current_song.title}' with fresh URL (attempt {_retry_count + 1}/1)...")
+                    self.current_song.stream_url = ""  # Clear stale URL so refresh_song_stream re-extracts
+                    self.queue.appendleft(self.current_song)  # Re-queue at front
+                    self.current_song = None
+                    _retry_count += 1
         except asyncio.CancelledError:
             pass  # Clean shutdown — task was cancelled by close()
 

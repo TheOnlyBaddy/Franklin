@@ -228,6 +228,7 @@ class FranklinRecordsPlayer:
 
     async def _player_worker(self):
         """Continuous background worker that streams tracks from the queue."""
+        _retry_count = 0
         while True:
             self.next_song_event.clear()
 
@@ -236,8 +237,10 @@ class FranklinRecordsPlayer:
             elif self.queue:
                 song = self.queue.popleft()
                 self.current_song = song
+                _retry_count = 0
             else:
                 self.current_song = None
+                _retry_count = 0
                 await self._start_idle_disconnect()
                 while not self.queue and not (self.loop_mode and self.current_song):
                     await asyncio.sleep(1)
@@ -262,12 +265,11 @@ class FranklinRecordsPlayer:
                 else:
                     break
 
+            playback_error = [None]
             try:
                 song = await refresh_song_stream(song)
                 self.current_song = song
                 source = create_audio_source(song.stream_url)
-
-                playback_error = [None]
 
                 def after_playback(err):
                     if err:
@@ -281,21 +283,20 @@ class FranklinRecordsPlayer:
                 await self._broadcast_now_playing(song)
             except Exception as play_err:
                 log.error(f"Franklin Records stream error for '{song.title}': {play_err}")
+                playback_error[0] = play_err
                 self.next_song_event.set()
-                playback_error = [None]
 
             await self.next_song_event.wait()
 
-            # If the song stopped mid-play due to a stream error (e.g. expired CDN URL),
-            # re-extract a fresh stream URL and retry once rather than skipping the track.
-            if playback_error[0] and self.current_song:
-                log.info(f"Franklin Records: Retrying '{self.current_song.title}' with fresh stream URL...")
-                try:
-                    self.current_song.stream_url = ""  # Force re-extraction on next loop
-                    song = self.current_song
-                    continue
-                except Exception:
-                    pass
+            # If the song stopped mid-play due to a stream error, retry once with a fresh
+            # stream URL by pushing it back to the front of the queue.
+            if playback_error[0] and self.current_song and _retry_count < 1:
+                log.info(f"Franklin Records: Stream error — retrying '{self.current_song.title}' with fresh URL (attempt {_retry_count + 1}/1)...")
+                self.current_song.stream_url = ""  # Clear stale URL so refresh_song_stream re-extracts
+                self.queue.appendleft(self.current_song)  # Re-queue at front
+                self.current_song = None
+                _retry_count += 1
+                continue
 
     async def _broadcast_now_playing(self, song: Song):
         if not self.bound_text_channel:

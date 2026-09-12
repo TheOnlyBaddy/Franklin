@@ -123,9 +123,12 @@ if os.path.exists(COOKIES_FILE):
     YTDL_FALLBACK_OPTIONS["cookiefile"] = COOKIES_FILE
 
 # FFmpeg streaming buffer options for rock-solid HTTP/HTTPS cloud playback
+# NOTE: -reconnect_at_eof is intentionally OMITTED — for finite tracks it causes FFmpeg
+# to loop/stop immediately when it reaches the end of buffered data. Only -reconnect 1
+# and -reconnect_streamed 1 are used, which handle transient network drops mid-stream.
 FFMPEG_OPTIONS = {
-    "before_options": "-protocol_whitelist file,http,https,tcp,tls,crypto -reconnect 1 -reconnect_streamed 1 -reconnect_at_eof 1 -reconnect_delay_max 5 -probesize 10M -analyzeduration 10M -loglevel panic",
-    "options": "-vn -ar 48000 -ac 2 -b:a 128k -loglevel panic",
+    "before_options": "-protocol_whitelist file,http,https,tcp,tls,crypto -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -probesize 10M -analyzeduration 10M",
+    "options": "-vn -ar 48000 -ac 2 -b:a 128k",
 }
 
 ytdl = yt_dlp.YoutubeDL(YTDL_OPTIONS)
