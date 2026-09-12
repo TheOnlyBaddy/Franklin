@@ -271,6 +271,10 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
 
     log.info(f"🔄 YouTube blocked cloud IP for '{clean_raw}'. Switching to targeted fallback search...")
 
+    # Known expected duration from YouTube metadata (used to detect SoundCloud previews)
+    expected_duration = resolved_meta.get("duration", 0) if resolved_meta else 0
+
+    # Step 3a: SoundCloud search fallback
     for target in candidates:
         try:
             sc_query = f"scsearch1:{target}"
@@ -280,6 +284,15 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
             )
             if sc_data and "entries" in sc_data and sc_data["entries"]:
                 item = sc_data["entries"][0]
+
+                # Reject SoundCloud 30-second previews: SoundCloud returns exactly 30s
+                # for songs behind SoundCloud Go+ paywall. If expected_duration is known
+                # and the result is ≤35s, it's a preview — skip to next candidate/tier.
+                item_duration = item.get("duration", 0) or 0
+                if item_duration <= 35 and expected_duration > 60:
+                    log.info(f"⚠️ SoundCloud returned a {item_duration}s preview for '{target}' (expected ~{expected_duration}s). Skipping preview.")
+                    continue
+
                 item["stream_url"] = item.get("url")
                 # Preserve canonical metadata if resolved from YouTube
                 if resolved_meta:
@@ -291,10 +304,50 @@ async def extract_song(query: str, requester: discord.Member) -> Song | None:
                         item["duration"] = resolved_meta["duration"]
                     item["webpage_url"] = resolved_meta["url"]
 
-                log.info(f"✅ Successfully matched and extracted '{item.get('title')}' via targeted fallback.")
+                log.info(f"✅ Successfully matched and extracted '{item.get('title')}' via SoundCloud fallback.")
                 return Song(item, requester)
         except Exception as sc_err:
-            log.debug(f"Targeted fallback candidate '{target}' failed: {sc_err}")
+            log.debug(f"SoundCloud fallback candidate '{target}' failed: {sc_err}")
+
+    # Step 3b: YouTube Music fallback — ytm works on cloud IPs differently from YouTube
+    log.info(f"🎵 SoundCloud unavailable/preview-only for '{clean_raw}'. Trying YouTube Music fallback...")
+    for target in candidates:
+        try:
+            ytm_query = f"https://music.youtube.com/search?q={target.replace(' ', '+')}"
+            ytm_data = await loop.run_in_executor(
+                None,
+                lambda: ytdl_fallback.extract_info(f"ytsearch1:{target}", download=False)
+            )
+            if ytm_data and "entries" in ytm_data and ytm_data["entries"]:
+                item = ytm_data["entries"][0]
+                item_duration = item.get("duration", 0) or 0
+
+                # Skip previews from this tier too
+                if item_duration <= 35 and expected_duration > 60:
+                    continue
+
+                # Full re-extract to get the actual stream URL
+                video_url = item.get("url") or item.get("webpage_url") or f"https://www.youtube.com/watch?v={item.get('id', '')}"
+                if not video_url:
+                    continue
+
+                full_data = await loop.run_in_executor(
+                    None,
+                    lambda: ytdl.extract_info(video_url, download=False)
+                )
+                if full_data and full_data.get("url"):
+                    full_data["stream_url"] = full_data["url"]
+                    if resolved_meta:
+                        full_data["title"] = resolved_meta["title"]
+                        full_data["uploader"] = resolved_meta["uploader"]
+                        if resolved_meta.get("thumbnail"):
+                            full_data["thumbnail"] = resolved_meta["thumbnail"]
+                        if resolved_meta.get("duration"):
+                            full_data["duration"] = resolved_meta["duration"]
+                    log.info(f"✅ Successfully matched '{full_data.get('title')}' via YouTube Music fallback.")
+                    return Song(full_data, requester)
+        except Exception as ytm_err:
+            log.debug(f"YouTube Music fallback candidate '{target}' failed: {ytm_err}")
 
     log.error(f"Failed to extract song metadata for '{raw_query}' from all sources.")
     return None
