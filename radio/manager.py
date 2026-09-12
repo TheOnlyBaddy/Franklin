@@ -387,7 +387,7 @@ class RadioStationBot(discord.Bot):
                 try:
                     song = await refresh_song_stream(song)
                     self.current_song = song
-                    source = create_audio_source(song.stream_url)
+                    source = create_audio_source(song.stream_url, duration=song.duration)
 
                     def after_playback(err):
                         if err:
