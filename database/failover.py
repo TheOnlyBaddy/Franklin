@@ -277,7 +277,14 @@ async def get_render_service_id(instance_name: str) -> str | None:
                             log.info(f"📋 Render service ID for '{instance_name}': {svc_id} (name='{svc_name}')")
                             return svc_id
 
-                    # 2. Fallback: if only 1 web service exists on that account, that's our bot service
+                    # 2. Fallback: return the first web service / background worker returned for this API key
+                    if data:
+                        svc = data[0].get("service", data[0])
+                        svc_name = svc.get("name", "")
+                        svc_id = svc.get("id", "")
+                        _render_service_id_cache[canon] = svc_id
+                        log.info(f"📋 Render service ID for '{instance_name}' (account fallback): {svc_id} (name='{svc_name}')")
+                        return svc_id
                     web_services = [
                         item.get("service", item) for item in data
                         if item.get("service", item).get("type") in ("web_service", "background_worker")
