@@ -718,3 +718,22 @@ def resolve_guild_ids(guild) -> dict[str, int]:
     Roles.VERIFIED = Roles.GENTLEMEN
 
     return {"channels": resolved_channels, "roles": resolved_roles}
+
+
+def get_incident_log_channel(guild) -> discord.TextChannel | None:
+    """Dynamically locate the incident-logs / mod-logs text channel in a guild at runtime."""
+    if not guild:
+        return None
+    ch_id = getattr(Channels, "INCIDENT_LOGS", 0)
+    if ch_id:
+        ch = guild.get_channel(ch_id)
+        if ch and isinstance(ch, discord.TextChannel):
+            return ch
+    # Fallback search by channel name
+    for candidate_name in ("incident-logs", "🚨・incident-logs", "mod-logs", "bot-logs", "reports-inbox"):
+        clean_cand = _clean_name(candidate_name)
+        for tc in guild.text_channels:
+            if clean_cand in _clean_name(tc.name):
+                setattr(Channels, "INCIDENT_LOGS", tc.id)
+                return tc
+    return None

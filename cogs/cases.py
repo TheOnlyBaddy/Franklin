@@ -70,7 +70,7 @@ class CasesCog(commands.Cog):
             f"**Note:** {note_text}",
             Colours.GOLD
         )
-        ch = ctx.guild.get_channel(CH_INCIDENT_LOGS)
+        ch = config.get_incident_log_channel(ctx.guild)
         if ch:
             try:
                 await ch.send(embed=log_embed)
@@ -110,7 +110,7 @@ class CasesCog(commands.Cog):
             f"**Notes Removed:** {count}",
             Colours.DANGER
         )
-        ch = ctx.guild.get_channel(CH_INCIDENT_LOGS)
+        ch = config.get_incident_log_channel(ctx.guild)
         if ch:
             try:
                 await ch.send(embed=log_embed)
@@ -291,7 +291,7 @@ class CasesCog(commands.Cog):
             )
             log_embed.add_field(name="Auto Action", value=action_taken, inline=True)
             
-            ch = message.guild.get_channel(CH_INCIDENT_LOGS)
+            ch = config.get_incident_log_channel(message.guild)
             if ch:
                 try:
                     await ch.send(embed=log_embed)

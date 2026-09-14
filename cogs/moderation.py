@@ -285,12 +285,14 @@ async def apply_escalation(
 # ── Log Helper ────────────────────────────────────────────────
 
 async def post_to_incident_log(guild: discord.Guild, embed: discord.Embed) -> None:
-    channel = guild.get_channel(CH_INCIDENT_LOGS)
+    channel = config.get_incident_log_channel(guild)
     if channel:
         try:
             await channel.send(embed=embed)
         except discord.HTTPException as e:
-            log.error(f"Failed to post to incident-logs: {e}")
+            log.error(f"Failed to post to incident-logs #{channel.name}: {e}")
+    else:
+        log.warning(f"Could not locate an incident-logs text channel in '{getattr(guild, 'name', 'Guild')}' to post moderation embed.")
 
 
 # ── Cog ───────────────────────────────────────────────────────

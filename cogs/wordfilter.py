@@ -89,7 +89,7 @@ class WordFilterCog(commands.Cog):
         except discord.HTTPException:
             pass
 
-        ch = message.guild.get_channel(CH_INCIDENT_LOGS)
+        ch = config.get_incident_log_channel(message.guild)
         if ch:
             embed = server_log(
                 "Word Filter Triggered",
