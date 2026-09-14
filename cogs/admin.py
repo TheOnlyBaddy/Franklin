@@ -53,12 +53,15 @@ def has_stop_role(author: discord.User | discord.Member) -> bool:
 
 
 async def post_incident(guild: discord.Guild, embed: discord.Embed) -> None:
-    channel = guild.get_channel(CH_INCIDENT_LOGS)
+    channel = config.get_incident_log_channel(guild)
     if channel:
         try:
             await channel.send(embed=embed)
-        except discord.HTTPException:
-            pass
+            log.info(f"📋 [INCIDENT LOG] Audit record successfully posted to #{channel.name}")
+        except discord.HTTPException as e:
+            log.error(f"❌ [INCIDENT LOG] Failed to post audit record to #{channel.name}: {e}")
+    else:
+        log.warning("⚠️ [INCIDENT LOG] Could not locate incident logs channel to post audit record.")
 
 
 class AdminCog(commands.Cog):
@@ -543,9 +546,13 @@ class AdminCog(commands.Cog):
                 await interaction.response.defer(ephemeral=True)
                 await interaction.followup.send("⏳ **Reset initiated.** Clearing all text channels... Please wait.", ephemeral=True)
                 
+                log.info(f"🚨 [RESET] Server reset initiated by {ctx.author} ({ctx.author.id}) in guild '{interaction.guild.name}'")
+                
                 # Import the helper from the separate file
                 from utils.reboot_cleaner import perform_server_reboot
                 results = await perform_server_reboot(interaction.guild)
+                
+                log.info(f"✅ [RESET] Server reset completed by {ctx.author}. Cleared {len(results)} channels.")
                 
                 summary = []
                 for ch_name, count in results.items():
