@@ -138,15 +138,6 @@ class RadioStationBot(discord.Bot):
         return member.voice is not None and member.voice.channel is not None and member.voice.channel.id == self.channel_id
 
     async def on_ready(self):
-        # Resolve voice channel ID if missing
-        if not self.channel_id or self.channel_id == 0:
-            guild = self.get_guild(config.GUILD_ID) or (self.guilds[0] if self.guilds else None)
-            if guild:
-                config.resolve_guild_ids(guild)
-                self.channel_id = self.station_config.get("channel_id", 0)
-                if self.channel_id:
-                    ACTIVE_RADIO_BOTS[self.channel_id] = self
-
         # Set dynamic GTA radio presence
         await self.change_presence(
             activity=discord.Activity(
@@ -171,6 +162,28 @@ class RadioStationBot(discord.Bot):
             return
 
         async with self._voice_connect_lock:
+            # Resolve voice channel ID if missing or 0
+            if not self.channel_id or self.channel_id == 0:
+                for st in config.RadioStations.ALL_STATIONS:
+                    if st["id"] == self.station_id and st.get("channel_id"):
+                        self.channel_id = st["channel_id"]
+                        break
+
+                if not self.channel_id or self.channel_id == 0:
+                    guild = self.get_guild(config.GUILD_ID) or (self.guilds[0] if self.guilds else None)
+                    if guild:
+                        clean_st = config._clean_name(self.station_name)
+                        for vc in guild.voice_channels:
+                            clean_vc = config._clean_name(vc.name)
+                            if clean_st in clean_vc or clean_vc in clean_st:
+                                self.channel_id = vc.id
+                                self.station_config["channel_id"] = vc.id
+                                ACTIVE_RADIO_BOTS[vc.id] = self
+                                break
+
+            if not self.channel_id or self.channel_id == 0:
+                return
+
             # Re-check if already connected
             if self.voice_client and self.voice_client.is_connected() and self.voice_client.channel and self.voice_client.channel.id == self.channel_id:
                 return
