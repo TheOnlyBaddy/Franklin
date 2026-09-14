@@ -384,35 +384,41 @@ EMBED_FOOTER_ICON = os.getenv("EMBED_FOOTER_ICON", "")
 DATABASE_URL      = os.getenv("DATABASE_URL", "")
 
 # ── Banners & GIFs ────────────────────────────────────────────
-RULES_TOP_GIF: str = resolve_tenor_url(os.getenv("RULES_TOP_GIF", "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbWs2YzJweXhzc2l5OTF6a2xpbnBkdDFxbDFqcG93czZqbHl1dGR0ZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/hqwEfwktDpy5GpwrkK/giphy.gif"))
-RULES_MIDDLE_GIF: str = resolve_tenor_url(os.getenv("RULES_MIDDLE_GIF", "https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExeHg0b2xwZWU3dDA0c3p1eGk5enFxcmEwYW1kNHIzYzFqbGczc3V1MSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/f5OABJjvJ4UecQwIfg/giphy.gif"))
-RULES_BOTTOM_GIF: str = resolve_tenor_url(os.getenv("RULES_BOTTOM_GIF", "https://media4.giphy.com/media/v1.Y2lkPTc5MGI3NjExbmwwZDZzcXl0NmppdzgzdmVkaGZvOWM0YW1wY2E5OHJ4Z3JjaDZueSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/eOe9eHCdVmtym1EKd9/giphy.gif"))
-WELCOME_DM_GIF: str = resolve_tenor_url(os.getenv("WELCOME_DM_GIF", "https://media3.giphy.com/media/v1.Y2lkPTc5MGI3NjExZjBhaWRqMHFvYmFqYjN2cW8xYWQ4ZTkzaHZqam9ncnBjbjhnc3JoNCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/hgsPEyU4B3wZ8nffCi/giphy.gif"))
-WELCOME_GIF: str = resolve_tenor_url(os.getenv("WELCOME_GIF", "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3MGRkcnBtODlneW5oc2lmcmY4OWxjYWsxcHQ4c2VuOTBtZmFweHZseSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/uQoRcPz7qNlmXhNRAq/giphy.gif"))
-VERIFY_TOP_GIF: str = resolve_tenor_url(os.getenv("VERIFY_TOP_GIF", "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbWs2YzJweXhzc2l5OTF6a2xpbnBkdDFxbDFqcG93czZqbHl1dGR0ZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/DSxKEQoQix9hC/giphy.gif"))
-ROLES_TOP_GIF: str = resolve_tenor_url(os.getenv("ROLES_TOP_GIF", "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3b3A1bW16enR5c2kzdGZ2OGoxMXJxZnJmeGlzZjhucGw0bG40ZWM0YyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/T7Qx28nEdo9NK/giphy.gif")) 
-ROLES_BOTTOM_GIF: str = resolve_tenor_url(os.getenv("ROLES_BOTTOM_GIF", "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdnVieW42YXNyaW8yd21hZmE1ZGpoemRzejFka2dmYjBhZ2JwN3N1ZiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/SEaKNxJgOfU76/giphy.gif")) 
-SPOTLIGHT_TOP_GIF: str = resolve_tenor_url(os.getenv("SPOTLIGHT_TOP_GIF", "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExcXRib3RndXZyd3hycDZwbTZlaGYxYWMwczJzN2VmNmY4bXppZTltdiZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/pe5ROJKVXwADEPxRIf/giphy.gif")) 
-BOOST_PERKS_GIF: str = resolve_tenor_url(os.getenv("BOOST_PERKS_GIF", "https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExd2RvdTRyOW43dWN3eTdyZ2p2cGhrMnV2dHpxeWFhbzBhYmhyeGtkYiZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/L2z7dnOduqEow/giphy.gif"))
-BOT_ONLINE_GIF: str = resolve_tenor_url(os.getenv("BOT_ONLINE_GIF", "https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExaXoyMmwxeHQ5dzZyYXdoeDdjemFhamFleHU1dzBzcTlrZGMxOWg2aSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/uQoRcPz7qNlmXhNRAq/giphy.gif"))
+DEFAULT_RULES_TOP_GIF = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbWs2YzJweXhzc2l5OTF6a2xpbnBkdDFxbDFqcG93czZqbHl1dGR0ZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/hqwEfwktDpy5GpwrkK/giphy.gif"
+DEFAULT_RULES_MIDDLE_GIF = "https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExeHg0b2xwZWU3dDA0c3p1eGk5enFxcmEwYW1kNHIzYzFqbGczc3V1MSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/f5OABJjvJ4UecQwIfg/giphy.gif"
+DEFAULT_RULES_BOTTOM_GIF = "https://media4.giphy.com/media/v1.Y2lkPTc5MGI3NjExbmwwZDZzcXl0NmppdzgzdmVkaGZvOWM0YW1wY2E5OHJ4Z3JjaDZueSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/eOe9eHCdVmtym1EKd9/giphy.gif"
+DEFAULT_WELCOME_DM_GIF = "https://media3.giphy.com/media/v1.Y2lkPTc5MGI3NjExZjBhaWRqMHFvYmFqYjN2cW8xYWQ4ZTkzaHZqam9ncnBjbjhnc3JoNCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/hgsPEyU4B3wZ8nffCi/giphy.gif"
+DEFAULT_WELCOME_GIF = "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3MGRkcnBtODlneW5oc2lmcmY4OWxjYWsxcHQ4c2VuOTBtZmFweHZseSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/uQoRcPz7qNlmXhNRAq/giphy.gif"
+DEFAULT_VERIFY_TOP_GIF = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbWs2YzJweXhzc2l5OTF6a2xpbnBkdDFxbDFqcG93czZqbHl1dGR0ZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/DSxKEQoQix9hC/giphy.gif"
+DEFAULT_ROLES_TOP_GIF = "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3b3A1bW16enR5c2kzdGZ2OGoxMXJxZnJmeGlzZjhucGw0bG40ZWM0YyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/T7Qx28nEdo9NK/giphy.gif"
+DEFAULT_ROLES_BOTTOM_GIF = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdnVieW42YXNyaW8yd21hZmE1ZGpoemRzejFka2dmYjBhZ2JwN3N1ZiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/SEaKNxJgOfU76/giphy.gif"
+DEFAULT_SPOTLIGHT_TOP_GIF = "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExcXRib3RndXZyd3hycDZwbTZlaGYxYWMwczJzN2VmNmY4bXppZTltdiZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/pe5ROJKVXwADEPxRIf/giphy.gif"
+DEFAULT_BOOST_PERKS_GIF = "https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExd2RvdTRyOW43dWN3eTdyZ2p2cGhrMnV2dHpxeWFhbzBhYmhyeGtkYiZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/L2z7dnOduqEow/giphy.gif"
+DEFAULT_BOT_ONLINE_GIF = "https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExaXoyMmwxeHQ5dzZyYXdoeDdjemFajaeXU5W0c3Q5OWh6aSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/uQoRcPz7qNlmXhNRAq/giphy.gif"
+
+RULES_TOP_GIF: str = resolve_tenor_url(os.getenv("RULES_TOP_GIF", DEFAULT_RULES_TOP_GIF))
+RULES_BOTTOM_GIF: str = resolve_tenor_url(os.getenv("RULES_BOTTOM_GIF", DEFAULT_RULES_BOTTOM_GIF))
+WELCOME_DM_GIF: str = resolve_tenor_url(os.getenv("WELCOME_DM_GIF", DEFAULT_WELCOME_DM_GIF))
+WELCOME_GIF: str = resolve_tenor_url(os.getenv("WELCOME_GIF", DEFAULT_WELCOME_GIF))
+VERIFY_TOP_GIF: str = resolve_tenor_url(os.getenv("VERIFY_TOP_GIF", DEFAULT_VERIFY_TOP_GIF))
+ROLES_TOP_GIF: str = resolve_tenor_url(os.getenv("ROLES_TOP_GIF", DEFAULT_ROLES_TOP_GIF)) 
+ROLES_BOTTOM_GIF: str = resolve_tenor_url(os.getenv("ROLES_BOTTOM_GIF", DEFAULT_ROLES_BOTTOM_GIF)) 
+RULES_MIDDLE_GIF: str = resolve_tenor_url(os.getenv("RULES_MIDDLE_GIF", DEFAULT_RULES_MIDDLE_GIF)) 
+SPOTLIGHT_TOP_GIF: str = resolve_tenor_url(os.getenv("SPOTLIGHT_TOP_GIF", DEFAULT_SPOTLIGHT_TOP_GIF)) 
+BOOST_PERKS_GIF: str = resolve_tenor_url(os.getenv("BOOST_PERKS_GIF", DEFAULT_BOOST_PERKS_GIF))
+BOT_ONLINE_GIF: str = resolve_tenor_url(os.getenv("BOT_ONLINE_GIF", DEFAULT_BOT_ONLINE_GIF))
 
 # ── Dynamic Random GIF Pool ──────────────────────────────────
 # Curated luxury anime GIF pool for member welcomes & dispatches
+_env_random_gifs = os.getenv("RANDOM_GIFS", "")
 _default_random_gifs = (
     "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdnh5N2o1aTFkeW44cWV4MDJtMThqbGY2Y2NoY3d4ajN5ZWtoZnBodiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/q8ld8Sk7WWyY0/giphy.gif,"
     "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3Z3Q3Mmhpb2UzMzhya2JzY2xndHljbGo4czJqZDVzbDI0NGszNmltYiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/6YI7OKi61KmrzGkLkx/giphy.gif,"
-    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3Z3Q3Mmhpb2UzMzhya2JzY2xndHljbGo4czJqZDVzbDI0NGszNmltYiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/z8499G57Bne3m/giphy.gif,"
-    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3aWpob2NtYTdoOWNnYm9wZ3ZsOGFzb21heDIycjViYWh6Z3BjZmpmbCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/Z4DJjoV2e2dWdYLQVT/giphy.gif,"
-    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3N2R1ZGdqc2pkYmd5b2E1Y3A3dXd2cWo4cHNvOGozZGdpejJkcnIxcyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/XXxgwmMJq2wf3Qg39F/giphy.gif,"
-    "https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExZ21haGNvaTNzbzVxZ243dnoxeDRkMXlzY3l5NzB2aWF1ajZjbnJqcyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/Rz24pRStq8KaEwz9c6/giphy.gif,"
-    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3MGRkcnBtODlneW5oc2lmcmY4OWxjYWsxcHQ4c2VuOTBtZmFweHZseSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/uQoRcPz7qNlmXhNRAq/giphy.gif"
+    "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3Z3Q3Mmhpb2UzMzhya2JzY2xndHljbGo4czJqZDVzbDI0NGszNmltYiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/z8499G57Bne3m/giphy.gif"
 )
-_env_random_gifs = os.getenv("RANDOM_GIFS", _default_random_gifs)
-RANDOM_GIFS: list[str] = (
-    [resolve_tenor_url(u.strip()) for u in _env_random_gifs.split(",") if u.strip()]
-    if _env_random_gifs
-    else []
-)
+RANDOM_GIFS: list[str] = [
+    resolve_tenor_url(u.strip()) for u in (_env_random_gifs or _default_random_gifs).split(",") if u.strip()
+]
 
 def get_random_gif() -> str:
     """Return a random luxury anime GIF from the curated pool."""
