@@ -114,7 +114,7 @@ MANAGED_CHANNELS = [
     {
         "key": "MUSIC_COMMANDS_INFO",
         "channel_id": config.Channels.MUSIC_COMMANDS_INFO,
-        "aliases": ["music-commands-info", "music-info"],
+        "aliases": ["the-playbook", "playbook", "music-commands-info", "music-info", "music-playbook"],
         "label": "🎵 Music Commands Guide",
         "poster": post_music_commands_guide,
     },
