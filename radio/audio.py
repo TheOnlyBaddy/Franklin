@@ -1,24 +1,78 @@
 # ============================================================
 #  THE ARCHITECT BOT — radio/audio.py
-#  Clean, reliable audio extraction engine
+#  High-performance audio extractor & streaming source for
+#  GTA V Radio Station bots (YouTube, SoundCloud, Spotify metadata, URLs)
 # ============================================================
 
 import asyncio
 import logging
-import os
-import re
-from typing import Any
 import discord
 import yt_dlp
 
-log = logging.getLogger("architect")
+log = logging.getLogger("architect.radio.audio")
 
-# Cookies setup if provided
-COOKIES_FILE = os.getenv("YTDLP_COOKIES_FILE", "cookies.txt")
+# Bootstrap static-ffmpeg for Linux/Render/Cloud environments
+try:
+    import static_ffmpeg
+    static_ffmpeg.add_paths()
+except Exception:
+    pass
 
-# Standard yt-dlp audio options
-YTDL_OPTIONS: dict[str, Any] = {
+import os
+import re
+
+# Check for optional cookies.txt in project root for authenticated scraping
+# Check for optional cookies in environment or cookies.txt in project root
+COOKIES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cookies.txt")
+raw_cookies = os.getenv("YOUTUBE_COOKIES") or os.getenv("COOKIES_TXT")
+if raw_cookies:
+    try:
+        with open(COOKIES_FILE, "w", encoding="utf-8") as f:
+            f.write(raw_cookies)
+        log.info("Loaded YouTube cookies from YOUTUBE_COOKIES environment variable.")
+    except Exception as e:
+        log.warning(f"Could not write cookies file from environment: {e}")
+
+class YTDLLogger:
+    """Custom yt-dlp logger that intercepts and handles internal warnings/errors cleanly."""
+    def debug(self, msg: str):
+        pass
+
+    def warning(self, msg: str):
+        pass
+
+    def error(self, msg: str):
+        # Silence expected YouTube datacenter IP bot-blocks from stdout/stderr since fallback handles them
+        if any(term in msg.lower() for term in ("sign in to confirm", "confirm you’re not a bot", "confirm you're not a bot", "bot")):
+            log.debug(f"yt-dlp expected bot-check (handled by fallback): {msg}")
+        else:
+            log.warning(f"yt-dlp error: {msg}")
+
+
+# Regex patterns to clean YouTube title clutter for high-accuracy fallback matching
+TITLE_CLEAN_PATTERNS = [
+    r'(?i)\s*[\(\[]\s*(?:official\s+(?:music\s+)?(?:video|audio)|music\s+video|lyrics?|lyric\s+video|visualizer|audio|hd|4k|sped\s+up|slowed|full\s+song|video).*?[\)\]]',
+    r'(?i)\bofficial\s+(?:music\s+)?video\b',
+    r'(?i)\bofficial\s+audio\b',
+    r'[\(\[]\s*[\)\]]',
+]
+
+def clean_song_title(title: str) -> str:
+    """Clean redundant clutter/metadata tags from video title for high-precision search matching."""
+    cleaned = title
+    for p in TITLE_CLEAN_PATTERNS:
+        cleaned = re.sub(p, '', cleaned)
+    cleaned = re.sub(r'\s+', ' ', cleaned).strip(' -|')
+    return cleaned or title
+
+
+# Primary yt-dlp extraction options (direct audio stream)
+# Primary yt-dlp extraction options (direct audio stream)
+# Format preference: bestaudio first, falling back to ba/b (combined mp4 stream format 18).
+# Format 18 bypasses YouTube PO token & datacenter IP blocks completely on cloud hosts.
+YTDL_OPTIONS = {
     "format": "bestaudio/best/ba/b",
+    "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
     "restrictfilenames": True,
     "noplaylist": True,
     "nocheckcertificate": True,
@@ -26,7 +80,42 @@ YTDL_OPTIONS: dict[str, Any] = {
     "logtostderr": False,
     "quiet": True,
     "no_warnings": True,
+    "logger": YTDLLogger(),
     "default_search": "ytsearch",
+    "source_address": "0.0.0.0",  # Bind to IPv4
+    "socket_timeout": 15,
+    "extractor_args": {
+        "youtube": {
+            "player_client": ["android", "ios_embedded", "android_vr"],
+        }
+    },
+}
+
+
+
+# Lightweight flat searcher (extracts YouTube search results without player bot challenges)
+YTDL_SEARCH_OPTIONS = {
+    "extract_flat": True,
+    "quiet": True,
+    "no_warnings": True,
+    "noplaylist": True,
+    "logger": YTDLLogger(),
+    "source_address": "0.0.0.0",
+    "socket_timeout": 10,
+    "extractor_args": {
+        "youtube": {
+            "player_client": ["android", "ios_embedded", "android_vr"],
+        }
+    },
+}
+
+# Targeted fallback audio extractor (SoundCloud / generic)
+YTDL_FALLBACK_OPTIONS = {
+    "format": "bestaudio/best/ba/b",
+    "quiet": True,
+    "no_warnings": True,
+    "noplaylist": True,
+    "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
     "socket_timeout": 15,
     "extractor_args": {
@@ -36,32 +125,26 @@ YTDL_OPTIONS: dict[str, Any] = {
     },
 }
 
-# Fallback options for SoundCloud / generic extraction
-YTDL_FALLBACK_OPTIONS: dict[str, Any] = {
-    "format": "bestaudio/best/ba/b",
-    "quiet": True,
-    "no_warnings": True,
-    "noplaylist": True,
-    "source_address": "0.0.0.0",
-    "socket_timeout": 15,
-}
-
 if os.path.exists(COOKIES_FILE):
     YTDL_OPTIONS["cookiefile"] = COOKIES_FILE
+    YTDL_SEARCH_OPTIONS["cookiefile"] = COOKIES_FILE
     YTDL_FALLBACK_OPTIONS["cookiefile"] = COOKIES_FILE
 
-# Clean FFmpeg streaming options for Discord voice
-FFMPEG_OPTIONS: dict[str, str] = {
-    "before_options": "-protocol_whitelist file,http,https,tcp,tls,crypto -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
+# FFmpeg streaming buffer options for rock-solid HTTP/HTTPS cloud playback
+FFMPEG_OPTIONS = {
+    "before_options": "-protocol_whitelist file,http,https,tcp,tls,crypto -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -probesize 10M -analyzeduration 10M",
     "options": "-vn",
 }
 
 ytdl = yt_dlp.YoutubeDL(YTDL_OPTIONS)
+ytdl_search = yt_dlp.YoutubeDL(YTDL_SEARCH_OPTIONS)
 ytdl_fallback = yt_dlp.YoutubeDL(YTDL_FALLBACK_OPTIONS)
 
 
+
+
 class Song:
-    """Represents a song track in the music queue."""
+    """Represents a song track in the radio queue."""
 
     def __init__(self, data: dict, requester: discord.Member):
         self.title: str = data.get("title", "Unknown Track")
@@ -75,6 +158,7 @@ class Song:
         self.thumbnail: str = data.get("thumbnail", "")
         self.uploader: str = data.get("uploader", "Unknown Artist")
         self.requester: discord.Member = requester
+        self.retry_count: int = 0
 
     @property
     def duration_str(self) -> str:
@@ -88,65 +172,282 @@ class Song:
         return f"{int(mins):02d}:{int(secs):02d}"
 
 
-def clean_query(query: str) -> str:
-    """Strip search prefixes and extra whitespace."""
-    return query.replace("ytsearch:", "").replace("scsearch:", "").strip()
+
+# Stopwords for keyword relevance matching in SoundCloud fallback
+_SC_STOPWORDS = {
+    "a", "an", "the", "and", "or", "in", "on", "at", "to", "of", "is",
+    "by", "for", "from", "with", "this", "that", "it", "be", "as",
+    "ft", "feat", "official", "video", "audio", "lyrics", "lyric",
+    "music", "song", "single", "full", "new", "live"
+}
 
 
-async def extract_song(query: str, requester: discord.Member) -> Song | None:
+def _keywords(text: str) -> set:
+    """Extract significant lowercase words from a string for relevance checking."""
+    return set(re.findall(r"[a-z0-9]+", text.lower())) - _SC_STOPWORDS
+
+
+async def extract_song(query: str, requester: discord.Member) -> "Song | None":
     """
-    Extracts audio stream metadata using yt-dlp asynchronously.
-    First tries YouTube direct extraction, falling back to SoundCloud if needed.
+    Multi-tier audio extraction pipeline.
+
+    Tier 1 - Flat YouTube pre-search (metadata only, no bot challenge)
+    Tier 2 - Direct YouTube stream extraction (android player clients)
+    Tier 3a - SoundCloud scsearch5 fallback (preview filter + keyword guard)
+    Tier 3b - ytsearch5 last-resort fallback
+
+    Returns a Song with a valid stream_url, or None on total failure.
     """
-    raw_query = clean_query(query)
+    raw_query = query.strip()
     loop = asyncio.get_event_loop()
     is_direct_url = raw_query.startswith("http://") or raw_query.startswith("https://")
 
-    target_query = raw_query if is_direct_url else f"ytsearch1:{raw_query}"
+    # -------------------------------------------------------
+    # Tier 1: Flat pre-search - get canonical YouTube metadata
+    #         without triggering player bot detection.
+    # -------------------------------------------------------
+    yt_title: str = raw_query
+    yt_url: str = ""
+    yt_duration: int = 0
+    yt_thumbnail: str = ""
+    yt_uploader: str = "Unknown Artist"
 
-    # Step 1: Attempt YouTube extraction
+    if not is_direct_url:
+        try:
+            flat_data = await loop.run_in_executor(
+                None,
+                lambda: ytdl_search.extract_info(f"ytsearch1:{raw_query}", download=False)
+            )
+            if flat_data and flat_data.get("entries"):
+                entry = flat_data["entries"][0]
+                yt_title = entry.get("title") or raw_query
+                yt_url = entry.get("url") or entry.get("webpage_url") or ""
+                yt_duration = int(float(entry.get("duration") or 0))
+                yt_thumbnail = entry.get("thumbnail") or ""
+                yt_uploader = entry.get("uploader") or entry.get("channel") or "Unknown Artist"
+        except Exception as e:
+            log.debug(f"Flat pre-search failed for '{raw_query}': {e}")
+
+    # -------------------------------------------------------
+    # Tier 2: Direct YouTube full extraction via android clients
+    # -------------------------------------------------------
+    stream_target = raw_query if is_direct_url else (yt_url or f"ytsearch1:{raw_query}")
+    stream_url: str = ""
+
     try:
-        data = await loop.run_in_executor(
+        yt_data = await loop.run_in_executor(
             None,
-            lambda: ytdl.extract_info(target_query, download=False)
+            lambda: ytdl.extract_info(stream_target, download=False)
         )
-        if data:
-            if "entries" in data and data["entries"]:
-                data = data["entries"][0]
-
-            if data and data.get("url"):
-                data["stream_url"] = data.get("url")
-                return Song(data, requester)
+        if yt_data and "entries" in yt_data:
+            yt_data = yt_data["entries"][0] if yt_data["entries"] else None
+        if yt_data:
+            stream_url = yt_data.get("url", "")
+            # Enrich metadata from full extraction if flat search did not get it
+            if not yt_title or yt_title == raw_query:
+                yt_title = yt_data.get("title") or raw_query
+            if not yt_url:
+                yt_url = yt_data.get("webpage_url") or yt_data.get("url", "")
+            if not yt_duration:
+                yt_duration = int(float(yt_data.get("duration") or 0))
+            if not yt_thumbnail:
+                yt_thumbnail = yt_data.get("thumbnail", "")
+            if yt_uploader == "Unknown Artist":
+                yt_uploader = yt_data.get("uploader") or yt_data.get("channel") or "Unknown Artist"
     except Exception as e:
-        log.debug(f"YouTube extraction notice for '{raw_query}': {e}")
+        log.debug(f"Direct YouTube extraction failed for '{raw_query}': {e}")
 
-    # Step 2: Fallback to SoundCloud search if YouTube direct extraction fails
-    sc_target = raw_query
-    if " by " in raw_query.lower():
-        parts = re.split(r'\s+by\s+', raw_query, flags=re.IGNORECASE, maxsplit=1)
-        if len(parts) == 2:
-            sc_target = f"{parts[1].strip()} {parts[0].strip()}"
-
-    log.info(f"Switching to SoundCloud fallback for query: '{sc_target}'")
-    try:
-        sc_data = await loop.run_in_executor(
-            None,
-            lambda: ytdl_fallback.extract_info(f"scsearch1:{sc_target}", download=False)
+    if stream_url:
+        return Song(
+            {
+                "title": yt_title,
+                "webpage_url": yt_url,
+                "stream_url": stream_url,
+                "duration": yt_duration,
+                "thumbnail": yt_thumbnail,
+                "uploader": yt_uploader,
+            },
+            requester,
         )
-        if sc_data and "entries" in sc_data and sc_data["entries"]:
-            item = sc_data["entries"][0]
-            if item and item.get("url"):
-                item["stream_url"] = item.get("url")
-                return Song(item, requester)
-    except Exception as sc_err:
-        log.debug(f"SoundCloud fallback notice for '{sc_target}': {sc_err}")
 
-    log.error(f"Failed to extract audio track for '{query}'")
+    # -------------------------------------------------------
+    # Tier 3a: SoundCloud scsearch5 fallback
+    # -------------------------------------------------------
+    log.info(f"Switching to targeted fallback search for '{raw_query}'...")
+
+    # For SoundCloud fallback, use the cleaned YouTube title if it's Latin-dominant
+    # (SoundCloud indexes poorly for Hindi/Japanese/Korean native-script titles → 0 results).
+    # If the yt_title is mostly non-Latin, use the original raw_query instead.
+    def _is_latin_dominant(text: str) -> bool:
+        latin = sum(1 for c in text if ord(c) < 256)
+        return (latin / max(len(text), 1)) > 0.6
+
+    if yt_title != raw_query and _is_latin_dominant(yt_title):
+        sc_query = clean_song_title(yt_title)
+    else:
+        sc_query = raw_query
+    query_keywords = _keywords(raw_query)
+
+    try:
+        sc_flat = await loop.run_in_executor(
+            None,
+            lambda: ytdl_fallback.extract_info(f"scsearch5:{sc_query}", download=False)
+        )
+        entries = (sc_flat or {}).get("entries") or []
+
+        for entry in entries:
+            sc_title: str = entry.get("title") or ""
+            sc_duration: int = int(float(entry.get("duration") or 0))
+            sc_url: str = entry.get("url") or entry.get("webpage_url") or ""
+
+            if not sc_url:
+                continue
+
+            # Skip previews (SoundCloud Go+ paywall clips <=45s)
+            if sc_duration and sc_duration <= 45:
+                log.debug(f"SoundCloud preview skipped ({sc_duration}s): '{sc_title}'")
+                continue
+
+            # Skip entries with flat-search garbage titles
+            if not sc_title or sc_title.lower() in ("videoplayback", "unknown"):
+                log.debug(f"SoundCloud flat entry has garbage title '{sc_title}', skipping.")
+                continue
+
+            # Skip entries whose URL is already a raw YouTube stream (googlevideo.com)
+            # — these appear in SC search results but have no SoundCloud metadata
+            if "googlevideo.com" in sc_url:
+                log.debug(f"SoundCloud entry is a raw YouTube stream URL, skipping.")
+                continue
+
+            # Keyword relevance guard - at least 1 significant keyword must match
+            result_keywords = _keywords(sc_title)
+            if query_keywords and not (query_keywords & result_keywords):
+                log.debug(f"SoundCloud relevance mismatch - skipping: '{sc_title}'")
+                continue
+
+            try:
+                sc_stream_data = await loop.run_in_executor(
+                    None,
+                    lambda u=sc_url: ytdl_fallback.extract_info(u, download=False)
+                )
+                sc_stream_url = (sc_stream_data or {}).get("url", "")
+
+                # Skip if extraction returned a garbage/raw stream title
+                sc_extracted_title = (sc_stream_data or {}).get("title") or ""
+                if sc_extracted_title.lower() in ("videoplayback", ""):
+                    log.debug(f"SoundCloud extraction returned garbage title '{sc_extracted_title}', skipping.")
+                    continue
+
+                # Skip if extracted stream is a raw YouTube URL (not a SoundCloud CDN stream)
+                if "googlevideo.com" in sc_stream_url:
+                    log.debug(f"SoundCloud extracted a raw YouTube stream URL, skipping.")
+                    continue
+
+                # Validate extracted stream is not a short preview
+                sc_extracted_duration = int(float((sc_stream_data or {}).get("duration") or 0))
+                if sc_extracted_duration and sc_extracted_duration <= 45:
+                    log.warning(
+                        f"SoundCloud returned a {sc_extracted_duration}s preview for '{sc_title}'. Skipping preview."
+                    )
+                    continue
+
+                if sc_stream_url:
+                    # Title priority: YouTube canonical title > SoundCloud flat title > raw query
+                    if yt_title and yt_title != raw_query:
+                        display_title = yt_title
+                    elif sc_title:
+                        display_title = sc_title
+                    else:
+                        display_title = raw_query
+
+                    display_url = yt_url or sc_url
+                    display_duration = yt_duration or sc_extracted_duration
+                    display_thumbnail = yt_thumbnail or (sc_stream_data or {}).get("thumbnail", "")
+                    display_uploader = (
+                        yt_uploader if yt_uploader != "Unknown Artist"
+                        else ((sc_stream_data or {}).get("uploader") or "Unknown Artist")
+                    )
+
+                    source_label = "targeted fallback" if yt_url else "SoundCloud fallback"
+                    log.info(
+                        f"Successfully matched and extracted '{display_title}' "
+                        f"({display_duration}s) via {source_label}."
+                    )
+                    return Song(
+                        {
+                            "title": display_title,
+                            "webpage_url": display_url,
+                            "stream_url": sc_stream_url,
+                            "duration": display_duration,
+                            "thumbnail": display_thumbnail,
+                            "uploader": display_uploader,
+                        },
+                        requester,
+                    )
+            except Exception as sc_err:
+                log.debug(f"SoundCloud stream extraction failed for '{sc_title}': {sc_err}")
+                continue
+
+    except Exception as e:
+        log.debug(f"SoundCloud scsearch5 failed for '{sc_query}': {e}")
+
+    # -------------------------------------------------------
+    # Tier 3b: ytsearch5 last-resort fallback
+    # -------------------------------------------------------
+    log.info(f"SoundCloud unavailable/preview-only for '{raw_query}'. Trying YouTube Music fallback...")
+
+    try:
+        yt5_flat = await loop.run_in_executor(
+            None,
+            lambda: ytdl_fallback.extract_info(f"ytsearch5:{raw_query}", download=False)
+        )
+        entries = (yt5_flat or {}).get("entries") or []
+
+        for entry in entries:
+            # Prefer webpage_url (youtube.com/watch URL) over url which may already
+            # be a raw googlevideo.com stream URL giving "videoplayback" on re-extraction
+            fb_url = entry.get("webpage_url") or entry.get("url") or ""
+            if not fb_url or "googlevideo.com" in fb_url:
+                continue
+            try:
+                fb_data = await loop.run_in_executor(
+                    None,
+                    lambda u=fb_url: ytdl_fallback.extract_info(u, download=False)
+                )
+                fb_stream_url = (fb_data or {}).get("url", "")
+                if fb_stream_url:
+                    fb_title = (fb_data or {}).get("title") or entry.get("title") or raw_query
+                    # Skip garbage results
+                    if fb_title.lower() == "videoplayback" or "googlevideo.com" in fb_stream_url:
+                        log.debug(f"Tier 3b garbage result skipped: title={fb_title!r}")
+                        continue
+                    fb_duration = int(float((fb_data or {}).get("duration") or 0))
+                    log.info(f"Last-resort YouTube fallback matched '{fb_title}'.")
+                    return Song(
+                        {
+                            "title": fb_title,
+                            "webpage_url": fb_url,
+                            "stream_url": fb_stream_url,
+                            "duration": fb_duration,
+                            "thumbnail": (fb_data or {}).get("thumbnail", ""),
+                            "uploader": (fb_data or {}).get("uploader") or "Unknown Artist",
+                        },
+                        requester,
+                    )
+            except Exception:
+                continue
+    except Exception as e:
+        log.debug(f"ytsearch5 fallback failed for '{raw_query}': {e}")
+
+    log.error(f"Failed to extract song metadata for '{raw_query}' from all sources.")
     return None
 
 
-async def refresh_song_stream(song: Song) -> Song:
-    """Ensure song stream_url is populated prior to playback."""
+async def refresh_song_stream(song: "Song") -> "Song":
+    """
+    Re-extract a fresh stream URL if the current one is stale or empty.
+    If stream_url is already populated, returns immediately without re-extracting.
+    """
     if not song:
         return song
     if song.stream_url:
@@ -154,12 +455,16 @@ async def refresh_song_stream(song: Song) -> Song:
     if song.url:
         fresh = await extract_song(song.url, song.requester)
         if fresh and fresh.stream_url:
-            return fresh
+            song.stream_url = fresh.stream_url
+            return song
     return song
 
 
-def create_audio_source(stream_url: str) -> discord.FFmpegPCMAudio:
-    """Creates a clean FFmpegPCMAudio source for Discord voice."""
+def create_audio_source(stream_url: str, duration: int = 0) -> discord.FFmpegPCMAudio:
+    """Create an FFmpeg audio source for voice playback."""
     before_opts = FFMPEG_OPTIONS["before_options"]
     opts = FFMPEG_OPTIONS["options"]
+    if duration > 0:
+        opts = f"{opts} -t {duration}"
     return discord.FFmpegPCMAudio(stream_url, before_options=before_opts, options=opts)
+
