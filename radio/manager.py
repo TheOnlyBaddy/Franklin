@@ -144,6 +144,8 @@ class RadioStationBot(discord.Bot):
             if guild:
                 config.resolve_guild_ids(guild)
                 self.channel_id = self.station_config.get("channel_id", 0)
+                if self.channel_id:
+                    ACTIVE_RADIO_BOTS[self.channel_id] = self
 
         # Set dynamic GTA radio presence
         await self.change_presence(
@@ -575,18 +577,19 @@ def get_radio_bot_by_channel(channel_id: int) -> RadioStationBot | None:
 
 
 def create_radio_bots() -> list[RadioStationBot]:
-    """Instantiate bot objects for all stations that have both a token and a VC ID configured in .env."""
+    """Instantiate bot objects for all stations that have a token configured."""
     bots = []
     ACTIVE_RADIO_BOTS.clear()
     for station in config.RadioStations.ALL_STATIONS:
         token = station.get("token")
-        channel_id = station.get("channel_id")
-        if token and channel_id:
+        if token:
             bot = RadioStationBot(station)
             bots.append(bot)
-            ACTIVE_RADIO_BOTS[channel_id] = bot
-        elif not token:
+            if station.get("channel_id"):
+                ACTIVE_RADIO_BOTS[station["channel_id"]] = bot
+        else:
             log.info(f"Radio station '{station['name']}' has no token configured in .env (skipped).")
     return bots
+
 
 
