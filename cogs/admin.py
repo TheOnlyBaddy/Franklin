@@ -585,29 +585,39 @@ class AdminCog(commands.Cog):
                 
                 log.info(f"✅ [RESET] Server reset completed by {ctx.author}. Cleared {len(results)} channels.")
                 
-                summary = []
+                total_purged_messages = sum(count for count in results.values() if count > 0)
+                denied_count = sum(1 for count in results.values() if count == -1)
+                
+                short_summary = (
+                    f"• **Total Channels Scanned:** `{len(results)}` channels\n"
+                    f"• **Total Messages Removed:** `{total_purged_messages}` messages\n"
+                    f"• **Permission Denied Errors:** `{denied_count}`\n"
+                    f"• **System Status:** `100% Reset & Reinitialized`"
+                )
+                
+                # Log incident with detailed channel breakdown to incident-logs
+                full_summary = []
                 for ch_name, count in results.items():
                     if count >= 0:
-                        summary.append(f"• **{ch_name}**: Cleared {count} messages")
+                        full_summary.append(f"• **{ch_name}**: Cleared {count} messages")
                     elif count == -1:
-                        summary.append(f"• **{ch_name}**: ❌ Permission Denied")
+                        full_summary.append(f"• **{ch_name}**: ❌ Permission Denied")
                     else:
-                        summary.append(f"• **{ch_name}**: ⚠️ Error occurred")
+                        full_summary.append(f"• **{ch_name}**: ⚠️ Error occurred")
                         
-                summary_text = "\n".join(summary[:25]) + ("\n...and more channels" if len(summary) > 25 else "")
+                full_summary_text = "\n".join(full_summary[:25]) + ("\n...and more channels" if len(full_summary) > 25 else "")
                 
-                # Log incident
                 log_embed = server_log(
                     "Server Reset Cleared",
-                    f"**By:** {ctx.author.mention}\n**Channels Cleared:** {len(results)}\n\n{summary_text}",
+                    f"**By:** {ctx.author.mention}\n**Channels Cleared:** {len(results)}\n**Messages Removed:** {total_purged_messages}\n\n{full_summary_text}",
                     0xE74C3C,
                 )
                 await post_incident(ctx.guild, log_embed)
                 
-                # Final edit on the EXACT same message
+                # Final edit on the EXACT same message with short summary
                 final_embed = discord.Embed(
                     title="✅  SERVER RESET COMPLETE",
-                    description=f"All **{len(results)}** channels have been purged and cleared successfully.\n\n**Purge Summary:**\n{summary_text}",
+                    description=f"All **{len(results)}** channels have been purged and cleared successfully.\n\n**Purge Summary:**\n{short_summary}",
                     colour=0x2ECC71,
                 )
                 final_embed.set_footer(text="The Richmen's Estate · Executive Reset", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)

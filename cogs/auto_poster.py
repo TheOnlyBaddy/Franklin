@@ -267,12 +267,21 @@ class AutoPosterCog(commands.Cog):
         finally:
             self._in_progress.discard(channel.id)
 
-    async def ensure_all_channels(self, guild: discord.Guild, force: bool = False) -> dict[str, bool]:
+    async def ensure_all_channels(self, guild: discord.Guild, force: bool = False, progress_callback=None) -> dict[str, bool]:
         """Scan all managed channels and populate any that are empty."""
         async with self._loop_lock:
             results: dict[str, bool] = {}
-            for entry in MANAGED_CHANNELS:
+            total = len(MANAGED_CHANNELS)
+            for idx, entry in enumerate(MANAGED_CHANNELS, 1):
                 channel = resolve_channel(guild, entry)
+                ch_name = channel.name if channel else entry["label"]
+
+                if progress_callback:
+                    try:
+                        await progress_callback(ch_name, idx, total)
+                    except Exception:
+                        pass
+
                 if not channel:
                     log.warning(f"Could not resolve managed channel for {entry['label']}")
                     continue
@@ -310,11 +319,11 @@ class AutoPosterCog(commands.Cog):
             await ctx.respond("❌ Only Estate Staff members can execute autopost operations.", ephemeral=True)
             return
 
-        await ctx.defer(ephemeral=True)
         guild = ctx.guild
 
         # 1. REFRESH Flow (Purge up to 100 messages and republish)
         if refresh:
+            await ctx.defer(ephemeral=True)
             target = channel or ctx.channel
             if not isinstance(target, discord.TextChannel):
                 await ctx.respond("❌ This command must target a text channel.", ephemeral=True)
@@ -349,6 +358,7 @@ class AutoPosterCog(commands.Cog):
 
         # 2. SPECIFIC CHANNEL Flow (Post to a specific channel)
         if channel is not None:
+            await ctx.defer(ephemeral=True)
             matched_entry = None
             for entry in MANAGED_CHANNELS:
                 ch = resolve_channel(guild, entry)
@@ -377,20 +387,64 @@ class AutoPosterCog(commands.Cog):
                 )
             return
 
-        # 3. BARE /autopost Flow (Scan and populate all managed channels)
-        results = await self.ensure_all_channels(guild, force=False)
-        posted_count = sum(1 for v in results.values() if v)
+        # 3. BARE /autopost Flow (Scan and populate all managed channels with LIVE PROGRESS)
         total_channels = len(MANAGED_CHANNELS)
 
-        lines = [f"📢 **Estate Auto-Poster Scan Complete** — {posted_count}/{total_channels} channels updated\n"]
-        for label, did_post in results.items():
-            status = "✅ Published" if did_post else "⏭️ Already populated"
-            lines.append(f"• **{label}**: {status}")
+        init_embed = discord.Embed(
+            title="⏳  AUTOPOST IN PROGRESS",
+            description=f"Initializing managed channels scan (0/{total_channels})...\n\n`[░░░░░░░░░░]` **0%**\n\n*(Please stay on this page. All channels are being populated safely.)*",
+            colour=0xFEE75C,
+        )
+        init_embed.set_footer(text="The Richmen's Estate · Auto-Poster Engine")
+        await ctx.respond(embed=init_embed, ephemeral=True)
 
-        report = "\n".join(lines)
-        if len(report) > 1900:
-            report = report[:1900] + "\n..."
-        await ctx.respond(report, ephemeral=True)
+        import time
+        last_edit_time = [0.0]
+
+        async def progress_update(channel_name: str, current_idx: int, total_count: int):
+            now = time.time()
+            if now - last_edit_time[0] >= 1.2 or current_idx == total_count:
+                last_edit_time[0] = now
+                pct = int((current_idx / total_count) * 100)
+                filled = pct // 10
+                bar = "█" * filled + "░" * (10 - filled)
+
+                prog_embed = discord.Embed(
+                    title="⏳  AUTOPOST IN PROGRESS",
+                    description=(
+                        f"Currently Processing: **#{channel_name}** ({current_idx}/{total_count})\n\n"
+                        f"`[{bar}]` **{pct}%**\n\n"
+                        f"*(Please stay on this page. All channels are being populated safely.)*"
+                    ),
+                    colour=0xFEE75C,
+                )
+                prog_embed.set_footer(text="The Richmen's Estate · Auto-Poster Engine")
+                try:
+                    await ctx.interaction.edit_original_response(embed=prog_embed)
+                except Exception as e:
+                    log.debug(f"Failed to edit autopost progress: {e}")
+
+        results = await self.ensure_all_channels(guild, force=False, progress_callback=progress_update)
+        posted_count = sum(1 for v in results.values() if v)
+        already_populated = total_channels - posted_count
+
+        short_summary = (
+            f"• **Newly Published:** `{posted_count}` channels\n"
+            f"• **Already Populated:** `{already_populated}` channels\n"
+            f"• **Total Managed Channels:** `{total_channels}` channels"
+        )
+
+        final_embed = discord.Embed(
+            title="✅  AUTOPOST SCAN COMPLETE",
+            description=f"Scanned all **{total_channels}** official managed channels across the Estate.\n\n**Scan Summary:**\n{short_summary}",
+            colour=0x2ECC71,
+        )
+        final_embed.set_footer(text="The Richmen's Estate · Auto-Poster Engine", icon_url=guild.icon.url if guild.icon else None)
+
+        try:
+            await ctx.interaction.edit_original_response(embed=final_embed)
+        except Exception:
+            await ctx.respond(embed=final_embed, ephemeral=True)
 
 
 def setup(bot: discord.Bot) -> None:

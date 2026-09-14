@@ -1073,7 +1073,43 @@ class ChannelGuideCog(commands.Cog):
         total_targets = len(channels_to_process)
         log.info(f"📋 Queued {total_targets} channels for introduction deployment.")
 
-        for target_ch, cat_title in channels_to_process:
+        import time
+        last_edit_time = [0.0]
+
+        async def update_new_progress(channel_name: str, current_idx: int, total_count: int):
+            now = time.time()
+            if now - last_edit_time[0] >= 1.2 or current_idx == total_count:
+                last_edit_time[0] = now
+                pct = int((current_idx / total_count) * 100)
+                filled = pct // 10
+                bar = "█" * filled + "░" * (10 - filled)
+
+                prog_embed = discord.Embed(
+                    title="⏳  CHANNEL GUIDES DEPLOYMENT IN PROGRESS",
+                    description=(
+                        f"Currently Processing: **#{channel_name}** ({current_idx}/{total_count})\n\n"
+                        f"`[{bar}]` **{pct}%**\n\n"
+                        f"*(Please stay on this page. All channels are being introduced safely.)*"
+                    ),
+                    colour=0xFEE75C,
+                )
+                prog_embed.set_footer(text="The Richmen's Estate · Channel Guide Engine")
+                try:
+                    await ctx.interaction.edit_original_response(embed=prog_embed)
+                except Exception as e:
+                    log.debug(f"Failed to edit /new progress: {e}")
+
+        # Send initial progress embed
+        init_embed = discord.Embed(
+            title="⏳  CHANNEL GUIDES DEPLOYMENT IN PROGRESS",
+            description=f"Initializing public wings scan (0/{total_targets})...\n\n`[░░░░░░░░░░]` **0%**\n\n*(Please stay on this page. All channels are being introduced safely.)*",
+            colour=0xFEE75C,
+        )
+        init_embed.set_footer(text="The Richmen's Estate · Channel Guide Engine")
+        await ctx.respond(embed=init_embed, ephemeral=True)
+
+        for idx, (target_ch, cat_title) in enumerate(channels_to_process, 1):
+            await update_new_progress(target_ch.name, idx, total_targets)
             try:
                 if refresh:
                     try:
@@ -1120,15 +1156,24 @@ class ChannelGuideCog(commands.Cog):
 
         log.info(f"✅ Finished /new deployment: {posted_count} posted, {skipped_count} skipped, {failed_count} failed out of {total_targets} total channels")
 
-        summary = (
-            f"📢 **Estate Channel Guides Deployment Complete**\n\n"
+        short_summary = (
             f"• **Published / Updated:** `{posted_count}` channels\n"
             f"• **Already Introduced:** `{skipped_count}` channels\n"
             f"• **Failed / No Permission:** `{failed_count}` channels\n"
-            f"• **Total Public Wings:** `{total_targets}` channels\n\n"
-            f"*(Each room now displays its dedicated purpose and conduct codex)*"
+            f"• **Total Public Wings:** `{total_targets}` channels"
         )
-        await ctx.respond(summary, ephemeral=True)
+
+        final_embed = discord.Embed(
+            title="✅  CHANNEL GUIDES DEPLOYMENT COMPLETE",
+            description=f"Scanned all **{total_targets}** public wings across the Estate.\n\n**Deployment Summary:**\n{short_summary}",
+            colour=0x2ECC71,
+        )
+        final_embed.set_footer(text="The Richmen's Estate · Channel Guide Engine", icon_url=guild.icon.url if guild.icon else None)
+
+        try:
+            await ctx.interaction.edit_original_response(embed=final_embed)
+        except Exception:
+            await ctx.respond(embed=final_embed, ephemeral=True)
 
 
 def setup(bot: discord.Bot):
