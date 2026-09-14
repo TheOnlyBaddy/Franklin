@@ -100,11 +100,12 @@ async def safe_purge_channel(channel: discord.abc.Messageable) -> int:
     return purged_total
 
 
-async def perform_server_reboot(guild: discord.Guild) -> dict[str, int]:
+async def perform_server_reboot(guild: discord.Guild, progress_callback=None) -> dict[str, int]:
     """
     Clears the content of all text channels and voice channel text chats in the guild.
     Does not delete or nuke any channel (retains IDs, settings, permissions, etc.).
     Waits for each channel to finish purging completely before moving to the next.
+    Optionally calls progress_callback(channel_name, current_idx, total_count) before purging each channel.
     Returns a dictionary of purged channel names and count of messages removed.
     """
     results = {}
@@ -112,12 +113,20 @@ async def perform_server_reboot(guild: discord.Guild) -> dict[str, int]:
 
     # Combine text channels and voice channels (which have built-in text chat)
     all_channels = list(guild.text_channels) + list(guild.voice_channels)
+    total_count = len(all_channels)
 
-    for channel in all_channels:
+    for idx, channel in enumerate(all_channels, 1):
         prefix = "🔊 " if isinstance(channel, discord.VoiceChannel) else "#"
         label = f"{prefix}{channel.name}"
+
+        if progress_callback:
+            try:
+                await progress_callback(channel.name, idx, total_count)
+            except Exception as e:
+                log.debug(f"Progress callback exception: {e}")
+
         try:
-            log.info(f"Reboot Purging: {label} ({channel.id}) — waiting for full clear...")
+            log.info(f"Reboot Purging ({idx}/{total_count}): {label} ({channel.id}) — waiting for full clear...")
             purged = await safe_purge_channel(channel)
             results[label] = purged
             if purged >= 0:

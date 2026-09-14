@@ -543,27 +543,58 @@ class AdminCog(commands.Cog):
                     await interaction.response.send_message("❌ This confirmation is not for you.", ephemeral=True)
                     return
                     
-                await interaction.response.defer(ephemeral=True)
-                await interaction.followup.send("⏳ **Reset initiated.** Clearing all text channels... Please wait.", ephemeral=True)
+                # Edit original message immediately to remove buttons and show initial progress state
+                init_embed = discord.Embed(
+                    title="⏳  SERVER RESET IN PROGRESS",
+                    description="Initializing channel purge sequence... Please wait.",
+                    colour=0xFEE75C,
+                )
+                await interaction.response.edit_message(embed=init_embed, view=None)
                 
                 log.info(f"🚨 [RESET] Server reset initiated by {ctx.author} ({ctx.author.id}) in guild '{interaction.guild.name}'")
                 
-                # Import the helper from the separate file
+                import time
+                last_edit_time = [0.0]
+
+                async def progress_update(channel_name: str, current_idx: int, total_count: int):
+                    now = time.time()
+                    # Throttle Discord API edits (at most once every 1.5s or on final channel)
+                    if now - last_edit_time[0] >= 1.5 or current_idx == total_count:
+                        last_edit_time[0] = now
+                        pct = int((current_idx / total_count) * 100)
+                        filled = pct // 10
+                        bar = "█" * filled + "░" * (10 - filled)
+                        
+                        prog_embed = discord.Embed(
+                            title="⏳  SERVER RESET IN PROGRESS",
+                            description=(
+                                f"Currently Purging: **#{channel_name}** ({current_idx}/{total_count})\n\n"
+                                f"`[{bar}]` **{pct}%**\n\n"
+                                f"*(Please stay on this page. All channels are being purged safely.)*"
+                            ),
+                            colour=0xFEE75C,
+                        )
+                        prog_embed.set_footer(text="The Richmen's Estate · Executive Reset")
+                        try:
+                            await interaction.edit_original_response(embed=prog_embed, view=None)
+                        except Exception as e:
+                            log.debug(f"Failed to update reset progress embed: {e}")
+
                 from utils.reboot_cleaner import perform_server_reboot
-                results = await perform_server_reboot(interaction.guild)
+                results = await perform_server_reboot(interaction.guild, progress_callback=progress_update)
                 
                 log.info(f"✅ [RESET] Server reset completed by {ctx.author}. Cleared {len(results)} channels.")
                 
                 summary = []
                 for ch_name, count in results.items():
                     if count >= 0:
-                        summary.append(f"• **#{ch_name}**: Cleared {count} messages")
+                        summary.append(f"• **{ch_name}**: Cleared {count} messages")
                     elif count == -1:
-                        summary.append(f"• **#{ch_name}**: ❌ Permission Denied")
+                        summary.append(f"• **{ch_name}**: ❌ Permission Denied")
                     else:
-                        summary.append(f"• **#{ch_name}**: ⚠️ Error occurred")
+                        summary.append(f"• **{ch_name}**: ⚠️ Error occurred")
                         
-                summary_text = "\n".join(summary[:30]) + ("\n...and more channels" if len(summary) > 30 else "")
+                summary_text = "\n".join(summary[:25]) + ("\n...and more channels" if len(summary) > 25 else "")
                 
                 # Log incident
                 log_embed = server_log(
@@ -573,7 +604,18 @@ class AdminCog(commands.Cog):
                 )
                 await post_incident(ctx.guild, log_embed)
                 
-                await interaction.followup.send("✅ **Server Reset Complete!** All channels have been purged and cleared.", ephemeral=True)
+                # Final edit on the EXACT same message
+                final_embed = discord.Embed(
+                    title="✅  SERVER RESET COMPLETE",
+                    description=f"All **{len(results)}** channels have been purged and cleared successfully.\n\n**Purge Summary:**\n{summary_text}",
+                    colour=0x2ECC71,
+                )
+                final_embed.set_footer(text="The Richmen's Estate · Executive Reset", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
+                
+                try:
+                    await interaction.edit_original_response(embed=final_embed, view=None)
+                except Exception:
+                    pass
                 self.stop()
                 
             @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
@@ -581,7 +623,12 @@ class AdminCog(commands.Cog):
                 if interaction.user.id != ctx.author.id:
                     await interaction.response.send_message("❌ This confirmation is not for you.", ephemeral=True)
                     return
-                await interaction.response.send_message("❌ **Reset cancelled.** No messages were deleted.", ephemeral=True)
+                cancel_embed = discord.Embed(
+                    title="❌  SERVER RESET CANCELLED",
+                    description="No channels or messages were deleted.",
+                    colour=0xED4245,
+                )
+                await interaction.response.edit_message(embed=cancel_embed, view=None)
                 self.stop()
                 
         embed = discord.Embed(
