@@ -188,6 +188,7 @@ async def assign_castaway_if_needed(member: discord.Member, guild: discord.Guild
 
 def _role_button(role_id: int, emoji: str, label: str, style=discord.ButtonStyle.secondary):
     """Create a single role toggle button."""
+    btn_slug = re.sub(r'[^a-z0-9_]', '', label.lower().replace(" ", "_").replace("+", "plus").replace("-", "minus"))
 
     class RoleButton(discord.ui.Button):
         def __init__(self):
@@ -195,18 +196,19 @@ def _role_button(role_id: int, emoji: str, label: str, style=discord.ButtonStyle
                 label=label,
                 emoji=emoji,
                 style=style,
-                custom_id=f"role_toggle_{role_id}",
+                custom_id=f"role_toggle_{btn_slug}_{role_id}",
             )
             self._role_id = role_id
+            self._label   = label
 
         async def callback(self, interaction: discord.Interaction):
             await interaction.response.defer(ephemeral=True)
             member = interaction.user
             guild  = interaction.guild
-            role   = guild.get_role(self._role_id)
+            role   = await find_role_by_config_or_name(guild, self._role_id, self._label)
 
             if not role:
-                await interaction.followup.send("Role not found. Please contact staff.", ephemeral=True)
+                await interaction.followup.send(f"❌ Role **{self._label}** not found in server. Please contact staff.", ephemeral=True)
                 return
 
             await assign_castaway_if_needed(member, guild)
@@ -218,13 +220,13 @@ def _role_button(role_id: int, emoji: str, label: str, style=discord.ButtonStyle
                 # If they removed a game role, also remove their rank roles for that game to be clean!
                 all_game_ranks = []
                 game_name = ""
-                if self._role_id == Roles.GTA:
+                if role.id == Roles.GTA or self._label == "Grand Theft Auto":
                     all_game_ranks = GTA_RANKS
                     game_name = "GTA"
-                elif self._role_id == Roles.VALORANT:
+                elif role.id == Roles.VALORANT or self._label == "Valorant":
                     all_game_ranks = VALORANT_RANKS
                     game_name = "Valorant"
-                elif self._role_id == Roles.MINECRAFT:
+                elif role.id == Roles.MINECRAFT or self._label == "Minecraft":
                     all_game_ranks = MINECRAFT_RANKS
                     game_name = "Minecraft"
                     
@@ -243,8 +245,12 @@ def _role_button(role_id: int, emoji: str, label: str, style=discord.ButtonStyle
                 log.info(f"✅ [ACTION] Assigned role '{role.name}' to {member} via role menu")
                 
                 # Auto-assign Gamer role if they add any specific game role
-                if self._role_id in (Roles.GTA, Roles.VALORANT, Roles.MINECRAFT):
-                    gamer_role = guild.get_role(Roles.GAMER)
+                is_game_role = (
+                    role.id in (Roles.GTA, Roles.VALORANT, Roles.MINECRAFT) or
+                    self._label in ("Grand Theft Auto", "Valorant", "Minecraft")
+                )
+                if is_game_role:
+                    gamer_role = await find_role_by_config_or_name(guild, Roles.GAMER, "Gamer")
                     if gamer_role and gamer_role not in member.roles:
                         try:
                             await member.add_roles(gamer_role, reason="Auto-assigned Gamer role via game interest selection")
@@ -257,17 +263,17 @@ def _role_button(role_id: int, emoji: str, label: str, style=discord.ButtonStyle
                 game_choice = ""
                 title = ""
                 description = ""
-                if self._role_id == Roles.GTA:
+                if role.id == Roles.GTA or self._label == "Grand Theft Auto":
                     all_game_ranks = GTA_RANKS
                     game_choice = "gta"
                     title = "🚗  GTA Rank Selection"
                     description = "Select your current rank in Grand Theft Auto.\n*Claiming a new GTA rank will replace your previous one.*"
-                elif self._role_id == Roles.VALORANT:
+                elif role.id == Roles.VALORANT or self._label == "Valorant":
                     all_game_ranks = VALORANT_RANKS
                     game_choice = "valorant"
                     title = "🎯  Valorant Rank Selection"
                     description = "Select your current rank in Valorant.\n*Claiming a new Valorant rank will replace your previous one.*"
-                elif self._role_id == Roles.MINECRAFT:
+                elif role.id == Roles.MINECRAFT or self._label == "Minecraft":
                     all_game_ranks = MINECRAFT_RANKS
                     game_choice = "minecraft"
                     title = "⛏️  Minecraft Rank Selection"
@@ -295,11 +301,12 @@ def _role_button(role_id: int, emoji: str, label: str, style=discord.ButtonStyle
     return RoleButton()
 
 
-def _exclusive_role_button(role_id: int, emoji: str, label: str, exclusive_ids: list[int]):
+def _exclusive_role_button(role_id: int, emoji: str, label: str, exclusive_roles_list: list):
     """
     Button that removes all other roles in the exclusive group
     before assigning the selected one. Used for Region and Age roles.
     """
+    btn_slug = re.sub(r'[^a-z0-9_]', '', label.lower().replace(" ", "_").replace("+", "plus").replace("-", "minus"))
 
     class ExclusiveRoleButton(discord.ui.Button):
         def __init__(self):
@@ -307,19 +314,20 @@ def _exclusive_role_button(role_id: int, emoji: str, label: str, exclusive_ids: 
                 label=label,
                 emoji=emoji,
                 style=discord.ButtonStyle.secondary,
-                custom_id=f"role_exclusive_{role_id}",
+                custom_id=f"role_exclusive_{btn_slug}_{role_id}",
             )
-            self._role_id       = role_id
-            self._exclusive_ids = exclusive_ids
+            self._role_id = role_id
+            self._label   = label
+            self._exclusive_roles_list = exclusive_roles_list
 
         async def callback(self, interaction: discord.Interaction):
             await interaction.response.defer(ephemeral=True)
             member = interaction.user
             guild  = interaction.guild
-            role   = guild.get_role(self._role_id)
+            role   = await find_role_by_config_or_name(guild, self._role_id, self._label)
 
             if not role:
-                await interaction.followup.send("Role not found. Please contact staff.", ephemeral=True)
+                await interaction.followup.send(f"❌ Role **{self._label}** not found in server. Please contact staff.", ephemeral=True)
                 return
 
             await assign_castaway_if_needed(member, guild)
@@ -330,8 +338,13 @@ def _exclusive_role_button(role_id: int, emoji: str, label: str, exclusive_ids: 
                 await interaction.followup.send(f"✅ **{role.name}** removed from your profile.", ephemeral=True)
                 return
 
-            to_remove = [guild.get_role(rid) for rid in self._exclusive_ids if rid != self._role_id]
-            to_remove = [r for r in to_remove if r and r in member.roles]
+            to_remove = []
+            for r_id, _, r_label in self._exclusive_roles_list:
+                if r_label != self._label:
+                    ex_role = await find_role_by_config_or_name(guild, r_id, r_label)
+                    if ex_role and ex_role in member.roles:
+                        to_remove.append(ex_role)
+
             if to_remove:
                 await member.remove_roles(*to_remove, reason="Exclusive role group — replacing")
 
@@ -366,7 +379,7 @@ def build_platform_view() -> discord.ui.View:
 def build_region_view() -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     for role_id, emoji, label in REGION_ROLES:
-        view.add_item(_exclusive_role_button(role_id, emoji, label, REGION_ROLE_IDS))
+        view.add_item(_exclusive_role_button(role_id, emoji, label, REGION_ROLES))
     return view
 
 
@@ -380,7 +393,7 @@ def build_ping_view() -> discord.ui.View:
 def build_age_view() -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     for role_id, emoji, label in AGE_ROLES:
-        view.add_item(_exclusive_role_button(role_id, emoji, label, AGE_ROLE_IDS))
+        view.add_item(_exclusive_role_button(role_id, emoji, label, AGE_ROLES))
     return view
 
 
