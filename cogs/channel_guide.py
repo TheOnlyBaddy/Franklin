@@ -1000,11 +1000,9 @@ class ChannelGuideCog(commands.Cog):
                 await ctx.respond("❌ Only Estate Staff members can execute channel guide deployments.", ephemeral=True)
                 return
 
-        await ctx.defer(ephemeral=True)
-        guild = ctx.guild
-
         # ── 1. SINGLE CHANNEL FLOW (Explicit target channel specified) ─────
         if channel is not None:
+            await ctx.defer(ephemeral=True)
             log.info(f"⚡ /new command invoked for #{channel.name} ({channel.id}) (refresh={refresh})")
             if is_autopost_channel(channel):
                 log.warning(f"Rejected /new for #{channel.name} ({channel.id}) — managed by /autopost")
@@ -1047,28 +1045,25 @@ class ChannelGuideCog(commands.Cog):
         skipped_count = 0
         failed_count = 0
 
-        # Collect unique text and voice channels from CATEGORIES (strictly excluding /autopost channels)
+        # Collect unique text and voice channels (first from CATEGORIES, then all unmapped public guild channels)
         channels_to_process: list[tuple[discord.abc.GuildChannel, str]] = []
         seen_ids: set[int] = set()
 
         for cat_key, cat in CATEGORIES.items():
-            # Public text channels
-            for ch_data in cat.get("text_channels", []):
+            for ch_data in cat.get("text_channels", []) + cat.get("voice_channels", []):
                 ch_id = ch_data.get("id")
-                if ch_id and ch_id not in seen_ids and ch_id not in AUTOPOST_MANAGED_IDS:
-                    seen_ids.add(ch_id)
+                if ch_id and ch_id not in seen_ids:
                     ch_obj = guild.get_channel(ch_id)
                     if ch_obj and not is_autopost_channel(ch_obj) and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
+                        seen_ids.add(ch_obj.id)
                         channels_to_process.append((ch_obj, cat["title"]))
 
-            # Public voice channels
-            for ch_data in cat.get("voice_channels", []):
-                ch_id = ch_data.get("id")
-                if ch_id and ch_id not in seen_ids and ch_id not in AUTOPOST_MANAGED_IDS:
-                    seen_ids.add(ch_id)
-                    ch_obj = guild.get_channel(ch_id)
-                    if ch_obj and not is_autopost_channel(ch_obj) and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
-                        channels_to_process.append((ch_obj, cat["title"]))
+        # Fallback: scan any remaining public text and voice channels in the guild
+        for ch_obj in list(guild.text_channels) + list(guild.voice_channels):
+            if ch_obj.id not in seen_ids and not is_autopost_channel(ch_obj):
+                seen_ids.add(ch_obj.id)
+                cat_name = ch_obj.category.name if ch_obj.category else "Public Wing"
+                channels_to_process.append((ch_obj, cat_name))
 
         total_targets = len(channels_to_process)
         log.info(f"📋 Queued {total_targets} channels for introduction deployment.")
