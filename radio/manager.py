@@ -1,7 +1,7 @@
 # ============================================================
 #  THE ARCHITECT BOT — radio/manager.py
 #  Dedicated 24/7 GTA V Radio Station Bot Engine
-#  One instance per station, locked to its assigned Voice Channel
+#  One sub-bot instance per station, locked to its assigned Voice Channel
 # ============================================================
 
 import asyncio
@@ -17,7 +17,7 @@ log = logging.getLogger("architect")
 
 
 class RadioControlView(discord.ui.View):
-    """Interactive Button Controls for the /nowplaying player."""
+    """Interactive Button Controls for the 24/7 radio station player."""
 
     def __init__(self, bot: "RadioStationBot"):
         super().__init__(timeout=None)
@@ -25,417 +25,194 @@ class RadioControlView(discord.ui.View):
 
     @discord.ui.button(label="Pause / Resume", style=discord.ButtonStyle.secondary, emoji="⏯️", custom_id="radio_pause_resume")
     async def pause_resume_button(self, button: discord.ui.Button, interaction: discord.Interaction):
-        if not self.bot.is_in_assigned_vc(interaction.user):
-            await interaction.response.send_message(
-                f"❌ You must be inside the **{self.bot.station_name}** voice channel to use radio controls.",
-                ephemeral=True
-            )
+        if not self.bot.voice_client:
+            await interaction.response.send_message("❌ Station is not connected to Voice.", ephemeral=True)
             return
-
-        vc = self.bot.voice_client
-        if not vc:
-            await interaction.response.send_message("❌ Station is not connected to voice.", ephemeral=True)
-            return
-
-        if vc.is_playing():
-            vc.pause()
-            await interaction.response.send_message("⏸️ Playback paused.", ephemeral=True)
-        elif vc.is_paused():
-            vc.resume()
-            await interaction.response.send_message("▶️ Playback resumed.", ephemeral=True)
+        if self.bot.voice_client.is_playing():
+            self.bot.voice_client.pause()
+            await interaction.response.send_message(f"⏸️ Paused **{self.bot.station_name}**.", ephemeral=True)
+        elif self.bot.voice_client.is_paused():
+            self.bot.voice_client.resume()
+            await interaction.response.send_message(f"▶️ Resumed **{self.bot.station_name}**.", ephemeral=True)
         else:
             await interaction.response.send_message("❌ Nothing is currently playing.", ephemeral=True)
 
     @discord.ui.button(label="Skip", style=discord.ButtonStyle.secondary, emoji="⏭️", custom_id="radio_skip")
     async def skip_button(self, button: discord.ui.Button, interaction: discord.Interaction):
-        if not self.bot.is_in_assigned_vc(interaction.user):
-            await interaction.response.send_message(
-                f"❌ You must be inside the **{self.bot.station_name}** voice channel to use radio controls.",
-                ephemeral=True
-            )
-            return
-
-        vc = self.bot.voice_client
-        if not vc or not vc.is_playing():
-            await interaction.response.send_message("❌ Nothing is currently playing to skip.", ephemeral=True)
-            return
-
-        vc.stop()
-        await interaction.response.send_message("⏭️ Skipped current track.", ephemeral=True)
+        if self.bot.voice_client and (self.bot.voice_client.is_playing() or self.bot.voice_client.is_paused()):
+            self.bot.voice_client.stop()
+            await interaction.response.send_message(f"⏭️ Skipped track on **{self.bot.station_name}**.", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Nothing is currently playing.", ephemeral=True)
 
     @discord.ui.button(label="Loop Track", style=discord.ButtonStyle.secondary, emoji="🔁", custom_id="radio_loop")
     async def loop_button(self, button: discord.ui.Button, interaction: discord.Interaction):
-        if not self.bot.is_in_assigned_vc(interaction.user):
-            await interaction.response.send_message(
-                f"❌ You must be inside the **{self.bot.station_name}** voice channel to use radio controls.",
-                ephemeral=True
-            )
-            return
-
         self.bot.loop_mode = not self.bot.loop_mode
-        status = "ENABLED 🔁" if self.bot.loop_mode else "DISABLED ➡️"
-        await interaction.response.send_message(f"Track loop is now **{status}**.", ephemeral=True)
+        state = "ENABLED 🔁" if self.bot.loop_mode else "DISABLED ➡️"
+        await interaction.response.send_message(f"Track loop is now **{state}** for **{self.bot.station_name}**.", ephemeral=True)
 
-    @discord.ui.button(label="Queue", style=discord.ButtonStyle.secondary, emoji="📜", custom_id="radio_queue_view")
+    @discord.ui.button(label="Queue", style=discord.ButtonStyle.secondary, emoji="📜", custom_id="radio_queue")
     async def queue_button(self, button: discord.ui.Button, interaction: discord.Interaction):
         embed = self.bot.get_queue_embed()
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @discord.ui.button(label="Stop", style=discord.ButtonStyle.danger, emoji="⏹️", custom_id="radio_stop")
     async def stop_button(self, button: discord.ui.Button, interaction: discord.Interaction):
-        if not self.bot.is_in_assigned_vc(interaction.user):
-            await interaction.response.send_message(
-                f"❌ You must be inside the **{self.bot.station_name}** voice channel to use radio controls.",
-                ephemeral=True
-            )
-            return
-
-        vc = self.bot.voice_client
-        self.bot.queue.clear()
-        self.bot.current_song = None
-        self.bot.loop_mode = False
-        if vc and (vc.is_playing() or vc.is_paused()):
-            vc.stop()
-        await interaction.response.send_message("⏹️ Playback stopped and radio queue cleared.", ephemeral=True)
+        await self.bot.stop_playback()
+        await interaction.response.send_message(f"⏹️ Stopped **{self.bot.station_name}** playback.", ephemeral=True)
 
 
 class RadioStationBot(discord.Bot):
-    """Dedicated bot instance controlling one specific GTA V Radio Station."""
+    """
+    Dedicated sub-bot instance representing a GTA V radio station.
+    Locked to a single assigned Voice Channel, streams 24/7 audio.
+    """
 
-    def __init__(self, station_config: dict):
+    def __init__(self, station_cfg: dict, *args, **kwargs):
         intents = discord.Intents.default()
-        intents.members = True
         intents.voice_states = True
         intents.guilds = True
-        intents.message_content = True
+        intents.members = True
 
-        super().__init__(
-            intents=intents,
-            auto_sync_commands=False
-        )
+        super().__init__(intents=intents, *args, **kwargs)
 
-        self.station_config: dict = station_config
-        self.station_id: str = station_config["id"]
-        self.station_name: str = station_config["name"]
-        self.freq: str = station_config["freq"]
-        self.host: str = station_config["host"]
-        self.genre: str = station_config["genre"]
-        self.colour: int = station_config["colour"]
-        self.logo_url: str = station_config["logo_url"]
-        self.channel_id: int = station_config["channel_id"]
-        self.token: str = station_config["token"]
+        self.station_id: str = station_cfg["id"]
+        self.station_name: str = station_cfg["name"]
+        self.freq: str = station_cfg["freq"]
+        self.host: str = station_cfg["host"]
+        self.genre: str = station_cfg["genre"]
+        self.colour: int = station_cfg["colour"]
+        self.logo_url: str = station_cfg["logo_url"]
+        self.token: str = station_cfg["token"]
+        self.channel_id: int = station_cfg["channel_id"]
 
-        # Playback State
         self.queue: deque[Song] = deque()
         self.current_song: Song | None = None
         self.loop_mode: bool = False
-        self.voice_client: discord.VoiceClient | None = None
         self.next_song_event = asyncio.Event()
-        self._voice_connect_lock = asyncio.Lock()
 
-    def is_in_assigned_vc(self, member: discord.Member) -> bool:
-        """Check if a member is physically connected to this radio's assigned Voice Channel."""
-        return member.voice is not None and member.voice.channel is not None and member.voice.channel.id == self.channel_id
+        self._player_task: asyncio.Task | None = None
 
     async def on_ready(self):
-        # Set dynamic GTA radio presence
-        await self.change_presence(
-            activity=discord.Activity(
-                type=discord.ActivityType.listening,
-                name=f"{self.freq} · {self.genre}"
-            )
-        )
-        # Ensure 24/7 voice connection on boot
-        await self.ensure_voice_connection()
-        # Start 24/7 connection watchdog and queue worker
+        log.info(f"🎙️ Radio Station : {self.station_name} ({self.freq}) ── Ready")
+        if not self._player_task or self._player_task.done():
+            self._player_task = asyncio.create_task(self._player_worker())
         if not self.voice_watchdog.is_running():
             self.voice_watchdog.start()
-        if not hasattr(self, "_player_worker_task") or self._player_worker_task.done():
-            self._player_worker_task = asyncio.create_task(self._player_worker())
+
+    def count_human_listeners(self) -> int:
+        """Count non-bot members in assigned VC."""
+        channel = self.get_channel(self.channel_id)
+        if not channel or not isinstance(channel, discord.VoiceChannel):
+            return 0
+        return sum(1 for m in channel.members if not m.bot)
 
     async def ensure_voice_connection(self):
-        """Connect or reconnect to the assigned voice channel 24/7 with concurrency lock."""
-        if self.is_closed() or not self.is_ready():
+        """Ensure sub-bot stays connected to its assigned Voice Channel."""
+        if not self.channel_id:
             return
-
-        if self._voice_connect_lock.locked():
-            return
-
-        async with self._voice_connect_lock:
-            # Re-check if already connected
-            if self.voice_client and self.voice_client.is_connected() and self.voice_client.channel and self.voice_client.channel.id == self.channel_id:
-                return
-
-            channel = self.get_channel(self.channel_id)
-            if not channel or not isinstance(channel, discord.VoiceChannel):
-                try:
-                    channel = await self.fetch_channel(self.channel_id)
-                except Exception as e:
-                    log.warning(f"[{self.station_name}] Could not find Voice Channel {self.channel_id}: {e}")
-                    return
-
-            # Check existing voice clients
-            for vc in list(self.voice_clients):
-                if vc.channel and vc.channel.id == self.channel_id and vc.is_connected():
-                    self.voice_client = vc
-                    if channel.guild:
-                        try:
-                            await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
-                        except Exception:
-                            pass
-                    return
-                else:
-                    # Clean up disconnected or stale client before reconnecting
-                    try:
-                        await vc.disconnect(force=True)
-                    except Exception:
-                        pass
-
-            try:
-                self.voice_client = await channel.connect(reconnect=True, timeout=20.0)
-                # Deafen radio bot in voice channel to save bandwidth and prevent audio capture
-                if channel.guild:
-                    try:
-                        await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
-                    except Exception as deaf_err:
-                        log.warning(f"[{self.station_name}] Could not self-deafen: {deaf_err}")
-                log.info(f"  📻  Radio Network  : {self.station_name} ({self.freq}) ── Joined #{channel.name}")
-            except (asyncio.TimeoutError, discord.errors.ConnectionClosed) as e:
-                log.info(f"[{self.station_name}] Voice connection momentarily paused ({type(e).__name__}); reconnecting...")
-            except discord.ClientException as e:
-                if "already connected" in str(e).lower():
-                    self.voice_client = channel.guild.voice_client
-                    if channel.guild:
-                        try:
-                            await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
-                        except Exception:
-                            pass
-                else:
-                    log.warning(f"[{self.station_name}] Voice client notice: {e}")
-            except Exception as e:
-                if self.is_closed():
-                    return
-                err_str = str(e)
-                if any(term in err_str for term in ("closing transport", "1232", "1231", "1236", "11004", "getaddrinfo", "Connection reset")):
-                    log.info(f"[{self.station_name}] Voice connection paused (network blip); auto-reconnecting...")
-                else:
-                    log.warning(f"[{self.station_name}] Voice connection retry notice: {e}")
-
-    def count_human_listeners(self, leaving_member_id: int | None = None) -> int:
-        """Count human (non-bot) members currently inside the radio's assigned Voice Channel."""
         channel = self.get_channel(self.channel_id)
-        if not channel:
-            return 0
-        members = getattr(channel, "members", [])
-        count = 0
-        for m in members:
-            if m.bot:
-                continue
-            if leaving_member_id and m.id == leaving_member_id:
-                continue
-            if m.voice is None or (m.voice.channel and m.voice.channel.id == self.channel_id):
-                count += 1
-        return count
+        if not channel or not isinstance(channel, discord.VoiceChannel):
+            return
 
-    async def stop_playback(self, reason: str = "empty_vc"):
-        """Immediately stop playback and purge queue when no listeners remain."""
-        stopped_song = self.current_song
-        cleared_count = len(self.queue)
-        was_active = bool(stopped_song or cleared_count > 0 or (self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused())))
+        if self.voice_clients:
+            vc = self.voice_clients[0]
+            if vc.channel.id != self.channel_id:
+                await vc.move_to(channel)
+            return
 
+        try:
+            await channel.connect(timeout=20.0, reconnect=True)
+            log.info(f"[{self.station_name}] Connected to Voice Channel '{channel.name}'")
+        except Exception as e:
+            log.warning(f"[{self.station_name}] Voice connection notice: {e}")
+
+    async def stop_playback(self):
+        """Stop current track and clear queue."""
         self.queue.clear()
         self.current_song = None
         self.loop_mode = False
         if self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused()):
-            try:
-                self.voice_client.stop()
-            except Exception:
-                pass
-        self.next_song_event.set()
-
-        # If stopped because the voice channel became empty, notify the VC chat
-        if was_active and reason == "empty_vc":
-            try:
-                channel = self.get_channel(self.channel_id) or await self.fetch_channel(self.channel_id)
-                embed = discord.Embed(
-                    title=f"⏹️  Playback Stopped · {self.station_name}",
-                    description=(
-                        "**No listeners remaining in voice channel.**\n"
-                        "Audio playback was stopped and the queue has been cleared to conserve estate resources.\n\n"
-                        f"📻 *Join the channel and use `/play <song>` anytime to start playing music!*"
-                    ),
-                    colour=self.colour
-                )
-                if stopped_song:
-                    embed.add_field(
-                        name="⏹️ Stopped Song",
-                        value=f"[{stopped_song.title}]({stopped_song.url}) (`{stopped_song.duration_str}`)",
-                        inline=False
-                    )
-                if cleared_count > 0:
-                    embed.add_field(
-                        name="🗑️ Queue Cleared",
-                        value=f"Removed **{cleared_count}** upcoming song(s) from queue.",
-                        inline=False
-                    )
-                embed.set_footer(
-                    text=f"The Richmen's Estate · 24/7 Radio Network · {self.freq}",
-                    icon_url=config.FRANKLIN_RECORDS_LOGO_URL
-                )
-                await channel.send(embed=embed)
-            except Exception as e:
-                log.warning(f"[{self.station_name}] Could not send empty VC notification to chat: {e}")
-
-    async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
-        """Stop playback immediately if all humans leave this radio station's Voice Channel."""
-        was_in_ch = before.channel and before.channel.id == self.channel_id
-        is_in_ch = after.channel and after.channel.id == self.channel_id
-
-        if not was_in_ch and not is_in_ch:
-            return
-
-        if was_in_ch and not is_in_ch:
-            humans_left = self.count_human_listeners(leaving_member_id=member.id)
-            if humans_left == 0:
-                if self.current_song or len(self.queue) > 0 or (self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused())):
-                    log.info(f"[{self.station_name}] VC is empty (except bots). Stopping playback immediately.")
-                    await self.stop_playback(reason="empty_vc")
+            self.voice_client.stop()
 
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):
-        """24/7 Watchdog: Ensures the bot stays connected and self-deafened in its assigned Voice Channel."""
-        if self.is_closed() or not self.is_ready():
-            return
-
-        if self._voice_connect_lock.locked():
-            return
-
-        needs_reconnect = False
-        if not self.voice_client or not self.voice_client.is_connected():
-            # Allow Py-cord internal reconnect a brief moment before forcing
-            await asyncio.sleep(3)
-            if not self.voice_client or not self.voice_client.is_connected():
-                needs_reconnect = True
-        elif self.voice_client.channel.id != self.channel_id:
-            # Move back to assigned channel if somehow moved
-            try:
-                target_channel = self.get_channel(self.channel_id) or await self.fetch_channel(self.channel_id)
-                await self.voice_client.move_to(target_channel)
-                if target_channel.guild:
-                    await target_channel.guild.change_voice_state(channel=target_channel, self_mute=False, self_deaf=True)
-            except Exception:
-                needs_reconnect = True
-
-        if needs_reconnect:
+        """Background loop ensuring connection state and stopping playback if VC is empty."""
+        await self.wait_until_ready()
+        if self.count_human_listeners() > 0:
             await self.ensure_voice_connection()
-        elif self.voice_client and self.voice_client.is_connected() and self.voice_client.channel:
-            # Ensure bot remains self-deafened 24/7
-            guild = self.voice_client.channel.guild
-            if guild and guild.me and guild.me.voice and not guild.me.voice.self_deaf:
+        elif self.voice_client and self.voice_client.is_connected():
+            if not self.current_song and len(self.queue) == 0:
+                pass  # idle state
+            else:
+                log.info(f"[{self.station_name}] Empty VC. Pausing station playback.")
+                await self.stop_playback()
+
+    async def _player_worker(self):
+        """Continuous background loop streaming audio tracks."""
+        await self.wait_until_ready()
+        while not self.is_closed():
+            self.next_song_event.clear()
+
+            if self.loop_mode and self.current_song:
+                song = self.current_song
+            elif self.queue:
+                song = self.queue.popleft()
+                self.current_song = song
+            else:
+                self.current_song = None
+                await asyncio.sleep(2)
+                continue
+
+            if self.count_human_listeners() == 0:
+                await asyncio.sleep(2)
+                continue
+
+            await self.ensure_voice_connection()
+            if not self.voice_client or not self.voice_client.is_connected():
+                await asyncio.sleep(3)
+                continue
+
+            # Ensure clean state before playing
+            if self.voice_client.is_playing() or self.voice_client.is_paused():
                 try:
-                    await guild.change_voice_state(channel=self.voice_client.channel, self_mute=False, self_deaf=True)
+                    self.voice_client.stop()
+                    await asyncio.sleep(0.2)
                 except Exception:
                     pass
 
-            # Failsafe: If playing but VC is empty of humans, stop playback to conserve resources
-            if self.voice_client.is_playing() or self.voice_client.is_paused():
-                if self.count_human_listeners() == 0:
-                    log.info(f"[{self.station_name}] Watchdog detected empty VC while playing. Stopping playback.")
-                    await self.stop_playback()
+            try:
+                song = await refresh_song_stream(song)
+                self.current_song = song
+                source = create_audio_source(song.stream_url)
 
-    async def _player_worker(self):
-        """Continuous background worker that streams songs from the queue."""
-        await self.wait_until_ready()
-        try:
-            while not self.is_closed():
-                self.next_song_event.clear()
+                def after_play(err):
+                    if err:
+                        log.warning(f"[{self.station_name}] Playback notice for '{song.title}': {err}")
+                    self.loop.call_soon_threadsafe(self.next_song_event.set)
 
-                # If loop mode is enabled and a song was just playing, replay it
-                if self.loop_mode and self.current_song:
-                    song = self.current_song
-                elif self.queue:
-                    song = self.queue.popleft()
-                    self.current_song = song
-                else:
-                    self.current_song = None
-                    await asyncio.sleep(2)
-                    continue
+                self.voice_client.play(source, after=after_play)
+                log.info(f"[{self.station_name}] Now Playing: '{song.title}'")
+                await self._broadcast_now_playing(song)
+            except Exception as e:
+                log.error(f"[{self.station_name}] Error starting '{song.title}': {e}")
+                self.next_song_event.set()
 
-                # Ensure humans are in VC before streaming next song
-                if self.count_human_listeners() == 0:
-                    if self.current_song or self.queue:
-                        log.info(f"[{self.station_name}] No humans in VC before starting track. Stopping playback.")
-                        await self.stop_playback()
-                    await asyncio.sleep(2)
-                    continue
-
-                # Ensure voice client is ready
-                await self.ensure_voice_connection()
-                if not self.voice_client or not self.voice_client.is_connected():
-                    await asyncio.sleep(3)
-                    continue
-
-                # Ensure any residual playback is stopped before starting a new track
-                if self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused()):
-                    try:
-                        self.voice_client.stop()
-                        await asyncio.sleep(0.2)
-                    except Exception:
-                        pass
-
-                playback_error = [None]
-                try:
-                    song = await refresh_song_stream(song)
-                    self.current_song = song
-                    source = create_audio_source(song.stream_url, duration=song.duration)
-
-                    def after_playback(err):
-                        if err:
-                            log.warning(f"[{self.station_name}] Mid-song stop for '{song.title}': {err}")
-                            playback_error[0] = err
-                        self.loop.call_soon_threadsafe(self.next_song_event.set)
-
-                    self.voice_client.play(source, after=after_playback)
-                    log.info(f"[{self.station_name}] Now playing: '{song.title}'")
-
-                    # Post Now Playing announcement in the VC chat
-                    await self._broadcast_now_playing(song)
-
-                except Exception as play_err:
-                    log.error(f"[{self.station_name}] Error initiating stream for '{song.title}': {play_err}")
-                    playback_error[0] = play_err
-                    self.next_song_event.set()
-
-                # Wait until current track finishes
-                await self.next_song_event.wait()
-
-                # If the song stopped mid-play due to a network stream error (not ClientException),
-                # retry once with a fresh stream URL using the song's own retry_count property.
-                if playback_error[0] and self.current_song and not isinstance(playback_error[0], discord.ClientException):
-                    if getattr(self.current_song, "retry_count", 0) < 1:
-                        log.info(f"[{self.station_name}] Stream error — retrying '{self.current_song.title}' with fresh URL...")
-                        self.current_song.retry_count = getattr(self.current_song, "retry_count", 0) + 1
-                        self.current_song.stream_url = ""  # Clear stale URL so refresh_song_stream re-extracts
-                        self.queue.appendleft(self.current_song)  # Re-queue at front
-                        self.current_song = None
-                        continue
-                    else:
-                        log.warning(f"[{self.station_name}] Max retries reached for '{self.current_song.title}', skipping track.")
-        except asyncio.CancelledError:
-            pass  # Clean shutdown — task was cancelled by close()
+            await self.next_song_event.wait()
 
     async def _broadcast_now_playing(self, song: Song):
-        """Send formatted player card with buttons to the assigned VC chat."""
+        """Send player card embed to VC chat."""
         try:
-            channel = self.get_channel(self.channel_id) or await self.fetch_channel(self.channel_id)
+            channel = self.get_channel(self.channel_id)
+            if not channel:
+                return
             embed = self.get_player_embed(song)
             view = RadioControlView(self)
             await channel.send(embed=embed, view=view)
         except Exception as e:
-            log.warning(f"[{self.station_name}] Could not send now playing card: {e}")
+            log.debug(f"[{self.station_name}] Could not broadcast player card: {e}")
 
     def get_player_embed(self, song: Song) -> discord.Embed:
-        """Create a styled Los Santos radio dial player embed."""
         embed = discord.Embed(
             title=f"📻  {self.station_name} · {self.freq}",
             description=f"**[{song.title}]({song.url})**",
@@ -445,22 +222,14 @@ class RadioStationBot(discord.Bot):
         embed.add_field(name="🎵 Genre", value=self.genre, inline=True)
         embed.add_field(name="⏱️ Duration", value=song.duration_str, inline=True)
         embed.add_field(name="👤 Requested By", value=song.requester.mention, inline=True)
-
-        loop_status = "🔁 Active" if self.loop_mode else "Off"
-        embed.add_field(name="🔁 Loop", value=loop_status, inline=True)
+        embed.add_field(name="🔁 Loop", value="On" if self.loop_mode else "Off", inline=True)
         embed.add_field(name="📜 In Queue", value=f"{len(self.queue)} track(s)", inline=True)
-
         if song.thumbnail:
             embed.set_thumbnail(url=song.thumbnail)
-
-        embed.set_footer(
-            text=f"The Richmen's Estate · 24/7 Radio Network · {self.freq}",
-            icon_url=config.FRANKLIN_RECORDS_LOGO_URL
-        )
+        embed.set_footer(text=f"The Richmen's Estate · 24/7 Radio Network · {self.freq}")
         return embed
 
     def get_queue_embed(self) -> discord.Embed:
-        """Create a queue list embed."""
         embed = discord.Embed(
             title=f"📜  Queue · {self.station_name} ({self.freq})",
             colour=self.colour
@@ -471,120 +240,11 @@ class RadioStationBot(discord.Bot):
                 value=f"**[{self.current_song.title}]({self.current_song.url})** ({self.current_song.duration_str})",
                 inline=False
             )
-
         if not self.queue:
-            embed.description = "*The queue is empty. Use `/play` to add tracks!*"
+            embed.description = "*Queue is currently empty.*"
         else:
-            lines = []
+            items = []
             for idx, track in enumerate(list(self.queue)[:10], 1):
-                lines.append(f"`{idx}.` **[{track.title}]({track.url})** — `{track.duration_str}` (via {track.requester.display_name})")
-            if len(self.queue) > 10:
-                lines.append(f"*... and {len(self.queue) - 10} more track(s)*")
-            embed.add_field(name="Up Next", value="\n".join(lines), inline=False)
-
-        embed.set_footer(
-            text=f"Total: {len(self.queue)} track(s) in queue · {self.station_name}",
-            icon_url=config.FRANKLIN_RECORDS_LOGO_URL
-        )
+                items.append(f"`{idx}.` **[{track.title}]({track.url})** — `{track.duration_str}` (via {track.requester.display_name})")
+            embed.add_field(name="Up Next", value="\n".join(items), inline=False)
         return embed
-
-    async def handle_play(self, ctx: discord.ApplicationContext, query: str):
-        """Called by main bot slash command to play/queue audio on this station."""
-        await ctx.defer()
-        song = await extract_song(query, ctx.author)
-        if not song:
-            await ctx.respond("❌ Could not find or stream that audio track. Please try a different query or link.", ephemeral=True)
-            return
-
-        if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
-            self.queue.append(song)
-            await ctx.respond(
-                f"🎶 **Starting Playback on {self.station_name} ({self.freq}):** [{song.title}]({song.url}) (`{song.duration_str}`)"
-            )
-            self.next_song_event.set()
-        else:
-            self.queue.append(song)
-            position = len(self.queue)
-            embed = discord.Embed(
-                title=f"➕  Added to {self.station_name} Queue (Position #{position})",
-                description=f"**[{song.title}]({song.url})**",
-                colour=self.colour
-            )
-            embed.add_field(name="⏱️ Duration", value=song.duration_str, inline=True)
-            embed.add_field(name="👤 Requested By", value=ctx.author.mention, inline=True)
-            if song.thumbnail:
-                embed.set_thumbnail(url=song.thumbnail)
-            embed.set_footer(
-                text=f"Queue size: {len(self.queue)} | {self.freq}",
-                icon_url=config.FRANKLIN_RECORDS_LOGO_URL
-            )
-            await ctx.respond(embed=embed)
-
-    async def handle_skip(self, ctx: discord.ApplicationContext):
-        """Called by main bot slash command to skip current song."""
-        if self.voice_client and self.voice_client.is_playing():
-            self.voice_client.stop()
-            await ctx.respond(f"⏭️ Skipped current track on **{self.station_name}**!")
-        else:
-            await ctx.respond("❌ Nothing is currently playing on this station.", ephemeral=True)
-
-    async def handle_pause(self, ctx: discord.ApplicationContext):
-        """Called by main bot slash command to pause playback."""
-        if self.voice_client and self.voice_client.is_playing():
-            self.voice_client.pause()
-            await ctx.respond(f"⏸️ **{self.station_name}** paused. Use `/resume` to continue.")
-        else:
-            await ctx.respond("❌ Nothing is currently playing on this station.", ephemeral=True)
-
-    async def handle_resume(self, ctx: discord.ApplicationContext):
-        """Called by main bot slash command to resume playback."""
-        if self.voice_client and self.voice_client.is_paused():
-            self.voice_client.resume()
-            await ctx.respond(f"▶️ **{self.station_name}** playback resumed.")
-        else:
-            await ctx.respond("❌ Playback is not paused on this station.", ephemeral=True)
-
-    async def handle_stop(self, ctx: discord.ApplicationContext):
-        """Called by main bot slash command to stop playback and clear queue."""
-        await self.stop_playback(reason="manual_stop")
-        await ctx.respond(f"⏹️ Stopped **{self.station_name}** and cleared the queue.")
-
-    async def close(self):
-        """Cleanly cancel loops and tasks when stopping."""
-        if self.voice_watchdog.is_running():
-            self.voice_watchdog.cancel()
-        if hasattr(self, "_player_worker_task") and self._player_worker_task and not self._player_worker_task.done():
-            self._player_worker_task.cancel()
-        if self.voice_client and self.voice_client.is_connected():
-            try:
-                await self.voice_client.disconnect(force=True)
-            except Exception:
-                pass
-        await super().close()
-
-
-# Global registry mapping channel_id to the running RadioStationBot instance
-ACTIVE_RADIO_BOTS: dict[int, RadioStationBot] = {}
-
-
-def get_radio_bot_by_channel(channel_id: int) -> RadioStationBot | None:
-    """Retrieve the active RadioStationBot instance assigned to a Voice Channel."""
-    return ACTIVE_RADIO_BOTS.get(channel_id)
-
-
-def create_radio_bots() -> list[RadioStationBot]:
-    """Instantiate bot objects for all stations that have both a token and a VC ID configured in .env."""
-    bots = []
-    ACTIVE_RADIO_BOTS.clear()
-    for station in config.RadioStations.ALL_STATIONS:
-        token = station.get("token")
-        channel_id = station.get("channel_id")
-        if token and channel_id:
-            bot = RadioStationBot(station)
-            bots.append(bot)
-            ACTIVE_RADIO_BOTS[channel_id] = bot
-        elif not token:
-            log.info(f"Radio station '{station['name']}' has no token configured in .env (skipped).")
-    return bots
-
-
