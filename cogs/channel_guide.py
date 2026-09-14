@@ -1000,6 +1000,8 @@ class ChannelGuideCog(commands.Cog):
                 await ctx.respond("❌ Only Estate Staff members can execute channel guide deployments.", ephemeral=True)
                 return
 
+        guild = ctx.guild
+
         # ── 1. SINGLE CHANNEL FLOW (Explicit target channel specified) ─────
         if channel is not None:
             await ctx.defer(ephemeral=True)
