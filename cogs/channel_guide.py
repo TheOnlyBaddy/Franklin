@@ -32,6 +32,37 @@ def is_autopost_channel(channel: discord.abc.GuildChannel) -> bool:
                 return True
     return False
 
+
+def is_excluded_from_new(channel: discord.abc.GuildChannel) -> bool:
+    """Check if a channel should be excluded from /new onboarding guides."""
+    if is_autopost_channel(channel):
+        return True
+
+    ch_name = channel.name.lower()
+    cat_name = channel.category.name.lower() if channel.category else ""
+
+    # Exclude "The Records Room" category & log/audit channels
+    if any(keyword in cat_name for keyword in ("record", "records", "log", "logs", "analytics", "inbox")):
+        return True
+
+    # Exclude "The Intel Wire" category & raw news / webhook channels
+    if any(keyword in cat_name for keyword in ("intel", "wire", "news", "feed", "webhook")):
+        return True
+
+    # Specific channel name exclusions (news, logs, raw feeds)
+    if any(keyword in ch_name for keyword in ("raw-", "webhook", "-news", "-update", "headlines", "loot", "alerts", "releases")):
+        return True
+
+    if ch_name in (
+        "incident-logs", "reports-inbox", "concierge-logs", "estate-analytics",
+        "role-logs", "voice-logs", "invite-logs", "bot-logs", "verify-logs",
+        "starboard", "bot-status", "gta-news", "gta-weekly-update", "valorant-news",
+        "minecraft-news", "free-loot-drops", "deal-alerts", "new-releases", "gaming-headlines"
+    ):
+        return True
+
+    return False
+
 # ── Master Catalog of Estate Public Categories, Text & Voice Channels ──
 
 CATEGORIES = {
@@ -907,9 +938,23 @@ def build_channel_intro_embed(guild: discord.Guild, channel: discord.abc.GuildCh
             timestamp=datetime.now(timezone.utc),
         )
 
-    if guild.icon:
-        embed.set_thumbnail(url=guild.icon.url)
-    embed.set_footer(text=f"The Richmen's Estate · #{channel.name}", icon_url=guild.icon.url if guild.icon else None)
+    is_spotlight = (
+        (matched_cat and "spotlight" in matched_cat.get("title", "").lower())
+        or (channel.category and "spotlight" in channel.category.name.lower())
+        or any(creator in channel.name.lower() for creator in ("manket", "knownasdk", "theonlybaddy"))
+    )
+
+    yt_logo = getattr(config, "YOUTUBE_ICON_URL", "https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png")
+
+    if is_spotlight:
+        embed.set_author(name="THE SPOTLIGHT · YOUTUBE CREATOR SUITE", icon_url=yt_logo)
+        embed.set_thumbnail(url=yt_logo)
+        embed.set_footer(text=f"The Richmen's Estate · YouTube Spotlight · #{channel.name}", icon_url=yt_logo)
+    else:
+        if guild.icon:
+            embed.set_thumbnail(url=guild.icon.url)
+        embed.set_footer(text=f"The Richmen's Estate · #{channel.name}", icon_url=guild.icon.url if guild.icon else None)
+
     return embed
 
 
@@ -1006,11 +1051,10 @@ class ChannelGuideCog(commands.Cog):
         if channel is not None:
             await ctx.defer(ephemeral=True)
             log.info(f"⚡ /new command invoked for #{channel.name} ({channel.id}) (refresh={refresh})")
-            if is_autopost_channel(channel):
-                log.warning(f"Rejected /new for #{channel.name} ({channel.id}) — managed by /autopost")
+            if is_excluded_from_new(channel):
+                log.warning(f"Rejected /new for #{channel.name} ({channel.id}) — excluded log/news/autopost channel")
                 await ctx.respond(
-                    f"❌ {channel.mention} is an official static panel/codex channel managed exclusively by `/autopost`.\n"
-                    f"Please use `/autopost channel:{channel.mention}` instead.",
+                    f"❌ {channel.mention} is a log, news feed, or `/autopost` static channel and does not use `/new` onboarding cards.",
                     ephemeral=True,
                 )
                 return
@@ -1047,7 +1091,7 @@ class ChannelGuideCog(commands.Cog):
         skipped_count = 0
         failed_count = 0
 
-        # Collect unique text and voice channels (first from CATEGORIES, then all unmapped public guild channels)
+        # Collect unique text and voice channels (excluding static panels, Records Room, Intel Wire)
         channels_to_process: list[tuple[discord.abc.GuildChannel, str]] = []
         seen_ids: set[int] = set()
 
@@ -1056,13 +1100,13 @@ class ChannelGuideCog(commands.Cog):
                 ch_id = ch_data.get("id")
                 if ch_id and ch_id not in seen_ids:
                     ch_obj = guild.get_channel(ch_id)
-                    if ch_obj and not is_autopost_channel(ch_obj) and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
+                    if ch_obj and not is_excluded_from_new(ch_obj) and isinstance(ch_obj, (discord.TextChannel, discord.VoiceChannel)):
                         seen_ids.add(ch_obj.id)
                         channels_to_process.append((ch_obj, cat["title"]))
 
         # Fallback: scan any remaining public text and voice channels in the guild
         for ch_obj in list(guild.text_channels) + list(guild.voice_channels):
-            if ch_obj.id not in seen_ids and not is_autopost_channel(ch_obj):
+            if ch_obj.id not in seen_ids and not is_excluded_from_new(ch_obj):
                 seen_ids.add(ch_obj.id)
                 cat_name = ch_obj.category.name if ch_obj.category else "Public Wing"
                 channels_to_process.append((ch_obj, cat_name))
