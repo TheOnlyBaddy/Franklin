@@ -721,20 +721,32 @@ def resolve_guild_ids(guild) -> dict[str, int]:
     return {"channels": resolved_channels, "roles": resolved_roles}
 
 
-def get_incident_log_channel(guild) -> discord.TextChannel | None:
-    """Dynamically locate the incident-logs / mod-logs text channel in a guild at runtime."""
+def get_log_channel(guild, attr_name: str, *fallback_names: str) -> discord.TextChannel | None:
+    """Dynamically locate any channel from Channels by attribute name or name search at runtime."""
     if not guild:
         return None
-    ch_id = getattr(Channels, "INCIDENT_LOGS", 0)
+    ch_id = getattr(Channels, attr_name, 0)
     if ch_id:
         ch = guild.get_channel(ch_id)
         if ch and isinstance(ch, discord.TextChannel):
             return ch
-    # Fallback search by channel name
-    for candidate_name in ("incident-logs", "🚨・incident-logs", "mod-logs", "bot-logs", "reports-inbox"):
-        clean_cand = _clean_name(candidate_name)
+
+    aliases = list(CHANNEL_ALIASES.get(attr_name, [])) + list(fallback_names)
+    clean_attr = _clean_name(attr_name.replace("_", " "))
+    if clean_attr and clean_attr not in aliases:
+        aliases.append(clean_attr)
+
+    for candidate in aliases:
+        clean_cand = _clean_name(candidate)
+        if not clean_cand:
+            continue
         for tc in guild.text_channels:
             if clean_cand in _clean_name(tc.name):
-                setattr(Channels, "INCIDENT_LOGS", tc.id)
+                setattr(Channels, attr_name, tc.id)
                 return tc
     return None
+
+
+def get_incident_log_channel(guild) -> discord.TextChannel | None:
+    """Dynamically locate the incident-logs / mod-logs text channel in a guild at runtime."""
+    return get_log_channel(guild, "INCIDENT_LOGS", "incident-logs", "mod-logs", "bot-logs")

@@ -40,25 +40,23 @@ from utils.embeds import server_log
 
 log = logging.getLogger("architect.logging")
 
-# ── Channels ──────────────────────────────────────────────────
-CH_INCIDENT_LOGS    = Channels.INCIDENT_LOGS
-CH_ESTATE_ANALYTICS = Channels.ESTATE_ANALYTICS
-CH_ROLE_LOGS        = Channels.ROLE_LOGS
-CH_VOICE_LOGS       = Channels.VOICE_LOGS
-CH_INVITE_LOGS      = Channels.INVITE_LOGS
-
-
-# ── Log Helper ────────────────────────────────────────────────
-
-async def post(guild: discord.Guild, channel_id: int, embed: discord.Embed) -> None:
+async def post(guild: discord.Guild, attr_or_id, embed: discord.Embed) -> None:
     if not guild or guild.id != config.GUILD_ID:
         return
-    channel = guild.get_channel(channel_id)
+    channel = None
+    if isinstance(attr_or_id, str):
+        channel = config.get_log_channel(guild, attr_or_id)
+    elif isinstance(attr_or_id, int) and attr_or_id > 0:
+        channel = guild.get_channel(attr_or_id)
+
+    if not channel and isinstance(attr_or_id, int):
+        channel = config.get_incident_log_channel(guild)
+
     if channel:
         try:
             await channel.send(embed=embed)
         except discord.HTTPException as e:
-            log.error(f"Failed to post log to {channel_id}: {e}")
+            log.error(f"Failed to post log to #{channel.name}: {e}")
 
 
 # ── Cog ───────────────────────────────────────────────────────
@@ -115,7 +113,7 @@ class LoggingCog(commands.Cog):
                 ),
                 0x2ECC71,
             )
-            await post(after.guild, CH_ROLE_LOGS, embed)
+            await post(after.guild, "ROLE_LOGS", embed)
 
         for role in removed:
             if role.name == "@everyone":
@@ -129,7 +127,7 @@ class LoggingCog(commands.Cog):
                 ),
                 0xE74C3C,
             )
-            await post(after.guild, CH_ROLE_LOGS, embed)
+            await post(after.guild, "ROLE_LOGS", embed)
 
     @commands.Cog.listener()
     async def on_guild_role_create(self, role: discord.Role) -> None:
@@ -145,7 +143,7 @@ class LoggingCog(commands.Cog):
             ),
             0x2ECC71,
         )
-        await post(role.guild, CH_ROLE_LOGS, embed)
+        await post(role.guild, "ROLE_LOGS", embed)
 
     @commands.Cog.listener()
     async def on_guild_role_delete(self, role: discord.Role) -> None:
@@ -159,7 +157,7 @@ class LoggingCog(commands.Cog):
             ),
             0xE74C3C,
         )
-        await post(role.guild, CH_ROLE_LOGS, embed)
+        await post(role.guild, "ROLE_LOGS", embed)
 
     @commands.Cog.listener()
     async def on_guild_role_update(self, before: discord.Role, after: discord.Role) -> None:
@@ -185,7 +183,7 @@ class LoggingCog(commands.Cog):
             f"**Role:** {after.mention}\n\n" + "\n".join(changes),
             0xF39C12,
         )
-        await post(after.guild, CH_ROLE_LOGS, embed)
+        await post(after.guild, "ROLE_LOGS", embed)
 
     # ── Voice Logs ────────────────────────────────────────────
 
@@ -209,7 +207,7 @@ class LoggingCog(commands.Cog):
                 ),
                 0x2ECC71,
             )
-            await post(member.guild, CH_VOICE_LOGS, embed)
+            await post(member.guild, "VOICE_LOGS", embed)
 
         # Leave
         elif before.channel is not None and after.channel is None:
@@ -221,7 +219,7 @@ class LoggingCog(commands.Cog):
                 ),
                 0xE74C3C,
             )
-            await post(member.guild, CH_VOICE_LOGS, embed)
+            await post(member.guild, "VOICE_LOGS", embed)
 
         # Move
         elif before.channel != after.channel and before.channel and after.channel:
@@ -234,7 +232,7 @@ class LoggingCog(commands.Cog):
                 ),
                 0x3498DB,
             )
-            await post(member.guild, CH_VOICE_LOGS, embed)
+            await post(member.guild, "VOICE_LOGS", embed)
 
         # Mute / Unmute
         elif before.self_mute != after.self_mute:
@@ -244,7 +242,7 @@ class LoggingCog(commands.Cog):
                 f"**Member:** {member.mention}\n**Channel:** {after.channel.name if after.channel else 'N/A'}",
                 0xF39C12,
             )
-            await post(member.guild, CH_VOICE_LOGS, embed)
+            await post(member.guild, "VOICE_LOGS", embed)
 
         # Server mute
         elif before.mute != after.mute:
@@ -254,7 +252,7 @@ class LoggingCog(commands.Cog):
                 f"**Member:** {member.mention}\n**Channel:** {after.channel.name if after.channel else 'N/A'}",
                 0xF39C12,
             )
-            await post(member.guild, CH_VOICE_LOGS, embed)
+            await post(member.guild, "VOICE_LOGS", embed)
 
         # Deafen
         elif before.self_deaf != after.self_deaf:
@@ -264,7 +262,7 @@ class LoggingCog(commands.Cog):
                 f"**Member:** {member.mention}\n**Channel:** {after.channel.name if after.channel else 'N/A'}",
                 0xF39C12,
             )
-            await post(member.guild, CH_VOICE_LOGS, embed)
+            await post(member.guild, "VOICE_LOGS", embed)
 
     # ── Invite Logs ───────────────────────────────────────────
 
@@ -291,7 +289,7 @@ class LoggingCog(commands.Cog):
             ),
             0x2ECC71,
         )
-        await post(invite.guild, CH_INVITE_LOGS, embed)
+        await post(invite.guild, "INVITE_LOGS", embed)
 
     @commands.Cog.listener()
     async def on_invite_delete(self, invite: discord.Invite) -> None:
@@ -308,7 +306,7 @@ class LoggingCog(commands.Cog):
             ),
             0xE74C3C,
         )
-        await post(invite.guild, CH_INVITE_LOGS, embed)
+        await post(invite.guild, "INVITE_LOGS", embed)
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
@@ -347,7 +345,7 @@ class LoggingCog(commands.Cog):
                 ),
                 0x3498DB,
             )
-            await post(guild, CH_INVITE_LOGS, embed)
+            await post(guild, "INVITE_LOGS", embed)
 
     # ── Boost Logs ────────────────────────────────────────────
 
@@ -364,7 +362,7 @@ class LoggingCog(commands.Cog):
                 ),
                 0xFF73FA,
             )
-            await post(after.guild, CH_ESTATE_ANALYTICS, embed)
+            await post(after.guild, "ESTATE_ANALYTICS", embed)
 
             # Auto-assign the custom Patron role if configured!
             patron_role = after.guild.get_role(Roles.PATRON)
@@ -475,7 +473,7 @@ class LoggingCog(commands.Cog):
                 ),
                 0xF39C12,
             )
-            await post(after.guild, CH_ESTATE_ANALYTICS, embed)
+            await post(after.guild, "ESTATE_ANALYTICS", embed)
 
             # Auto-remove the custom Patron role if configured!
             patron_role = after.guild.get_role(Roles.PATRON)

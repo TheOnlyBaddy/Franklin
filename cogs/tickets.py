@@ -86,7 +86,7 @@ class OpenTicketButton(discord.ui.View):
         )
 
         # Log to concierge-logs
-        log_channel = guild.get_channel(CHANNEL_CONCIERGE_LOGS)
+        log_channel = config.get_log_channel(guild, "CONCIERGE_LOGS", "concierge-logs", "ticket-logs")
         if log_channel:
             log_embed = discord.Embed(
                 title="🎫  Ticket Opened",
@@ -160,7 +160,7 @@ class TicketControlView(discord.ui.View):
         )
 
         # Post transcript to concierge-logs
-        log_channel = guild.get_channel(CHANNEL_CONCIERGE_LOGS)
+        log_channel = config.get_log_channel(guild, "CONCIERGE_LOGS", "concierge-logs", "ticket-logs")
         if log_channel:
             log_embed = discord.Embed(
                 title="🔒  Ticket Closed",

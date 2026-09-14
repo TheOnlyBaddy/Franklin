@@ -81,7 +81,7 @@ class VerifyButton(discord.ui.View):
         is_new      = account_age < NEW_ACCOUNT_DAYS
 
         # Log to verify-logs
-        log_channel = guild.get_channel(CHANNEL_VERIFY_LOGS)
+        log_channel = config.get_log_channel(guild, "VERIFY_LOGS", "verify-logs", "verification-logs")
         if log_channel:
             log_embed = discord.Embed(
                 title="✅  Member Verified",
@@ -112,7 +112,7 @@ class VerifyButton(discord.ui.View):
 
         # Alert mod-log for new accounts
         if is_new:
-            mod_channel = guild.get_channel(CHANNEL_MOD_LOG)
+            mod_channel = config.get_incident_log_channel(guild)
             if mod_channel:
                 alert = discord.Embed(
                     title="⚠️  New Account Verified",
