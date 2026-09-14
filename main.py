@@ -342,6 +342,14 @@ class ArchitectBot(discord.Bot):
         div_border = "╠" + ("═" * 60) + "╣"
         bot_border = "╚" + ("═" * 60) + "╝"
 
+        guild = self.get_guild(config.GUILD_ID)
+        if not guild and self.guilds:
+            guild = self.guilds[0]
+        if guild:
+            res = config.resolve_guild_ids(guild)
+            if res["channels"] or res["roles"]:
+                log.info(f"✨ [CONFIG] Dynamic Auto-Discovery resolved {res['channels']} channel(s) and {res['roles']} role(s) from server '{guild.name}'.")
+
         log.info(top_border)
         log.info(box_line("          🟢  ESTATE MASTER CONTROLLER ONLINE  🟢", 58))
         log.info(div_border)

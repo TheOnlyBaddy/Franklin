@@ -138,6 +138,13 @@ class RadioStationBot(discord.Bot):
         return member.voice is not None and member.voice.channel is not None and member.voice.channel.id == self.channel_id
 
     async def on_ready(self):
+        # Resolve voice channel ID if missing
+        if not self.channel_id or self.channel_id == 0:
+            guild = self.get_guild(config.GUILD_ID) or (self.guilds[0] if self.guilds else None)
+            if guild:
+                config.resolve_guild_ids(guild)
+                self.channel_id = self.station_config.get("channel_id", 0)
+
         # Set dynamic GTA radio presence
         await self.change_presence(
             activity=discord.Activity(

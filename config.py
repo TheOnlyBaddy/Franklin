@@ -549,3 +549,164 @@ class RadioStations:
 # ── Franklin Records (Anywhere Music Bot) ─────────────────────
 FRANKLIN_RECORDS_TOKEN: str = os.getenv("FRANKLIN_RECORDS_TOKEN", "")
 FRANKLIN_RECORDS_LOGO_URL: str = os.getenv("FRANKLIN_RECORDS_LOGO_URL", "")
+
+
+# ============================================================
+# Dynamic Name-to-ID Resolver
+# Automatically discovers channel and role IDs from the Discord Guild
+# if they are missing from environment variables / .env.
+# ============================================================
+
+def _clean_name(name: str) -> str:
+    """Normalize channel or role name for flexible fuzzy matching."""
+    import re
+    cleaned = re.sub(r'[^\w\s]', ' ', name.lower()).strip()
+    return re.sub(r'\s+', ' ', cleaned)
+
+# Explicit alias table for Channels attributes
+CHANNEL_ALIASES: dict[str, list[str]] = {
+    "GRAND_ENTRANCE": ["grand entrance", "welcome", "entrance"],
+    "CONSTITUTION": ["constitution", "rules", "server rules"],
+    "LOUNGE": ["lounge", "general", "general chat"],
+    "CLAIM_STATUS": ["claim status", "roles", "self roles"],
+    "RANK_BOARD": ["rank board", "leaderboard"],
+    "BUTLER_COMMANDS": ["butler commands", "bot commands"],
+    "INCIDENT_LOGS": ["incident logs", "mod logs"],
+    "REPORTS_INBOX": ["reports inbox", "reports"],
+    "CONCIERGE_LOGS": ["concierge logs"],
+    "ESTATE_ANALYTICS": ["estate analytics"],
+    "ROLE_LOGS": ["role logs"],
+    "VOICE_LOGS": ["voice logs"],
+    "INVITE_LOGS": ["invite logs"],
+    "BOT_LOGS": ["bot logs"],
+    "BOT_STATUS": ["bot status"],
+    "STARBOARD": ["starboard"],
+    "SUGGESTIONS": ["suggestions"],
+    "SUPPORT": ["support", "tickets"],
+    "VERIFY": ["verify", "verification"],
+    "VERIFY_LOGS": ["verify logs"],
+    "VC_GRAND_LOUNGE": ["grand lounge"],
+    "VC_AFTER_HOURS": ["after hours"],
+    "VC_SOLITARY_CHAIR": ["solitary chair"],
+    "VC_CORNER_TABLE": ["corner table"],
+    "VC_CARD_TABLE": ["card table"],
+    "VC_PRIVATE_BOOTH": ["private booth"],
+    "VC_FAMILY_TABLE": ["family table"],
+    "VC_INNER_SANCTUM": ["inner sanctum"],
+    "VC_GAME_FLOOR_LOUNGE": ["game floor lounge"],
+    "VC_COMPETITIVE_SUITE": ["competitive suite"],
+    "VC_CASUAL_CORNER": ["casual corner"],
+    "VC_LOUNGE_BEATS": ["lounge beats"],
+    "VC_DROP_ZONE": ["drop zone"],
+    "VC_SOLO_BOOTH": ["solo booth"],
+    "VC_GTA_ROOM": ["gta room"],
+    "VC_VALORANT_ROOM": ["valorant room"],
+    "VC_MINECRAFT_ROOM": ["minecraft room"],
+    "VC_LIVE_STAGE": ["live stage"],
+    "VC_RECORDING_GREEN_ROOM": ["recording green room"],
+    "VC_RECORDING_BOOTH": ["recording booth"],
+    "VC_GRAND_HALL_STAGE": ["grand hall stage"],
+}
+
+# Explicit alias table for Roles attributes
+ROLE_ALIASES: dict[str, list[str]] = {
+    "GODFATHER": ["the godfather", "godfather"],
+    "UNDERBOSS": ["the underboss", "underboss"],
+    "CONSIGLIERE": ["the consigliere", "consigliere"],
+    "LAWYER": ["the lawyer", "lawyer"],
+    "ENFORCER": ["the enforcer", "enforcer"],
+    "SOLDIER": ["the soldier", "soldier"],
+    "ASSOCIATE": ["the associate", "associate"],
+    "PROSPECT": ["the prospect", "prospect"],
+    "GENTLEMEN": ["gentlemen", "verified", "gentleman"],
+    "SETUP_CHAMPION": ["setup champion"],
+    "STRANGER": ["stranger", "unverified"],
+}
+
+def resolve_guild_ids(guild) -> dict[str, int]:
+    """
+    Dynamically scans the connected Guild and populates missing IDs
+    in Channels, Roles, and RadioStations attributes.
+    Returns a summary dict of resolved counts.
+    """
+    resolved_channels = 0
+    resolved_roles = 0
+
+    if not guild:
+        return {"channels": 0, "roles": 0}
+
+    # Map Guild channels by clean name
+    channel_by_clean = {}
+    for ch in guild.channels:
+        clean = _clean_name(ch.name)
+        if clean:
+            channel_by_clean[clean] = ch.id
+
+    role_by_clean = {}
+    for role in guild.roles:
+        clean = _clean_name(role.name)
+        if clean:
+            role_by_clean[clean] = role.id
+
+    # 1. Resolve Channels
+    for attr in dir(Channels):
+        if attr.startswith("_"):
+            continue
+        curr_val = getattr(Channels, attr, 0)
+        if not curr_val or curr_val == 0:
+            matched_id = None
+            # Check explicit aliases first
+            aliases = CHANNEL_ALIASES.get(attr, [])
+            for alias in aliases:
+                clean_alias = _clean_name(alias)
+                if clean_alias in channel_by_clean:
+                    matched_id = channel_by_clean[clean_alias]
+                    break
+
+            # Fallback to attribute name clean match
+            if not matched_id:
+                clean_attr = _clean_name(attr.replace("_", " "))
+                if clean_attr in channel_by_clean:
+                    matched_id = channel_by_clean[clean_attr]
+
+            if matched_id:
+                setattr(Channels, attr, matched_id)
+                resolved_channels += 1
+
+    # 2. Resolve Roles
+    for attr in dir(Roles):
+        if attr.startswith("_"):
+            continue
+        curr_val = getattr(Roles, attr, 0)
+        if not curr_val or curr_val == 0:
+            matched_id = None
+            aliases = ROLE_ALIASES.get(attr, [])
+            for alias in aliases:
+                clean_alias = _clean_name(alias)
+                if clean_alias in role_by_clean:
+                    matched_id = role_by_clean[clean_alias]
+                    break
+
+            if not matched_id:
+                clean_attr = _clean_name(attr.replace("_", " "))
+                if clean_attr in role_by_clean:
+                    matched_id = role_by_clean[clean_attr]
+
+            if matched_id:
+                setattr(Roles, attr, matched_id)
+                resolved_roles += 1
+
+
+    # 3. Resolve Radio Stations VC IDs
+    for station in RadioStations.ALL_STATIONS:
+        if not station.get("channel_id"):
+            st_name = _clean_name(station["name"])
+            matched_id = channel_by_clean.get(st_name)
+            if matched_id:
+                station["channel_id"] = matched_id
+                resolved_channels += 1
+
+    # 4. Synchronize alias properties
+    Roles.VERIFIED = Roles.GENTLEMEN
+
+    return {"channels": resolved_channels, "roles": resolved_roles}
