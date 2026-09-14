@@ -511,6 +511,7 @@ class RadioStations:
         "logo_url": os.getenv("RADIO_LOS_SANTOS_LOGO_URL", ""),
         "token": os.getenv("RADIO_LOS_SANTOS_TOKEN", ""),
         "channel_id": _int("RADIO_LOS_SANTOS_VC"),
+        "vc_search": ["lounge beats", "radio los santos"],
     }
 
     # Station 2: West Coast Classics (Golden Era 80s/90s West Coast)
@@ -524,6 +525,7 @@ class RadioStations:
         "logo_url": os.getenv("RADIO_WEST_COAST_CLASSICS_LOGO_URL", ""),
         "token": os.getenv("WEST_COAST_CLASSICS_TOKEN", ""),
         "channel_id": _int("WEST_COAST_CLASSICS_VC"),
+        "vc_search": ["the drop zone", "drop zone", "west coast classics"],
     }
 
     # Station 3: Non-Stop-Pop FM (Pop, Dance & 80s/90s/00s Hits)
@@ -537,6 +539,7 @@ class RadioStations:
         "logo_url": os.getenv("RADIO_NON_STOP_POP_FM_LOGO_URL", ""),
         "token": os.getenv("NON_STOP_POP_FM_TOKEN", ""),
         "channel_id": _int("NON_STOP_POP_FM_VC"),
+        "vc_search": ["solo booth", "non stop pop fm"],
     }
 
     ALL_STATIONS = [
@@ -700,8 +703,13 @@ def resolve_guild_ids(guild) -> dict[str, int]:
     # 3. Resolve Radio Stations VC IDs
     for station in RadioStations.ALL_STATIONS:
         if not station.get("channel_id"):
-            st_name = _clean_name(station["name"])
-            matched_id = channel_by_clean.get(st_name)
+            search_terms = station.get("vc_search", [_clean_name(station["name"])])
+            matched_id = None
+            for st_term in search_terms:
+                clean_term = _clean_name(st_term)
+                if clean_term in channel_by_clean:
+                    matched_id = channel_by_clean[clean_term]
+                    break
             if matched_id:
                 station["channel_id"] = matched_id
                 resolved_channels += 1

@@ -172,13 +172,17 @@ class RadioStationBot(discord.Bot):
                 if not self.channel_id or self.channel_id == 0:
                     guild = self.get_guild(config.GUILD_ID) or (self.guilds[0] if self.guilds else None)
                     if guild:
-                        clean_st = config._clean_name(self.station_name)
-                        for vc in guild.voice_channels:
-                            clean_vc = config._clean_name(vc.name)
-                            if clean_st in clean_vc or clean_vc in clean_st:
-                                self.channel_id = vc.id
-                                self.station_config["channel_id"] = vc.id
-                                ACTIVE_RADIO_BOTS[vc.id] = self
+                        search_terms = self.station_config.get("vc_search", [self.station_name])
+                        for term in search_terms:
+                            clean_term = config._clean_name(term)
+                            for vc in guild.voice_channels:
+                                clean_vc = config._clean_name(vc.name)
+                                if clean_term == clean_vc or clean_term in clean_vc or clean_vc in clean_term:
+                                    self.channel_id = vc.id
+                                    self.station_config["channel_id"] = vc.id
+                                    ACTIVE_RADIO_BOTS[vc.id] = self
+                                    break
+                            if self.channel_id:
                                 break
 
             if not self.channel_id or self.channel_id == 0:
