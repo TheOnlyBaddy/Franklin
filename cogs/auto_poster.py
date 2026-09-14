@@ -182,18 +182,25 @@ MANAGED_CHANNELS = [
 
 def resolve_channel(guild: discord.Guild, entry: dict) -> discord.TextChannel | None:
     """Find a managed channel by configured ID or normalized name aliases."""
-    ch_id = entry.get("channel_id")
-    if ch_id:
-        ch = guild.get_channel(ch_id)
-        if ch and isinstance(ch, discord.TextChannel):
-            return ch
+    key = entry.get("key")
+    if key:
+        ch_id = getattr(config.Channels, key, 0)
+        if ch_id:
+            ch = guild.get_channel(ch_id)
+            if ch and isinstance(ch, discord.TextChannel):
+                return ch
 
     aliases = entry.get("aliases", [])
+    if key:
+        ch = config.get_log_channel(guild, key, *aliases)
+        if ch:
+            return ch
+
     for ch in guild.text_channels:
-        clean_name = "".join(c for c in ch.name if c.isalnum() or c in ("-", "_")).lower()
+        clean_name = config._clean_name(ch.name)
         for alias in aliases:
-            clean_alias = "".join(c for c in alias if c.isalnum() or c in ("-", "_")).lower()
-            if clean_alias in clean_name:
+            clean_alias = config._clean_name(alias)
+            if clean_alias in clean_name or clean_name in clean_alias:
                 return ch
     return None
 
