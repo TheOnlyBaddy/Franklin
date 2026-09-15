@@ -35,7 +35,11 @@ def _patched_remove_ssrc(self, *, user_id: int) -> None:
             self._reader.speaking_timer.drop_ssrc(ssrc)
         self._ssrc_to_id.pop(ssrc, None)
 
-discord.VoiceClient._remove_ssrc = _patched_remove_ssrc
+try:
+    import discord.voice
+    discord.voice.VoiceClient._remove_ssrc = _patched_remove_ssrc
+except (AttributeError, ImportError):
+    discord.VoiceClient._remove_ssrc = _patched_remove_ssrc
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Custom exception for channel-specific command restrictions
