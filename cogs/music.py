@@ -330,7 +330,7 @@ class FranklinRecordsPlayer:
             embed.add_field(name="🔊 Voice Channel", value=self.current_channel.name, inline=True)
 
         if song.thumbnail:
-            embed.set_thumbnail(url=song.thumbnail)
+            embed.set_image(url=song.thumbnail)
 
         embed.set_footer(
             text="The Richmen's Estate · Franklin Records · Premium Anywhere Audio",
@@ -388,15 +388,8 @@ class FranklinRecordsPlayer:
 
         if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
             self.queue.append(song)
-            start_embed = discord.Embed(
-                title=f"🎶  Starting Playback · {self.name}",
-                description=f"**[{song.title}]({song.url})** (`{song.duration_str}`)",
-                colour=self.colour
-            )
-            start_embed.add_field(name="👤 Requested By", value=ctx.author.mention, inline=True)
-            if song.thumbnail:
-                start_embed.set_thumbnail(url=song.thumbnail)
-            await ctx.interaction.edit_original_response(content=None, embed=start_embed)
+            start_text = f"🎶 **Starting Playback on {self.name}:**\n[{song.title}]({song.url}) (`{song.duration_str}`)"
+            await ctx.interaction.edit_original_response(content=start_text, embed=None)
             self.next_song_event.set()
         else:
             self.queue.append(song)
@@ -409,7 +402,7 @@ class FranklinRecordsPlayer:
             embed.add_field(name="⏱️ Duration", value=song.duration_str, inline=True)
             embed.add_field(name="👤 Requested By", value=ctx.author.mention, inline=True)
             if song.thumbnail:
-                embed.set_thumbnail(url=song.thumbnail)
+                embed.set_image(url=song.thumbnail)
             embed.set_footer(text=f"Queue size: {len(self.queue)} | Franklin Records")
             await ctx.interaction.edit_original_response(content=None, embed=embed)
 
