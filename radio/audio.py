@@ -83,7 +83,7 @@ YTDL_OPTIONS = {
     "logger": YTDLLogger(),
     "default_search": "ytsearch",
     "source_address": "0.0.0.0",  # Bind to IPv4
-    "socket_timeout": 15,
+    "socket_timeout": 5,
     "extractor_args": {
         "youtube": {
             "player_client": ["android", "ios_embedded", "android_vr"],
@@ -96,12 +96,13 @@ YTDL_OPTIONS = {
 # Lightweight flat searcher (extracts YouTube search results without player bot challenges)
 YTDL_SEARCH_OPTIONS = {
     "extract_flat": True,
+    "skip_download": True,
     "quiet": True,
     "no_warnings": True,
     "noplaylist": True,
     "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
-    "socket_timeout": 10,
+    "socket_timeout": 3,
     "extractor_args": {
         "youtube": {
             "player_client": ["android", "ios_embedded", "android_vr"],
@@ -117,7 +118,7 @@ YTDL_FALLBACK_OPTIONS = {
     "noplaylist": True,
     "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
-    "socket_timeout": 15,
+    "socket_timeout": 5,
     "extractor_args": {
         "youtube": {
             "player_client": ["android", "ios_embedded", "android_vr"],

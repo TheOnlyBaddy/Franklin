@@ -11,7 +11,13 @@ import discord
 from discord.ext import commands, tasks
 
 import config
-from radio.manager import get_radio_bot_by_channel, RadioControlView
+from radio.manager import (
+    get_radio_bot_by_channel,
+    get_allotted_radio_vcs,
+    ALL_RADIO_BOTS,
+    ACTIVE_RADIO_BOTS,
+    RadioControlView,
+)
 from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song
 from utils.checks import is_staff
 
@@ -19,13 +25,6 @@ log = logging.getLogger("architect")
 
 VINYL_LOGO_URL = config.FRANKLIN_RECORDS_LOGO_URL
 ESTATE_GOLD = 0xC9A84C
-
-# Allotted 24/7 Radio Voice Channels that Franklin Records cannot enter
-ALLOTTED_RADIO_VCS = {
-    config.RadioStations.RADIO_LOS_SANTOS.get("channel_id"): config.RadioStations.RADIO_LOS_SANTOS.get("name"),
-    config.RadioStations.WEST_COAST_CLASSICS.get("channel_id"): config.RadioStations.WEST_COAST_CLASSICS.get("name"),
-    config.RadioStations.NON_STOP_POP_FM.get("channel_id"): config.RadioStations.NON_STOP_POP_FM.get("name"),
-}
 
 
 # ── Franklin Records Interactive Button Controls ──────────────
@@ -134,7 +133,8 @@ class FranklinRecordsPlayer:
     async def ensure_voice(self, target_vc: discord.VoiceChannel, text_channel=None) -> bool:
         """Connects or moves to target_vc and self-deafens."""
         # Never connect to allotted 24/7 radio VCs
-        if target_vc.id in ALLOTTED_RADIO_VCS:
+        allotted_vcs = get_allotted_radio_vcs()
+        if target_vc.id in allotted_vcs:
             log.warning(f"Franklin Records refused connection to allotted radio VC: {target_vc.name}")
             return False
 
@@ -364,17 +364,22 @@ class FranklinRecordsPlayer:
         return embed
 
     async def handle_play(self, ctx: discord.ApplicationContext, query: str):
-        await ctx.defer()
+        # Instant status response (< 50ms) to clear generic "thinking..." immediately
+        loading_embed = discord.Embed(
+            description=f"🔎 **Searching & tuning track:** `{query}`...",
+            colour=self.colour or ESTATE_GOLD
+        )
+        await ctx.respond(embed=loading_embed)
         target_vc = ctx.author.voice.channel
 
         connected = await self.ensure_voice(target_vc, ctx.channel)
         if not connected:
-            await ctx.respond("❌ Failed to connect to your Voice Channel.", ephemeral=True)
+            await ctx.interaction.edit_original_response(content="❌ Failed to connect to your Voice Channel.", embed=None)
             return
 
         song = await extract_song(query, ctx.author)
         if not song:
-            await ctx.respond("❌ Could not find or stream that audio track. Try a different query or link.", ephemeral=True)
+            await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Try a different query or link.", embed=None)
             return
 
         # Start worker if not already running
@@ -383,9 +388,15 @@ class FranklinRecordsPlayer:
 
         if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
             self.queue.append(song)
-            await ctx.respond(
-                f"🎶 **Starting Playback on {self.name}:** [{song.title}]({song.url}) (`{song.duration_str}`)"
+            start_embed = discord.Embed(
+                title=f"🎶  Starting Playback · {self.name}",
+                description=f"**[{song.title}]({song.url})** (`{song.duration_str}`)",
+                colour=self.colour
             )
+            start_embed.add_field(name="👤 Requested By", value=ctx.author.mention, inline=True)
+            if song.thumbnail:
+                start_embed.set_thumbnail(url=song.thumbnail)
+            await ctx.interaction.edit_original_response(content=None, embed=start_embed)
             self.next_song_event.set()
         else:
             self.queue.append(song)
@@ -400,7 +411,7 @@ class FranklinRecordsPlayer:
             if song.thumbnail:
                 embed.set_thumbnail(url=song.thumbnail)
             embed.set_footer(text=f"Queue size: {len(self.queue)} | Franklin Records")
-            await ctx.respond(embed=embed)
+            await ctx.interaction.edit_original_response(content=None, embed=embed)
 
     async def handle_skip(self, ctx: discord.ApplicationContext):
         if self.voice_client and self.voice_client.is_playing():
@@ -681,16 +692,37 @@ class MusicCog(commands.Cog):
 
     def _get_target_station(self, ctx: discord.ApplicationContext):
         """Find the radio bot corresponding to this Voice Channel's built-in chat or author's VC."""
-        # 1. Must be executed inside a Voice Channel's built-in text chat
+        vc_channel = None
         if isinstance(ctx.channel, discord.VoiceChannel) or getattr(ctx.channel, "type", None) == discord.ChannelType.voice:
-            target_bot = get_radio_bot_by_channel(ctx.channel.id)
-            if target_bot:
-                return target_bot
-        # 2. Or if author is connected to one of the 3 designated radio voice channels
-        if ctx.author and ctx.author.voice and ctx.author.voice.channel:
-            target_bot = get_radio_bot_by_channel(ctx.author.voice.channel.id)
-            if target_bot:
-                return target_bot
+            vc_channel = ctx.channel
+        elif ctx.author and ctx.author.voice and ctx.author.voice.channel:
+            vc_channel = ctx.author.voice.channel
+
+        if not vc_channel:
+            return None
+
+        # 1. Try ID lookup
+        target_bot = get_radio_bot_by_channel(vc_channel.id)
+        if target_bot:
+            return target_bot
+
+        # 2. Fallback: Fuzzy name match against station vc_search or station name
+        ch_name_clean = config._clean_name(vc_channel.name)
+        for bot in ALL_RADIO_BOTS:
+            search_terms = bot.station_config.get("vc_search", [bot.station_name])
+            for term in search_terms:
+                term_clean = config._clean_name(term)
+                if term_clean == ch_name_clean or term_clean in ch_name_clean or ch_name_clean in term_clean:
+                    # Found match! Bind channel_id dynamically
+                    bot.channel_id = vc_channel.id
+                    bot.station_config["channel_id"] = vc_channel.id
+                    for st in config.RadioStations.ALL_STATIONS:
+                        if st["id"] == bot.station_id:
+                            st["channel_id"] = vc_channel.id
+                    ACTIVE_RADIO_BOTS[vc_channel.id] = bot
+                    log.info(f"📻 [RADIO] Dynamic voice channel binding: Paired {bot.station_name} with voice channel #{vc_channel.name} ({vc_channel.id})")
+                    return bot
+
         return None
 
     def _get_franklin_player(self):
@@ -727,8 +759,9 @@ class MusicCog(commands.Cog):
 
         # Cannot be one of the 3 allotted 24/7 GTA V radio stations!
         target_vc = ctx.author.voice.channel
-        if target_vc.id in ALLOTTED_RADIO_VCS:
-            station_name = ALLOTTED_RADIO_VCS[target_vc.id]
+        allotted_vcs = get_allotted_radio_vcs()
+        if target_vc.id in allotted_vcs or get_radio_bot_by_channel(target_vc.id) is not None:
+            station_name = allotted_vcs.get(target_vc.id, "GTA V Radio")
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /{getattr(ctx.command, 'qualified_name', ctx.command)} by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Channel is permanently reserved for {station_name}")
             await ctx.respond(

@@ -167,6 +167,7 @@ class RadioStationBot(discord.Bot):
                 for st in config.RadioStations.ALL_STATIONS:
                     if st["id"] == self.station_id and st.get("channel_id"):
                         self.channel_id = st["channel_id"]
+                        ACTIVE_RADIO_BOTS[self.channel_id] = self
                         break
 
                 if not self.channel_id or self.channel_id == 0:
@@ -586,22 +587,69 @@ class RadioStationBot(discord.Bot):
 
 # Global registry mapping channel_id to the running RadioStationBot instance
 ACTIVE_RADIO_BOTS: dict[int, RadioStationBot] = {}
+ALL_RADIO_BOTS: list[RadioStationBot] = []
+
+
+def sync_active_radio_bots():
+    """Synchronize ACTIVE_RADIO_BOTS dictionary with current channel_ids from ALL_RADIO_BOTS and config."""
+    for bot in ALL_RADIO_BOTS:
+        cid = bot.channel_id or bot.station_config.get("channel_id")
+        if not cid:
+            for st in config.RadioStations.ALL_STATIONS:
+                if st["id"] == bot.station_id and st.get("channel_id"):
+                    cid = st["channel_id"]
+                    bot.channel_id = cid
+                    bot.station_config["channel_id"] = cid
+                    break
+        if cid:
+            ACTIVE_RADIO_BOTS[cid] = bot
 
 
 def get_radio_bot_by_channel(channel_id: int) -> RadioStationBot | None:
     """Retrieve the active RadioStationBot instance assigned to a Voice Channel."""
-    return ACTIVE_RADIO_BOTS.get(channel_id)
+    if not channel_id:
+        return None
+
+    sync_active_radio_bots()
+
+    # 1. Direct dict lookup
+    if channel_id in ACTIVE_RADIO_BOTS:
+        return ACTIVE_RADIO_BOTS[channel_id]
+
+    # 2. Search ALL_RADIO_BOTS for matching channel ID
+    for bot in ALL_RADIO_BOTS:
+        target_id = bot.channel_id or bot.station_config.get("channel_id")
+        if target_id == channel_id:
+            bot.channel_id = channel_id
+            bot.station_config["channel_id"] = channel_id
+            ACTIVE_RADIO_BOTS[channel_id] = bot
+            return bot
+
+    return None
+
+
+def get_allotted_radio_vcs() -> dict[int, str]:
+    """Dynamically build channel_id -> station_name mapping for designated 24/7 radio channels."""
+    sync_active_radio_bots()
+    mapping = {}
+    for st in config.RadioStations.ALL_STATIONS:
+        cid = st.get("channel_id")
+        if cid:
+            mapping[cid] = st.get("name", "Radio Station")
+    return mapping
 
 
 def create_radio_bots() -> list[RadioStationBot]:
     """Instantiate bot objects for all stations that have a token configured."""
     bots = []
     ACTIVE_RADIO_BOTS.clear()
+    ALL_RADIO_BOTS.clear()
     for station in config.RadioStations.ALL_STATIONS:
         token = station.get("token")
         if token:
             bot = RadioStationBot(station)
             bots.append(bot)
+            ALL_RADIO_BOTS.append(bot)
             if station.get("channel_id"):
                 ACTIVE_RADIO_BOTS[station["channel_id"]] = bot
         else:

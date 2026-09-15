@@ -194,48 +194,57 @@ class LoggingCog(commands.Cog):
         before: discord.VoiceState,
         after: discord.VoiceState,
     ) -> None:
-        if member.bot or member.guild.id != config.GUILD_ID:
+        if member.guild.id != config.GUILD_ID:
             return
 
-        # Join
+        # Join / Connect
         if before.channel is None and after.channel is not None:
+            title = "🤖 Bot Voice Connect" if member.bot else "Voice Join"
+            label = "**Bot:**" if member.bot else "**Member:**"
+            colour = 0x9B59B6 if member.bot else 0x2ECC71
             embed = server_log(
-                "Voice Join",
+                title,
                 (
-                    f"**Member:** {member.mention} (`{member.id}`)\n"
-                    f"**Channel:** {after.channel.name}"
+                    f"{label} {member.mention} (`{member.id}`)\n"
+                    f"**Channel:** {after.channel.name} (<#{after.channel.id}>)"
                 ),
-                0x2ECC71,
+                colour,
             )
             await post(member.guild, "VOICE_LOGS", embed)
 
-        # Leave
+        # Leave / Disconnect
         elif before.channel is not None and after.channel is None:
+            title = "🤖 Bot Voice Disconnect" if member.bot else "Voice Leave"
+            label = "**Bot:**" if member.bot else "**Member:**"
+            colour = 0xE74C3C
             embed = server_log(
-                "Voice Leave",
+                title,
                 (
-                    f"**Member:** {member.mention} (`{member.id}`)\n"
-                    f"**Channel:** {before.channel.name}"
+                    f"{label} {member.mention} (`{member.id}`)\n"
+                    f"**Channel:** {before.channel.name} (<#{before.channel.id}>)"
                 ),
-                0xE74C3C,
+                colour,
             )
             await post(member.guild, "VOICE_LOGS", embed)
 
-        # Move
+        # Move / Channel Switch
         elif before.channel != after.channel and before.channel and after.channel:
+            title = "🤖 Bot Voice Move" if member.bot else "Voice Move"
+            label = "**Bot:**" if member.bot else "**Member:**"
+            colour = 0x3498DB
             embed = server_log(
-                "Voice Move",
+                title,
                 (
-                    f"**Member:** {member.mention} (`{member.id}`)\n"
-                    f"**From:** {before.channel.name}\n"
-                    f"**To:** {after.channel.name}"
+                    f"{label} {member.mention} (`{member.id}`)\n"
+                    f"**From:** {before.channel.name} (<#{before.channel.id}>)\n"
+                    f"**To:** {after.channel.name} (<#{after.channel.id}>)"
                 ),
-                0x3498DB,
+                colour,
             )
             await post(member.guild, "VOICE_LOGS", embed)
 
-        # Mute / Unmute
-        elif before.self_mute != after.self_mute:
+        # Mute / Unmute (Members only to avoid bot audio stream toggle noise)
+        elif not member.bot and before.self_mute != after.self_mute:
             state = "Self-Muted" if after.self_mute else "Self-Unmuted"
             embed = server_log(
                 state,
@@ -245,7 +254,7 @@ class LoggingCog(commands.Cog):
             await post(member.guild, "VOICE_LOGS", embed)
 
         # Server mute
-        elif before.mute != after.mute:
+        elif not member.bot and before.mute != after.mute:
             state = "Server Muted" if after.mute else "Server Unmuted"
             embed = server_log(
                 state,
@@ -255,7 +264,7 @@ class LoggingCog(commands.Cog):
             await post(member.guild, "VOICE_LOGS", embed)
 
         # Deafen
-        elif before.self_deaf != after.self_deaf:
+        elif not member.bot and before.self_deaf != after.self_deaf:
             state = "Self-Deafened" if after.self_deaf else "Self-Undeafened"
             embed = server_log(
                 state,

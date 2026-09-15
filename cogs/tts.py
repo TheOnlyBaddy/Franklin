@@ -87,16 +87,11 @@ TTS_LANGUAGES = {
     "🇬🇷 Greek": "el-GR-AthinaNeural",
 }
 
+from radio.manager import get_allotted_radio_vcs, get_radio_bot_by_channel
+
 DEFAULT_VOICE = "en-IN-NeerjaExpressiveNeural"
 # Silence duration (seconds) before repeating the speaker's name on continuous messages
 TTS_NAME_BREAK_TIMEOUT = 15.0
-
-# Allotted GTA V Radio voice channels — TTS is blocked here to avoid conflicts with 24/7 radio bots
-ALLOTTED_RADIO_VCS = {
-    config.RadioStations.RADIO_LOS_SANTOS.get("channel_id"): config.RadioStations.RADIO_LOS_SANTOS.get("name"),
-    config.RadioStations.WEST_COAST_CLASSICS.get("channel_id"): config.RadioStations.WEST_COAST_CLASSICS.get("name"),
-    config.RadioStations.NON_STOP_POP_FM.get("channel_id"): config.RadioStations.NON_STOP_POP_FM.get("name"),
-}
 
 
 class TTSSession:
@@ -500,8 +495,9 @@ class TTSCog(commands.Cog):
             return
 
         # Check if allotted 24/7 GTA V radio channel
-        if ctx.channel.id in ALLOTTED_RADIO_VCS:
-            station_name = ALLOTTED_RADIO_VCS[ctx.channel.id]
+        allotted_vcs = get_allotted_radio_vcs()
+        if ctx.channel.id in allotted_vcs or get_radio_bot_by_channel(ctx.channel.id) is not None:
+            station_name = allotted_vcs.get(ctx.channel.id, "GTA V Radio")
             ctx.action_denied = True
             log.warning(f"🚫 [DENIED] /tts by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Reserved radio channel ({station_name})")
             await ctx.respond(

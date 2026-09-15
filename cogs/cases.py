@@ -45,8 +45,6 @@ class CasesCog(commands.Cog):
         member: discord.Option(discord.Member, "Member to add a note to", required=True),
         note_text: discord.Option(str, "The note content", required=True, name="note"),
     ) -> None:
-        await ctx.defer(ephemeral=True)
-
         if member.bot:
             await ctx.respond("❌ You cannot add notes to bots.", ephemeral=True)
             return
@@ -87,8 +85,6 @@ class CasesCog(commands.Cog):
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to clear notes for", required=True),
     ) -> None:
-        await ctx.defer(ephemeral=True)
-
         async with await get_session() as session:
             result = await session.execute(
                 select(StaffNote).where(
@@ -132,8 +128,6 @@ class CasesCog(commands.Cog):
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to check", required=True),
     ) -> None:
-        await ctx.defer(ephemeral=True)
-
         async with await get_session() as session:
             # 1. Fetch warnings
             warnings_result = await session.execute(
