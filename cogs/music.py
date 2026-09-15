@@ -1113,7 +1113,11 @@ class MusicCog(commands.Cog):
         if not await self._verify_music_channel(ctx):
             return
         player = self._get_franklin_player()
-        await ctx.defer(ephemeral=True)
+        loading_embed = discord.Embed(
+            description="🎙️ **Summoning Franklin Records to your Voice Channel...**",
+            colour=ESTATE_GOLD
+        )
+        await ctx.respond(embed=loading_embed, ephemeral=True)
         target_vc = ctx.author.voice.channel
         connected = await player.ensure_voice(target_vc, ctx.channel)
         if connected:
@@ -1130,9 +1134,9 @@ class MusicCog(commands.Cog):
                 colour=ESTATE_GOLD
             )
             embed.set_footer(text="Franklin Records · The Richmen's Estate")
-            await ctx.respond(embed=embed, ephemeral=True)
+            await ctx.interaction.edit_original_response(embed=embed)
         else:
-            await ctx.respond("❌ Franklin Records failed to connect to your Voice Channel.", ephemeral=True)
+            await ctx.interaction.edit_original_response(content="❌ Franklin Records failed to connect to your Voice Channel.", embed=None)
 
     async def record_join_cmd(self, ctx: discord.ApplicationContext):
         """Top-level shortcut to summon Franklin Records."""

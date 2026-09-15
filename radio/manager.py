@@ -512,17 +512,28 @@ class RadioStationBot(discord.Bot):
 
     async def handle_play(self, ctx: discord.ApplicationContext, query: str):
         """Called by main bot slash command to play/queue audio on this station."""
-        await ctx.defer()
+        loading_embed = discord.Embed(
+            description=f"📻 **Searching & tuning station track:** `{query}`...",
+            colour=self.colour
+        )
+        await ctx.respond(embed=loading_embed)
+
         song = await extract_song(query, ctx.author)
         if not song:
-            await ctx.respond("❌ Could not find or stream that audio track. Please try a different query or link.", ephemeral=True)
+            await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Please try a different query or link.", embed=None)
             return
 
         if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
             self.queue.append(song)
-            await ctx.respond(
-                f"🎶 **Starting Playback on {self.station_name} ({self.freq}):** [{song.title}]({song.url}) (`{song.duration_str}`)"
+            start_embed = discord.Embed(
+                title=f"🎶  Starting Playback · {self.station_name} ({self.freq})",
+                description=f"**[{song.title}]({song.url})** (`{song.duration_str}`)",
+                colour=self.colour
             )
+            start_embed.add_field(name="👤 Requested By", value=ctx.author.mention, inline=True)
+            if song.thumbnail:
+                start_embed.set_thumbnail(url=song.thumbnail)
+            await ctx.interaction.edit_original_response(content=None, embed=start_embed)
             self.next_song_event.set()
         else:
             self.queue.append(song)
@@ -540,7 +551,7 @@ class RadioStationBot(discord.Bot):
                 text=f"Queue size: {len(self.queue)} | {self.freq}",
                 icon_url=config.FRANKLIN_RECORDS_LOGO_URL
             )
-            await ctx.respond(embed=embed)
+            await ctx.interaction.edit_original_response(content=None, embed=embed)
 
     async def handle_skip(self, ctx: discord.ApplicationContext):
         """Called by main bot slash command to skip current song."""

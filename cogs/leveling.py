@@ -390,7 +390,6 @@ class LevelingCog(commands.Cog):
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to check (leave empty for yourself)", required=False),
     ) -> None:
-        await ctx.defer(ephemeral=False)
         target = member or ctx.author
 
         async with await get_session() as session:
@@ -432,8 +431,6 @@ class LevelingCog(commands.Cog):
 
     @discord.slash_command(name="leaderboard", description="Top 10 members by XP in The Richmen's.")
     async def leaderboard(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=False)
-
         async with await get_session() as session:
             result = await session.execute(
                 select(MemberXP)
