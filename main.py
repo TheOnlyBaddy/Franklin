@@ -280,12 +280,12 @@ COGS = [
     "cogs.stats",
     "cogs.youtube",
     "cogs.news",
-    "cogs.setups",
     "cogs.tts",
     "cogs.music",
     "cogs.auto_poster",
     "cogs.channel_guide",
     "cogs.channel_guard",
+    "cogs.setups",
 ]
 
 COG_LABELS = {
@@ -314,12 +314,12 @@ COG_LABELS = {
     "cogs.stats":         ("📊", "Stats"),
     "cogs.youtube":       ("🎬", "YouTube"),
     "cogs.news":          ("📰", "News"),
-    "cogs.setups":        ("🖥️", "Setups"),
     "cogs.tts":           ("🎤", "TTS"),
     "cogs.music":         ("📻", "Music Controller"),
     "cogs.auto_poster":   ("📢", "Auto Poster"),
     "cogs.channel_guide": ("🗺️ ", "Channel Guide"),
     "cogs.channel_guard": ("🛡️", "Channel Guard"),
+    "cogs.setups":        ("🖥️", "Setup Lounge"),
 }
 
 
@@ -370,6 +370,14 @@ class ArchitectBot(discord.Bot):
                 name="over the Richmen's Estate"
             )
         )
+
+        # Index commands into DB (debug_guilds already auto-registers guild commands during connect)
+        try:
+            from utils.command_indexer import sync_commands_to_db
+            indexed_cnt = await sync_commands_to_db(self)
+            log.info(f"✨ [DB] Indexed {indexed_cnt} categorized commands into Database.")
+        except Exception as e:
+            log.warning(f"⚠️ Command DB index notice: {e}")
 
         # Coordinated boot completion sequence:
         # 1. Allow audio network (GTA V stations & Franklin Records) to complete handshake and log
@@ -609,6 +617,58 @@ class ArchitectBot(discord.Bot):
                         colour=0xC9A84C,
                     )
                     log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channels / {mention}")
+                elif "squad" in cmd_name:
+                    squad_ch = None
+                    if config.Channels.FIND_A_SQUAD:
+                        squad_ch = ctx.guild.get_channel(config.Channels.FIND_A_SQUAD)
+                    if not squad_ch:
+                        squad_ch = discord.utils.get(ctx.guild.text_channels, name="find-a-squad") or discord.utils.get(ctx.guild.text_channels, name="squad-finder")
+                    mention = squad_ch.mention if squad_ch else "#find-a-squad"
+                    embed = discord.Embed(
+                        title="🎮  Squad Command Restricted",
+                        description=f"Squad & LFG commands can only be used in {mention}.",
+                        colour=0xC9A84C,
+                    )
+                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                elif any(kw in cmd_name for kw in ("stage", "qna", "qa")):
+                    stage_ch = None
+                    if config.Channels.ON_AIR_CHAT:
+                        stage_ch = ctx.guild.get_channel(config.Channels.ON_AIR_CHAT)
+                    if not stage_ch:
+                        stage_ch = discord.utils.get(ctx.guild.text_channels, name="on-air-chat") or discord.utils.get(ctx.guild.text_channels, name="live-stage")
+                    mention = stage_ch.mention if stage_ch else "#on-air-chat"
+                    embed = discord.Embed(
+                        title="🎙️  Stage & Q&A Command Restricted",
+                        description=f"Stage & Q&A commands can only be used in {mention} or live stage channels.",
+                        colour=0xC9A84C,
+                    )
+                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                elif any(kw in cmd_name for kw in ("heist", "quest", "quests", "claim")):
+                    lounge_ch = None
+                    if config.Channels.LOUNGE:
+                        lounge_ch = ctx.guild.get_channel(config.Channels.LOUNGE)
+                    if not lounge_ch:
+                        lounge_ch = discord.utils.get(ctx.guild.text_channels, name="lounge") or discord.utils.get(ctx.guild.text_channels, name="general")
+                    mention = lounge_ch.mention if lounge_ch else "#lounge"
+                    embed = discord.Embed(
+                        title="🕵️  Quest & Heist Command Restricted",
+                        description=f"Syndicate Quest & Heist commands can only be used in {mention} or `#off-the-record`.",
+                        colour=0xC9A84C,
+                    )
+                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                elif "setup" in cmd_name:
+                    setup_ch = None
+                    if config.Channels.SETUP_CHAT:
+                        setup_ch = ctx.guild.get_channel(config.Channels.SETUP_CHAT)
+                    if not setup_ch:
+                        setup_ch = discord.utils.get(ctx.guild.text_channels, name="setup-chat")
+                    mention = setup_ch.mention if setup_ch else "#setup-chat"
+                    embed = discord.Embed(
+                        title="🖥️  Setup Command Restricted",
+                        description=f"Setup Lounge commands can only be used in {mention} or setup showcase channels.",
+                        colour=0xC9A84C,
+                    )
+                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
                 else:
                     butler_ch = None
                     if config.Channels.BUTLER_COMMANDS:
@@ -695,11 +755,18 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     def _asyncio_exception_handler(loop: asyncio.AbstractEventLoop, context: dict) -> None:
         exc = context.get("exception")
-        if exc and isinstance(exc, (aiohttp.ClientConnectionResetError, aiohttp.ServerDisconnectedError, ConnectionResetError, BrokenPipeError)):
+        if exc and isinstance(exc, (aiohttp.ClientConnectionResetError, aiohttp.ServerDisconnectedError, ConnectionResetError, BrokenPipeError, asyncio.InvalidStateError)):
             return
         msg = str(context.get("message", ""))
         exc_str = str(exc) if exc else ""
-        if any(noise in msg or noise in exc_str for noise in ("Cannot write to closing transport", "closing transport", "Task was destroyed but it is pending")):
+        if any(noise in msg or noise in exc_str for noise in (
+            "Cannot write to closing transport",
+            "closing transport",
+            "Task was destroyed but it is pending",
+            "InvalidStateError",
+            "invalid state",
+            "Future.set_result",
+        )):
             return
         loop.default_exception_handler(context)
 
@@ -797,11 +864,32 @@ async def main() -> None:
                 return True
             raise ChannelRestrictionError()
 
-        # 5. Exempt Voice Channel built-in text chats for in-voice commands
+        # 5. /squad (Squad Finder): Restricted to #find-a-squad / LFG channels
+        if "squad" in cmd_name:
+            squad_ch_id = config.Channels.FIND_A_SQUAD
+            if (squad_ch_id and ctx.channel.id == squad_ch_id) or any(kw in ch_name for kw in ("find-a-squad", "squad", "lfg")):
+                return True
+            raise ChannelRestrictionError()
+
+        # 6. /stage and /qna (Live Stage & Q&A): Restricted to #on-air-chat / #live-stage / #the-deck
+        if any(kw in cmd_name for kw in ("stage", "qna", "qa")):
+            stage_ch_ids = {config.Channels.ON_AIR_CHAT, config.Channels.PRODUCTION_CHAT, config.Channels.MUSIC_COMMANDS}
+            if ctx.channel.id in stage_ch_ids or any(kw in ch_name for kw in ("on-air", "stage", "qna", "qa")):
+                return True
+            raise ChannelRestrictionError()
+
+        # 7. /heist, /quests, /claim (Daily Syndicate Quests): Restricted to #lounge / #off-the-record / #casino
+        if any(kw in cmd_name for kw in ("heist", "quest", "quests", "claim")):
+            quest_ch_ids = {config.Channels.LOUNGE, config.Channels.OFF_THE_RECORD, config.Channels.CASINO}
+            if ctx.channel.id in quest_ch_ids or any(kw in ch_name for kw in ("lounge", "off-the-record", "heist", "quest", "syndicate")):
+                return True
+            raise ChannelRestrictionError()
+
+        # 9. Exempt Voice Channel built-in text chats for in-voice commands
         if isinstance(ctx.channel, discord.VoiceChannel):
             return True
 
-        # 6. Standard Franklin commands: Restricted to #butler-commands
+        # 10. Standard Franklin commands: Restricted to #butler-commands
         butler_ch_id = config.Channels.BUTLER_COMMANDS
         if (butler_ch_id and ctx.channel.id == butler_ch_id) or ("butler-commands" in ch_name):
             return True
@@ -834,7 +922,8 @@ async def main() -> None:
     if failed:
         log.warning(f"  ⚠️   Architecture   : {len(failed)} module(s) failed to load: {failed}")
     else:
-        log.info(f"  🧩  Architecture   : All {len(loaded)} Estate Modules Loaded")
+        loaded_names = [COG_LABELS.get(path, (None, path.split('.')[-1].title()))[1] for path in loaded]
+        log.info(f"  🧩  Architecture   : All {len(loaded)} Estate Modules Loaded ({', '.join(loaded_names)})")
 
     log.info("  🚀  Discord Sync   : Connecting Franklin to Estate Gateway...")
 

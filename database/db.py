@@ -61,17 +61,7 @@ async def setup() -> None:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        # Self-healing migrations
         await conn.execute(text("ALTER TABLE birthdays ADD COLUMN IF NOT EXISTS birth_year INTEGER NULL;"))
-        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS aesthetics_sum INTEGER DEFAULT 0 NOT NULL;"))
-        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS aesthetics_count INTEGER DEFAULT 0 NOT NULL;"))
-        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS cable_sum INTEGER DEFAULT 0 NOT NULL;"))
-        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS cable_count INTEGER DEFAULT 0 NOT NULL;"))
-        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS potato_sum INTEGER DEFAULT 0 NOT NULL;"))
-        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS potato_count INTEGER DEFAULT 0 NOT NULL;"))
-        await conn.execute(text("ALTER TABLE setup_votes ADD COLUMN IF NOT EXISTS vote_type VARCHAR(32);"))
-        await conn.execute(text("ALTER TABLE setup_votes ADD COLUMN IF NOT EXISTS score INTEGER;"))
-        await conn.execute(text("ALTER TABLE setup_wishlist_items ADD COLUMN IF NOT EXISTS product_description TEXT NULL;"))
 
         # Auto-enable Row-Level Security (RLS) for all tables to prevent public access
         for table in Base.metadata.tables.keys():

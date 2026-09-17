@@ -816,9 +816,35 @@ async def post_support_concierge(target: discord.abc.Messageable, guild: discord
 
 
 
+def build_setup_lounge_info_embed() -> discord.Embed:
+    """Build the official gold-embellished directory guide for the Setup Lounge category."""
+    embed = discord.Embed(
+        title="🖥️  THE BARONY — SETUP LOUNGE DIRECTORY  🖥️",
+        description=(
+            "Welcome to **The Barony & Setup Lounge**! 🛠️✨\n"
+            "An exclusive wing of The Richmen's Estate dedicated to PC hardware, aesthetic battlestations, "
+            "workspaces, and hardware engineering.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "### 🏛️ 1. SHOWCASE CHANNELS\n"
+            f"• <#{config.Channels.BATTLESTATION_SETUPS}> — High-end luxury battlestations\n"
+            f"• <#{config.Channels.GAMING_SETUPS}> — Elite gaming rigs & RGB setups\n"
+            f"• <#{config.Channels.OFFICE_SETUPS}> — Clean productivity & ergonomic workspaces\n"
+            f"• <#{config.Channels.CREATIVE_SETUPS}> — Audio production, video editing & design suites\n"
+            f"• <#{config.Channels.POTATO_SETUPS}> — Budget builds & retro survivals\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "### 💬 2. DISCUSSION, ADVICE & WISHLIST\n"
+            f"• <#{config.Channels.SETUP_CHAT}> — General desk setup discussion & gear chat\n"
+            f"• <#{config.Channels.SETUP_ADVICE}> — Ask hardware upgrade questions & advice\n"
+            f"• <#{config.Channels.SETUP_SHOPPING}> — Drop component & gear recommendations"
+        ),
+        colour=config.Colours.GOLD
+    )
+    embed.set_footer(text="The Richmen's Estate · The Barony Setup Network", icon_url=config.EMBED_FOOTER_ICON or None)
+    return embed
+
+
 async def post_setup_lounge_guide(target: discord.abc.Messageable, guild: discord.Guild) -> None:
     """Send the Setup Lounge directory and submission guidelines."""
-    from cogs.setups import build_setup_lounge_info_embed
     lounge_embed = build_setup_lounge_info_embed()
     await target.send(embed=lounge_embed)
 

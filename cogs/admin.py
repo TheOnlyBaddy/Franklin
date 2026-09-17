@@ -489,36 +489,6 @@ class AdminCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed)
 
-    # ── /sync ─────────────────────────────────────────────────
-
-    @discord.slash_command(
-        name="sync",
-        description="Force sync slash commands. Godfather only.",
-        default_member_permissions=discord.Permissions(administrator=True),
-    )
-    @is_godfather()
-    async def sync(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-        try:
-            await self.bot.sync_commands()
-            await ctx.respond("✅ Slash commands synced successfully.", ephemeral=True)
-            log.info(f"{ctx.author} forced a command sync.")
-        except Exception as e:
-            await ctx.respond(f"❌ Sync failed: {e}", ephemeral=True)
-
-    # ── /shutdown ─────────────────────────────────────────────
-
-    @discord.slash_command(
-        name="shutdown",
-        description="Cleanly shut down the bot. Godfather only.",
-        default_member_permissions=discord.Permissions(administrator=True),
-    )
-    @is_godfather()
-    async def shutdown(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.respond("⚙️ The Architect is going offline. Goodbye.", ephemeral=True)
-        log.info(f"Shutdown initiated by {ctx.author}.")
-        await self.bot.close()
-
     # ── /reset ───────────────────────────────────────────────
 
     @discord.slash_command(
@@ -668,11 +638,11 @@ class AdminCog(commands.Cog):
         Restricted exclusively to role ID 1509846652733886556. Not even Godfather can bypass.
         Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
         """
-        # Strict role requirement check — NOT EVEN GODFATHER CAN BYPASS UNLESS THEY HAVE THE ROLE
-        if not has_stop_role(ctx.author):
+        # Strict requirement check — Godfather or special backend stop role required
+        if not has_stop_role(ctx.author) and not is_godfather(ctx.author):
             log.warning(f"Unauthorized /stop attempt by {ctx.author} ({ctx.author.id})")
             await ctx.respond(
-                "❌ **Access Denied.** You do not have the required role (`1509846652733886556`) to use this backend shutdown control.",
+                "❌ **Access Denied.** You must be The Godfather or have the required role (`1509846652733886556`) to use this backend shutdown control.",
                 ephemeral=True
             )
             return

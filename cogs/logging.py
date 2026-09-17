@@ -185,6 +185,60 @@ class LoggingCog(commands.Cog):
         )
         await post(after.guild, "ROLE_LOGS", embed)
 
+RADIO_BOT_IDS = {
+    1545484643179036723,  # Radio Los Santos
+    1545487662281134151,  # West Coast Classics
+    1545488172186607656,  # Non-Stop-Pop FM
+}
+
+def is_247_radio_bot(member: discord.Member, channel: discord.VoiceChannel = None) -> bool:
+    """Check if a member is one of the dedicated 24/7 GTA V radio station bots or in a radio VC."""
+    if not member.bot:
+        return False
+
+    # 1. Exact Bot IDs
+    if member.id in RADIO_BOT_IDS:
+        return True
+
+    # 2. Check active RadioStationBot instances
+    try:
+        from radio.manager import ALL_RADIO_BOTS
+        for r_bot in ALL_RADIO_BOTS:
+            if r_bot.user and r_bot.user.id == member.id:
+                return True
+    except Exception:
+        pass
+
+    # 3. Check station names & keywords
+    try:
+        bot_name_clean = member.display_name.lower().replace("-", " ").replace("_", " ")
+        bot_username_clean = member.name.lower().replace("-", " ").replace("_", " ")
+
+        for st in getattr(config.RadioStations, "ALL_STATIONS", []):
+            st_name_clean = st.get("name", "").lower().replace("-", " ").replace("_", " ")
+            if st_name_clean and (st_name_clean in bot_name_clean or st_name_clean in bot_username_clean):
+                return True
+
+        radio_keywords = ["radio los santos", "west coast classics", "non stop pop", "pop fm"]
+        for kw in radio_keywords:
+            if kw in bot_name_clean or kw in bot_username_clean:
+                return True
+    except Exception:
+        pass
+
+    # 4. Check dedicated 24/7 radio VCs
+    if channel:
+        radio_vcs = {
+            getattr(config.Channels, "VC_LOUNGE_BEATS", 0),
+            getattr(config.Channels, "VC_DROP_ZONE", 0),
+            getattr(config.Channels, "VC_SOLO_BOOTH", 0),
+        }
+        if channel.id in radio_vcs:
+            return True
+
+    return False
+
+
     # ── Voice Logs ────────────────────────────────────────────
 
     @commands.Cog.listener()
@@ -195,6 +249,10 @@ class LoggingCog(commands.Cog):
         after: discord.VoiceState,
     ) -> None:
         if member.guild.id != config.GUILD_ID:
+            return
+
+        # Skip logging for 24/7 radio station bots to prevent log spam
+        if is_247_radio_bot(member, before.channel) or is_247_radio_bot(member, after.channel):
             return
 
         # Join / Connect
