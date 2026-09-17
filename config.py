@@ -579,6 +579,8 @@ FRANKLIN_RECORDS_LOGO_URL: str = os.getenv("FRANKLIN_RECORDS_LOGO_URL", "")
 def _clean_name(name: str) -> str:
     """Normalize channel or role name for flexible fuzzy matching."""
     import re
+    # Preserve '+' and '-' for 18+ and 18-
+    name = name.replace("+", " plus ").replace("-", " minus ")
     cleaned = re.sub(r'[^\w\s]', ' ', name.lower()).strip()
     return re.sub(r'\s+', ' ', cleaned)
 
@@ -645,17 +647,110 @@ CHANNEL_ALIASES: dict[str, list[str]] = {
 
 # Explicit alias table for Roles attributes
 ROLE_ALIASES: dict[str, list[str]] = {
-    "GODFATHER": ["the godfather", "godfather"],
-    "UNDERBOSS": ["the underboss", "underboss"],
-    "CONSIGLIERE": ["the consigliere", "consigliere"],
-    "LAWYER": ["the lawyer", "lawyer"],
-    "ENFORCER": ["the enforcer", "enforcer"],
-    "SOLDIER": ["the soldier", "soldier"],
-    "ASSOCIATE": ["the associate", "associate"],
-    "PROSPECT": ["the prospect", "prospect"],
+    # Default / Gate
     "GENTLEMEN": ["gentlemen", "verified", "gentleman"],
-    "SETUP_CHAMPION": ["setup champion"],
+    "SETUP_CHAMPION": ["champion", "setup champion"],
     "STRANGER": ["stranger", "unverified"],
+    "PATRON": ["patron"],
+
+    # Staff hierarchy
+    "GODFATHER": ["godfather", "the godfather"],
+    "UNDERBOSS": ["underboss", "the underboss"],
+    "CONSIGLIERE": ["consigliere", "the consigliere"],
+    "LAWYER": ["lawyer", "the lawyer"],
+    "ENFORCER": ["enforcer", "the enforcer"],
+    "SOLDIER": ["soldier", "the soldier"],
+    "ASSOCIATE": ["associate", "the associate"],
+    "PROSPECT": ["prospect", "the prospect"],
+
+    # Rank progression (Level 0 - 40)
+    "CASTAWAY": ["level 0 castaway", "castaway"],
+    "DECKHAND": ["level 1 deckhand", "deckhand"],
+    "CABIN_BOY": ["level 5 cabin boy", "cabin boy"],
+    "ROOKIE": ["level 10 rookie"],
+    "SUPERNOVA": ["level 15 supernova", "supernova"],
+    "VICE_ADMIRAL": ["level 20 vice admiral", "vice admiral"],
+    "FLEET_ADMIRAL": ["level 25 fleet admiral", "fleet admiral"],
+    "WARLORD": ["level 30 warlord", "warlord"],
+    "YONKO": ["level 35 yonko", "yonko"],
+    "KING": ["level 40 the king of the richmen s", "the king of the richmen s", "king"],
+
+    # Interest / Games
+    "GAMER": ["gamer"],
+    "GTA": ["grand theft auto", "gta"],
+    "VALORANT": ["valorant", "valo"],
+    "MINECRAFT": ["minecraft"],
+    "BROADCASTER": ["broadcaster", "the broadcaster"],
+    "CREATOR": ["creator"],
+    "SETUP_BARON": ["setup baron", "the setup baron"],
+
+    # Platform
+    "PC": ["pc master race", "pc"],
+    "PLAYSTATION": ["playstation nation", "playstation", "ps"],
+    "XBOX": ["xbox legion", "xbox"],
+    "NINTENDO": ["nintendo empire", "nintendo"],
+    "MAC": ["mac society", "mac", "apple"],
+    "LINUX": ["linux order", "linux"],
+    "MOBILE": ["mobile clan", "mobile"],
+    "HANDHELD": ["handheld guild", "handheld"],
+
+    # Region
+    "EASTERN": ["east blue", "eastern"],
+    "EUROPEAN": ["north blue", "european"],
+    "WESTERN": ["west blue", "western"],
+    "SOUTHERN": ["south blue", "southern"],
+    "AFRICAN": ["african sea", "african"],
+    "MIDDLE_EASTERN": ["middle blue", "middle eastern"],
+    "PACIFIC": ["grand line", "pacific"],
+
+    # Ping Notifications
+    "PING_ANNOUNCEMENTS": ["empire announcements", "announcements ping", "announcements"],
+    "PING_PRIZES": ["prize notifications", "prize ping", "giveaways ping"],
+    "PING_CREATORS": ["creator notifications", "creator ping"],
+    "PING_EVENTS": ["event notifications", "events ping"],
+    "PING_TOURNAMENTS": ["tournament notifications", "tournament ping"],
+
+    # Age
+    "ADULT": ["18 plus", "adult"],
+    "MINOR": ["18 minus", "minor"],
+
+    # Gender
+    "GENDER_MALE": ["male"],
+    "GENDER_FEMALE": ["female"],
+    "GENDER_OTHER": ["rather not say", "other"],
+
+    # Game Rank Roles - GTA
+    "GTA_NOOB": ["noob"],
+    "GTA_ROOKIE": ["rookie"],
+    "GTA_STREET_RACER": ["street racer"],
+    "GTA_HUSTLER": ["hustler"],
+    "GTA_GANGSTER": ["gangster"],
+    "GTA_KINGPIN": ["kingpin"],
+    "GTA_CRIME_LORD": ["crime lord"],
+    "GTA_VETERAN": ["veteran"],
+
+    # Game Rank Roles - Valorant
+    "VAL_PLASTIC": ["plastic"],
+    "VAL_IRON": ["iron"],
+    "VAL_BRONZE": ["bronze"],
+    "VAL_SILVER": ["silver"],
+    "VAL_GOLD": ["gold"],
+    "VAL_PLATINUM": ["platinum"],
+    "VAL_DIAMOND": ["diamond"],
+    "VAL_ASCENDANT": ["ascendant"],
+    "VAL_IMMORTAL": ["immortal"],
+    "VAL_RADIANT": ["radiant"],
+
+    # Game Rank Roles - Minecraft
+    "MC_WOODCUTTER": ["woodcutter"],
+    "MC_MINER": ["miner"],
+    "MC_SMELTER": ["smelter"],
+    "MC_FIGHTER": ["fighter"],
+    "MC_FARMER": ["farmer"],
+    "MC_BUILDER": ["builder"],
+    "MC_ENCHANTER": ["enchanter"],
+    "MC_DIAMOND_LORD": ["diamond lord"],
+    "MC_OVERLORD": ["overlord"],
 }
 
 def resolve_guild_ids(guild) -> dict[str, int]:
@@ -731,7 +826,6 @@ def resolve_guild_ids(guild) -> dict[str, int]:
                 setattr(Roles, attr, matched_id)
                 resolved_roles += 1
 
-
     # 3. Resolve Radio Stations VC IDs
     for station in RadioStations.ALL_STATIONS:
         if not station.get("channel_id"):
@@ -746,8 +840,67 @@ def resolve_guild_ids(guild) -> dict[str, int]:
                 station["channel_id"] = matched_id
                 resolved_channels += 1
 
-    # 4. Synchronize alias properties
+    # 4. Synchronize alias properties & derived collections
     Roles.VERIFIED = Roles.GENTLEMEN
+
+    LEVEL_ROLES.update({
+        0:  (Roles.CASTAWAY,      "Castaway"),
+        1:  (Roles.DECKHAND,      "Deckhand"),
+        5:  (Roles.CABIN_BOY,     "Cabin Boy"),
+        10: (Roles.ROOKIE,        "Rookie"),
+        15: (Roles.SUPERNOVA,     "Supernova"),
+        20: (Roles.VICE_ADMIRAL,  "Vice Admiral"),
+        25: (Roles.FLEET_ADMIRAL, "Fleet Admiral"),
+        30: (Roles.WARLORD,       "Warlord"),
+        35: (Roles.YONKO,         "Yonko"),
+        40: (Roles.KING,          "The King of The Richmen's"),
+    })
+    ALL_RANK_ROLES.clear()
+    ALL_RANK_ROLES.extend([v[0] for v in LEVEL_ROLES.values() if v[0]])
+
+    ALL_STAFF.clear()
+    ALL_STAFF.update({
+        Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+        Roles.LAWYER, Roles.ENFORCER, Roles.SOLDIER,
+        Roles.ASSOCIATE, Roles.PROSPECT,
+    })
+    ALL_STAFF.discard(0)
+
+    MOD_AND_ABOVE.clear()
+    MOD_AND_ABOVE.update({
+        Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+        Roles.LAWYER, Roles.ENFORCER,
+    })
+    MOD_AND_ABOVE.discard(0)
+
+    SENIOR_MOD.clear()
+    SENIOR_MOD.update(MOD_AND_ABOVE)
+
+    ADMIN.clear()
+    ADMIN.update({Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE, Roles.LAWYER})
+    ADMIN.discard(0)
+
+    SENIOR_ADMIN.clear()
+    SENIOR_ADMIN.update({Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE})
+    SENIOR_ADMIN.discard(0)
+
+    FULL_ADMIN.clear()
+    FULL_ADMIN.update({Roles.GODFATHER, Roles.UNDERBOSS})
+    FULL_ADMIN.discard(0)
+
+    MOD.clear()
+    MOD.update({
+        Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+        Roles.LAWYER, Roles.ENFORCER, Roles.SOLDIER,
+    })
+    MOD.discard(0)
+
+    JUNIOR_MOD.clear()
+    JUNIOR_MOD.update({
+        Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
+        Roles.LAWYER, Roles.ENFORCER, Roles.SOLDIER, Roles.ASSOCIATE,
+    })
+    JUNIOR_MOD.discard(0)
 
     return {"channels": resolved_channels, "roles": resolved_roles}
 

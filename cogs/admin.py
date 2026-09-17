@@ -115,12 +115,20 @@ class AdminCog(commands.Cog):
 
         content = None
         if ping_everyone:
+            pings = []
+            if config.Roles.PING_ANNOUNCEMENTS:
+                pings.append(f"<@&{config.Roles.PING_ANNOUNCEMENTS}>")
             gentlemen_mention = f"<@&{config.Roles.GENTLEMEN}>" if config.Roles.GENTLEMEN else "@Gentlemen"
             stranger_mention = f"<@&{config.Roles.STRANGER}>" if config.Roles.STRANGER else "@Stranger"
-            content = f"{gentlemen_mention} {stranger_mention}"
+            pings.extend([gentlemen_mention, stranger_mention])
+            content = " ".join(pings)
 
         try:
-            await target.send(content=content, embed=embed)
+            await target.send(
+                content=content,
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=True)
+            )
             await ctx.respond(f"✅ Announcement posted to {target.mention}.", ephemeral=True)
             log.info(f"✅ [ACTION] {ctx.author} posted announcement to #{target.name}: {title}")
         except discord.Forbidden:

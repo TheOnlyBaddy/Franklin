@@ -232,7 +232,7 @@ class NewsCog(commands.Cog):
             return text, False
 
         # Pattern for known external role names that are sent as plain text or standard Discord role mentions (<@&ID>)
-        pattern = r'@(?:Esports\s+News|Announcements|PingGTAOnline|Patch\s+Notes|Game\s+Updates|GTAOnline|GTAV|GTA6|Valorant|GTA)\b|<@&[0-9]+>'
+        pattern = r'@(?:Esports\s+News|Announcements|PingGTAOnline|Patch\s+Notes|Game\s+Updates|GTAOnline|GTAV|GTA6|Valorant|Valo|Minecraft|GTA)\b|<@&[0-9]+>'
         
         updated_text, count = re.subn(pattern, mention_str, text, flags=re.IGNORECASE)
         return updated_text, count > 0
@@ -408,13 +408,16 @@ class NewsCog(commands.Cog):
             
             # Fetch Minecraft role for mention in the webhook
             guild = self.bot.get_guild(config.GUILD_ID)
-            mc_role = guild.get_role(config.Roles.MINECRAFT) if guild else None
-            mention_str = mc_role.mention if mc_role else "@Minecraft"
+            mc_role = guild.get_role(config.Roles.MINECRAFT) if (guild and config.Roles.MINECRAFT) else None
+            if not mc_role and guild:
+                mc_role = discord.utils.get(guild.roles, name="⛏️ Minecraft") or discord.utils.get(guild.roles, name="Minecraft")
+            mention_str = mc_role.mention if mc_role else (f"<@&{config.Roles.MINECRAFT}>" if config.Roles.MINECRAFT else "@Minecraft")
 
             send_kwargs = {
                 "content": mention_str,
                 "embed": embed,
-                "username": char["username"]
+                "username": char["username"],
+                "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
             }
             if char.get("avatar_url"):
                 send_kwargs["avatar_url"] = char["avatar_url"]
@@ -513,16 +516,27 @@ class NewsCog(commands.Cog):
         guild = ctx.guild or self.bot.get_guild(config.GUILD_ID)
         if game == "GTA":
             target_role_id = config.Roles.GTA
-            default_mention = "@GTA"
+            fallback_names = ["🚗 Grand Theft Auto", "Grand Theft Auto", "GTA"]
         elif game == "Valorant":
             target_role_id = config.Roles.VALORANT
-            default_mention = "@Valorant"
+            fallback_names = ["🎯 Valorant", "Valorant"]
         else:  # Minecraft
             target_role_id = config.Roles.MINECRAFT
-            default_mention = "@Minecraft"
+            fallback_names = ["⛏️ Minecraft", "Minecraft"]
 
-        role = guild.get_role(target_role_id) if guild else None
-        mention_str = role.mention if role else default_mention
+        role = guild.get_role(target_role_id) if (guild and target_role_id) else None
+        if not role and guild:
+            for fname in fallback_names:
+                role = discord.utils.get(guild.roles, name=fname)
+                if role:
+                    break
+
+        if role:
+            mention_str = role.mention
+        elif target_role_id:
+            mention_str = f"<@&{target_role_id}>"
+        else:
+            mention_str = f"@{game}"
 
         # Build the themed announcement embed
         formatted_content = content.replace("\\n", "\n")
@@ -547,7 +561,8 @@ class NewsCog(commands.Cog):
                 send_kwargs = {
                     "content": mention_str,
                     "embed": embed,
-                    "username": char["username"]
+                    "username": char["username"],
+                    "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
                 }
                 if char.get("avatar_url"):
                     send_kwargs["avatar_url"] = char["avatar_url"]
@@ -609,8 +624,10 @@ class NewsCog(commands.Cog):
             try:
                 # Resolve the Gamer role mention
                 guild = message.guild or self.bot.get_guild(config.GUILD_ID)
-                role = guild.get_role(config.Roles.GAMER) if guild else None
-                mention_str = role.mention if role else "@Gamer"
+                role = guild.get_role(config.Roles.GAMER) if (guild and config.Roles.GAMER) else None
+                if not role and guild:
+                    role = discord.utils.get(guild.roles, name="🎮 Gamer") or discord.utils.get(guild.roles, name="Gamer")
+                mention_str = role.mention if role else (f"<@&{config.Roles.GAMER}>" if config.Roles.GAMER else "@Gamer")
 
                 raw_content = self._strip_custom_emojis(message.content or "")
                 prefix = f"{mention_str}\n"
@@ -654,11 +671,15 @@ class NewsCog(commands.Cog):
 
                 # Send all chunks except the last one as plain text
                 for chunk in chunks[:-1]:
-                    await target_channel.send(content=chunk)
+                    await target_channel.send(
+                        content=chunk,
+                        allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False)
+                    )
                 
                 # Send the last chunk with embeds and files
                 last_kwargs = {
-                    "content": chunks[-1] if chunks else ""
+                    "content": chunks[-1] if chunks else "",
+                    "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False)
                 }
                 if embeds_to_send:
                     last_kwargs["embeds"] = embeds_to_send
@@ -675,16 +696,27 @@ class NewsCog(commands.Cog):
         guild = message.guild or self.bot.get_guild(config.GUILD_ID)
         if is_gta_normal or is_gta_weekly:
             target_role_id = config.Roles.GTA
-            default_mention = "@GTA"
+            fallback_names = ["🚗 Grand Theft Auto", "Grand Theft Auto", "GTA"]
         elif is_minecraft_raw:
             target_role_id = config.Roles.MINECRAFT
-            default_mention = "@Minecraft"
+            fallback_names = ["⛏️ Minecraft", "Minecraft"]
         else: # is_valo_raw
             target_role_id = config.Roles.VALORANT
-            default_mention = "@Valorant"
+            fallback_names = ["🎯 Valorant", "Valorant"]
 
-        role = guild.get_role(target_role_id) if guild else None
-        mention_str = role.mention if role else default_mention
+        role = guild.get_role(target_role_id) if (guild and target_role_id) else None
+        if not role and guild:
+            for fname in fallback_names:
+                role = discord.utils.get(guild.roles, name=fname)
+                if role:
+                    break
+
+        if role:
+            mention_str = role.mention
+        elif target_role_id:
+            mention_str = f"<@&{target_role_id}>"
+        else:
+            mention_str = f"@{fallback_names[0]}"
 
         # Construct content with the mention using _split_message
         raw_content = self._strip_custom_emojis(message.content or "")
@@ -756,7 +788,8 @@ class NewsCog(commands.Cog):
                 for chunk in chunks[:-1]:
                     send_kwargs = {
                         "content": chunk,
-                        "username": char["username"]
+                        "username": char["username"],
+                        "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
                     }
                     if char.get("avatar_url"):
                         send_kwargs["avatar_url"] = char["avatar_url"]
@@ -765,7 +798,8 @@ class NewsCog(commands.Cog):
                 # Send the last chunk with embeds and files
                 last_kwargs = {
                     "content": chunks[-1],
-                    "username": char["username"]
+                    "username": char["username"],
+                    "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
                 }
                 if char.get("avatar_url"):
                     last_kwargs["avatar_url"] = char["avatar_url"]

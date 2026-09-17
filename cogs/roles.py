@@ -90,6 +90,12 @@ AGE_ROLES = [
 REGION_ROLE_IDS = [r[0] for r in REGION_ROLES]
 AGE_ROLE_IDS    = [r[0] for r in AGE_ROLES]
 
+GENDER_ROLES = [
+    ("Male", "♂️", Roles.GENDER_MALE),
+    ("Female", "♀️", Roles.GENDER_FEMALE),
+    ("Rather Not Say", "🤫", Roles.GENDER_OTHER),
+]
+
 
 # ── Game Rank Role Definitions & Helpers ────────────────────────
 
@@ -128,6 +134,130 @@ MINECRAFT_RANKS = [
     ("Diamond Lord", "💎", Roles.MC_DIAMOND_LORD),
     ("Overlord", "👑", Roles.MC_OVERLORD),
 ]
+
+
+def sync_role_constants():
+    """Synchronize module-level role tuples and lists with live Roles IDs."""
+    global ROLE_CASTAWAY
+    ROLE_CASTAWAY = Roles.CASTAWAY
+
+    ALL_RANK_ROLE_IDS.clear()
+    ALL_RANK_ROLE_IDS.extend([
+        Roles.CASTAWAY,
+        Roles.DECKHAND,
+        Roles.CABIN_BOY,
+        Roles.ROOKIE,
+        Roles.SUPERNOVA,
+        Roles.VICE_ADMIRAL,
+        Roles.FLEET_ADMIRAL,
+        Roles.WARLORD,
+        Roles.YONKO,
+        Roles.KING,
+    ])
+
+    INTEREST_ROLES.clear()
+    INTEREST_ROLES.extend([
+        (Roles.GAMER, "🎮", "Gamer"),
+        (Roles.BROADCASTER, "🎙️", "The Broadcaster"),
+        (Roles.SETUP_BARON, "🖥️", "The Setup Baron"),
+    ])
+
+    GAME_ROLES.clear()
+    GAME_ROLES.extend([
+        (Roles.GTA, "🚗", "Grand Theft Auto"),
+        (Roles.VALORANT, "🎯", "Valorant"),
+        (Roles.MINECRAFT, "⛏️", "Minecraft"),
+    ])
+
+    PLATFORM_ROLES.clear()
+    PLATFORM_ROLES.extend([
+        (Roles.PC, "🖥️", "PC Master Race"),
+        (Roles.PLAYSTATION, "🎮", "PlayStation Nation"),
+        (Roles.XBOX, "🟢", "Xbox Legion"),
+        (Roles.NINTENDO, "🔴", "Nintendo Empire"),
+        (Roles.MAC, "🍎", "Mac Society"),
+        (Roles.LINUX, "🐧", "Linux Order"),
+        (Roles.MOBILE, "📱", "Mobile Clan"),
+        (Roles.HANDHELD, "🕹️", "Handheld Guild"),
+    ])
+
+    REGION_ROLES.clear()
+    REGION_ROLES.extend([
+        (Roles.EASTERN, "🌊", "East Blue"),
+        (Roles.EUROPEAN, "❄️", "North Blue"),
+        (Roles.WESTERN, "🌅", "West Blue"),
+        (Roles.SOUTHERN, "🌿", "South Blue"),
+        (Roles.AFRICAN, "🌍", "African Sea"),
+        (Roles.MIDDLE_EASTERN, "🌙", "Middle Blue"),
+        (Roles.PACIFIC, "🌊", "Grand Line"),
+    ])
+
+    PING_ROLES.clear()
+    PING_ROLES.extend([
+        (Roles.PING_ANNOUNCEMENTS, "📣", "Empire Announcements"),
+        (Roles.PING_PRIZES, "🎁", "Prize Notifications"),
+        (Roles.PING_CREATORS, "📺", "Creator Notifications"),
+        (Roles.PING_EVENTS, "🎉", "Event Notifications"),
+        (Roles.PING_TOURNAMENTS, "🏆", "Tournament Notifications"),
+    ])
+
+    AGE_ROLES.clear()
+    AGE_ROLES.extend([
+        (Roles.ADULT, "🧒", "18+"),
+        (Roles.MINOR, "🔞", "18-"),
+    ])
+
+    GENDER_ROLES.clear()
+    GENDER_ROLES.extend([
+        ("Male", "♂️", Roles.GENDER_MALE),
+        ("Female", "♀️", Roles.GENDER_FEMALE),
+        ("Rather Not Say", "🤫", Roles.GENDER_OTHER),
+    ])
+
+    GTA_RANKS.clear()
+    GTA_RANKS.extend([
+        ("Noob", "🌱", Roles.GTA_NOOB),
+        ("Rookie", "🔰", Roles.GTA_ROOKIE),
+        ("Street Racer", "🏎️", Roles.GTA_STREET_RACER),
+        ("Hustler", "💼", Roles.GTA_HUSTLER),
+        ("Gangster", "🔫", Roles.GTA_GANGSTER),
+        ("Kingpin", "💎", Roles.GTA_KINGPIN),
+        ("Crime Lord", "👑", Roles.GTA_CRIME_LORD),
+        ("Veteran", "🏅", Roles.GTA_VETERAN),
+    ])
+
+    VALORANT_RANKS.clear()
+    VALORANT_RANKS.extend([
+        ("Plastic", "🪵", Roles.VAL_PLASTIC),
+        ("Iron", "🪙", Roles.VAL_IRON),
+        ("Bronze", "🥉", Roles.VAL_BRONZE),
+        ("Silver", "🥈", Roles.VAL_SILVER),
+        ("Gold", "🥇", Roles.VAL_GOLD),
+        ("Platinum", "💎", Roles.VAL_PLATINUM),
+        ("Diamond", "🔷", Roles.VAL_DIAMOND),
+        ("Ascendant", "👑", Roles.VAL_ASCENDANT),
+        ("Immortal", "🔥", Roles.VAL_IMMORTAL),
+        ("Radiant", "🏆", Roles.VAL_RADIANT),
+    ])
+
+    MINECRAFT_RANKS.clear()
+    MINECRAFT_RANKS.extend([
+        ("Woodcutter", "🪵", Roles.MC_WOODCUTTER),
+        ("Miner", "⛏️", Roles.MC_MINER),
+        ("Smelter", "🔥", Roles.MC_SMELTER),
+        ("Fighter", "⚔️", Roles.MC_FIGHTER),
+        ("Farmer", "🌾", Roles.MC_FARMER),
+        ("Builder", "🏰", Roles.MC_BUILDER),
+        ("Enchanter", "🧙", Roles.MC_ENCHANTER),
+        ("Diamond Lord", "💎", Roles.MC_DIAMOND_LORD),
+        ("Overlord", "👑", Roles.MC_OVERLORD),
+    ])
+
+    REGION_ROLE_IDS.clear()
+    REGION_ROLE_IDS.extend([r[0] for r in REGION_ROLES if r[0]])
+
+    AGE_ROLE_IDS.clear()
+    AGE_ROLE_IDS.extend([r[0] for r in AGE_ROLES if r[0]])
 
 
 async def find_role_by_config_or_name(guild: discord.Guild, role_id: int, name: str) -> discord.Role | None:
@@ -514,13 +644,7 @@ class GameRankClaimView(discord.ui.View):
 
 
 
-# ── Gender Role Definitions & Views ─────────────────────────────
-
-GENDER_ROLES = [
-    ("Male", "♂️", Roles.GENDER_MALE),
-    ("Female", "♀️", Roles.GENDER_FEMALE),
-    ("Rather Not Say", "🤫", Roles.GENDER_OTHER),
-]
+# ── Gender Role Views ───────────────────────────────────────────
 
 
 def _gender_role_button(role_key: int, emoji: str, label: str):
@@ -723,6 +847,7 @@ class RolesCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self):
         """Re-register all persistent views on bot restart so buttons stay active."""
+        sync_role_constants()
         self.bot.add_view(build_interest_view())
         self.bot.add_view(build_game_roles_view())
         self.bot.add_view(build_platform_view())

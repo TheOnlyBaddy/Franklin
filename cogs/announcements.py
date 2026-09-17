@@ -116,12 +116,20 @@ class AnnouncementsCog(commands.Cog):
         await asyncio.sleep(delta.total_seconds())
         content = None
         if ping:
+            pings = []
+            if config.Roles.PING_ANNOUNCEMENTS:
+                pings.append(f"<@&{config.Roles.PING_ANNOUNCEMENTS}>")
             gentlemen_mention = f"<@&{config.Roles.GENTLEMEN}>" if config.Roles.GENTLEMEN else "@Gentlemen"
             stranger_mention = f"<@&{config.Roles.STRANGER}>" if config.Roles.STRANGER else "@Stranger"
-            content = f"{gentlemen_mention} {stranger_mention}"
+            pings.extend([gentlemen_mention, stranger_mention])
+            content = " ".join(pings)
             
         try:
-            await channel.send(content=content, embed=embed)
+            await channel.send(
+                content=content,
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=True)
+            )
             log.info(f"Scheduled announcement fired in #{channel.name}")
         except discord.HTTPException as e:
             log.error(f"Failed to fire scheduled announcement: {e}")

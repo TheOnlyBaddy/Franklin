@@ -23,12 +23,31 @@ from utils.checks import is_staff
 log = logging.getLogger("architect")
 
 # ── IDs ───────────────────────────────────────────────────────
+# ── IDs & Helpers ─────────────────────────────────────────────
 CHANNEL_VERIFY      = Channels.VERIFY
 CHANNEL_VERIFY_LOGS = Channels.VERIFY_LOGS
-ROLE_STRANGER       = Roles.STRANGER
-ROLE_GENTLEMEN      = Roles.GENTLEMEN
 CHANNEL_MOD_LOG     = Channels.INCIDENT_LOGS
 NEW_ACCOUNT_DAYS    = 7
+
+def get_gentlemen_role(guild: discord.Guild) -> discord.Role | None:
+    if not guild:
+        return None
+    r_id = Roles.GENTLEMEN
+    if r_id:
+        r = guild.get_role(r_id)
+        if r:
+            return r
+    return discord.utils.get(guild.roles, name="🎟️ Gentlemen") or discord.utils.get(guild.roles, name="Gentlemen")
+
+def get_stranger_role(guild: discord.Guild) -> discord.Role | None:
+    if not guild:
+        return None
+    r_id = Roles.STRANGER
+    if r_id:
+        r = guild.get_role(r_id)
+        if r:
+            return r
+    return discord.utils.get(guild.roles, name="🎭 Stranger") or discord.utils.get(guild.roles, name="Stranger")
 
 
 class VerifyButton(discord.ui.View):
@@ -48,7 +67,7 @@ class VerifyButton(discord.ui.View):
         guild  = interaction.guild
 
         # Check if already verified
-        gentlemen = guild.get_role(ROLE_GENTLEMEN)
+        gentlemen = get_gentlemen_role(guild)
         if gentlemen and gentlemen in member.roles:
             await interaction.followup.send(
                 "✅ You are already verified and have full access to the estate.",
@@ -56,7 +75,7 @@ class VerifyButton(discord.ui.View):
             )
             return
 
-        stranger = guild.get_role(ROLE_STRANGER)
+        stranger = get_stranger_role(guild)
 
         # Remove The Stranger role
         if stranger and stranger in member.roles:
@@ -184,7 +203,7 @@ class VerificationCog(commands.Cog):
                 log.info(f"No Bot or Butler role found in guild {guild.name} to assign to bot {member} — skipping bot role auto-assignment.")
             return
 
-        stranger = guild.get_role(ROLE_STRANGER)
+        stranger = get_stranger_role(guild)
 
         if not stranger:
             log.warning(f"⚠️ The Stranger role not found in {guild.name}")
@@ -206,8 +225,8 @@ class VerificationCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         guild          = ctx.guild
-        stranger       = guild.get_role(ROLE_STRANGER)
-        gentlemen      = guild.get_role(ROLE_GENTLEMEN)
+        stranger       = get_stranger_role(guild)
+        gentlemen      = get_gentlemen_role(guild)
         pending_count  = len(stranger.members) if stranger else 0
         verified_count = len(gentlemen.members) if gentlemen else 0
         total          = guild.member_count

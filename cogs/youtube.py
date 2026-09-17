@@ -720,11 +720,16 @@ class YouTubeCog(commands.Cog):
             return False
 
         embed   = build_embed(name, video_type, title, video_url, video_id, thumbnail_url)
-        role    = discord_channel.guild.get_role(ROLE_CREATOR_NOTIFICATIONS)
-        content = role.mention if role else None
+        creator_ping_id = getattr(Roles, "PING_CREATORS", 0)
+        role    = discord_channel.guild.get_role(creator_ping_id) if (discord_channel.guild and creator_ping_id) else None
+        content = role.mention if role else (f"<@&{creator_ping_id}>" if creator_ping_id else None)
 
         try:
-            await discord_channel.send(content=content, embed=embed)
+            await discord_channel.send(
+                content=content,
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions(roles=True, users=True)
+            )
             log.info(f"📢  Posted {video_type} from {name}: {title}")
 
             # Also dispatch to Broadcast Alerts channel in Broadcast House ONLY for live streams
@@ -748,7 +753,11 @@ class YouTubeCog(commands.Cog):
                                     pings.append(f"<@&{ping_role_id}>")
                                 b_content = " ".join(pings) if pings else None
 
-                                await broadcast_ch.send(content=b_content, embed=b_embed)
+                                await broadcast_ch.send(
+                                    content=b_content,
+                                    embed=b_embed,
+                                    allowed_mentions=discord.AllowedMentions(roles=True, users=True)
+                                )
                                 log.info(f"📡  Live broadcast alert sent for {name} to #{broadcast_ch.name}")
                             except Exception as b_err:
                                 log.error(f"Failed to post broadcast alert for {name}: {b_err}")

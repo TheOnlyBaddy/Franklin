@@ -50,6 +50,26 @@ ALL_RANK_ROLE_IDS: list[int] = [v[0] for v in LEVEL_ROLES.values()]
 SORTED_THRESHOLDS = sorted(LEVEL_ROLES.keys(), reverse=True)
 
 
+def sync_level_roles():
+    """Synchronize module-level level roles mapping with live Roles IDs."""
+    LEVEL_ROLES.update({
+        0:  (Roles.CASTAWAY, "Castaway"),
+        1:  (Roles.DECKHAND, "Deckhand"),
+        5:  (Roles.CABIN_BOY, "Cabin Boy"),
+        10: (Roles.ROOKIE, "Rookie"),
+        15: (Roles.SUPERNOVA, "Supernova"),
+        20: (Roles.VICE_ADMIRAL, "Vice Admiral"),
+        25: (Roles.FLEET_ADMIRAL, "Fleet Admiral"),
+        30: (Roles.WARLORD, "Warlord"),
+        35: (Roles.YONKO, "Yonko"),
+        40: (Roles.KING, "The King of The Richmen's"),
+    })
+    ALL_RANK_ROLE_IDS.clear()
+    ALL_RANK_ROLE_IDS.extend([v[0] for v in LEVEL_ROLES.values() if v[0]])
+    global SORTED_THRESHOLDS
+    SORTED_THRESHOLDS = sorted(LEVEL_ROLES.keys(), reverse=True)
+
+
 def xp_for_level(level: int) -> int:
     if level == 0:
         return 0
@@ -109,6 +129,10 @@ class LevelingCog(commands.Cog):
 
     def cog_unload(self):
         self.weekly_leaderboard.cancel()
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        sync_level_roles()
 
     # ── Weekly Leaderboard Task ───────────────────────────────
 

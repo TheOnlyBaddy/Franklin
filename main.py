@@ -354,6 +354,19 @@ class ArchitectBot(discord.Bot):
             if res["channels"] or res["roles"]:
                 log.info(f"✨ [CONFIG] Dynamic Auto-Discovery resolved {res['channels']} channel(s) and {res['roles']} role(s) from server '{guild.name}'.")
 
+            # Synchronize cogs with freshly resolved guild role IDs
+            try:
+                from cogs.roles import sync_role_constants
+                sync_role_constants()
+            except Exception as e:
+                log.warning(f"Could not sync roles constants: {e}")
+
+            try:
+                from cogs.leveling import sync_level_roles
+                sync_level_roles()
+            except Exception as e:
+                log.warning(f"Could not sync leveling roles: {e}")
+
         log.info(top_border)
         log.info(box_line("          🟢  ESTATE MASTER CONTROLLER ONLINE  🟢", 58))
         log.info(div_border)
