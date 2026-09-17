@@ -115,13 +115,8 @@ class AdminCog(commands.Cog):
 
         content = None
         if ping_everyone:
-            pings = []
-            if config.Roles.PING_ANNOUNCEMENTS:
-                pings.append(f"<@&{config.Roles.PING_ANNOUNCEMENTS}>")
-            gentlemen_mention = f"<@&{config.Roles.GENTLEMEN}>" if config.Roles.GENTLEMEN else "@Gentlemen"
-            stranger_mention = f"<@&{config.Roles.STRANGER}>" if config.Roles.STRANGER else "@Stranger"
-            pings.extend([gentlemen_mention, stranger_mention])
-            content = " ".join(pings)
+            target_role = config.Roles.PING_ANNOUNCEMENTS or config.Roles.GENTLEMEN
+            content = f"<@&{target_role}>" if target_role else "@Announcements"
 
         try:
             await target.send(

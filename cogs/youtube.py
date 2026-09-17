@@ -745,11 +745,8 @@ class YouTubeCog(commands.Cog):
                             try:
                                 b_embed = build_broadcast_alert_embed(name, video_type, title, video_url, video_id, thumbnail_url)
                                 pings = []
-                                creator_role_id = getattr(Roles, "CREATOR", None)
-                                if creator_role_id:
-                                    pings.append(f"<@&{creator_role_id}>")
-                                ping_role_id = getattr(Roles, "PING_CREATORS", None)
-                                if ping_role_id and ping_role_id != creator_role_id:
+                                ping_role_id = getattr(Roles, "PING_CREATORS", None) or getattr(Roles, "CREATOR", None)
+                                if ping_role_id:
                                     pings.append(f"<@&{ping_role_id}>")
                                 b_content = " ".join(pings) if pings else None
 

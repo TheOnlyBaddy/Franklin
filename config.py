@@ -579,8 +579,11 @@ FRANKLIN_RECORDS_LOGO_URL: str = os.getenv("FRANKLIN_RECORDS_LOGO_URL", "")
 def _clean_name(name: str) -> str:
     """Normalize channel or role name for flexible fuzzy matching."""
     import re
-    # Preserve '+' and '-' for 18+ and 18-
-    name = name.replace("+", " plus ").replace("-", " minus ")
+    # Preserve '+' and '-' for 18+ and 18- specifically
+    name = re.sub(r'\b18\+', '18 plus', name)
+    name = re.sub(r'\b18\-', '18 minus', name)
+    # Replace hyphens, dashes, and underscores with spaces so channels like 'free-loot' become 'free loot'
+    name = name.replace("-", " ").replace("_", " ")
     cleaned = re.sub(r'[^\w\s]', ' ', name.lower()).strip()
     return re.sub(r'\s+', ' ', cleaned)
 
@@ -615,13 +618,21 @@ CHANNEL_ALIASES: dict[str, list[str]] = {
     "ARCADE_HOUSE_RULES": ["arcade house rules", "house rules"],
     "COMPETITION_HANDBOOK": ["competition handbook", "event handbook", "handbook"],
     "GTA_NORMAL": ["gta news raw", "gta normal raw", "gta normal"],
+    "GTA_NEWS": ["gta news"],
     "GTA_WEEKLY": ["gta weekly raw", "gta weekly"],
+    "GTA_WEEKLY_UPDATE": ["gta weekly update", "gta weekly"],
     "VALO_RAW": ["valorant news raw", "valo news raw", "valo raw"],
+    "VALORANT_NEWS": ["valorant news", "valo news"],
     "MINECRAFT_RAW": ["minecraft news raw", "minecraft raw"],
+    "MINECRAFT_PUBLIC": ["minecraft news"],
     "NEW_RELEASES_RAW": ["new releases raw"],
+    "NEW_RELEASES_PUBLIC": ["new releases"],
     "FREE_LOOT_RAW": ["free loot raw"],
+    "FREE_LOOT_PUBLIC": ["free loot"],
     "GAMING_HEADLINES_RAW": ["gaming headlines raw"],
+    "GAMING_HEADLINES_PUBLIC": ["gaming headlines"],
     "DEAL_ALERTS_RAW": ["deal alerts raw"],
+    "DEAL_ALERTS_PUBLIC": ["deal alerts"],
     "VC_GRAND_LOUNGE": ["grand lounge"],
     "VC_AFTER_HOURS": ["after hours"],
     "VC_SOLITARY_CHAIR": ["solitary chair"],

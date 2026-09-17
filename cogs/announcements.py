@@ -116,13 +116,8 @@ class AnnouncementsCog(commands.Cog):
         await asyncio.sleep(delta.total_seconds())
         content = None
         if ping:
-            pings = []
-            if config.Roles.PING_ANNOUNCEMENTS:
-                pings.append(f"<@&{config.Roles.PING_ANNOUNCEMENTS}>")
-            gentlemen_mention = f"<@&{config.Roles.GENTLEMEN}>" if config.Roles.GENTLEMEN else "@Gentlemen"
-            stranger_mention = f"<@&{config.Roles.STRANGER}>" if config.Roles.STRANGER else "@Stranger"
-            pings.extend([gentlemen_mention, stranger_mention])
-            content = " ".join(pings)
+            target_role = config.Roles.PING_ANNOUNCEMENTS or config.Roles.GENTLEMEN
+            content = f"<@&{target_role}>" if target_role else "@Announcements"
             
         try:
             await channel.send(

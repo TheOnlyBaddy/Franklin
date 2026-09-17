@@ -232,25 +232,22 @@ class NewsCog(commands.Cog):
         if not text or not mention_str:
             return text, False
 
-        # Single mention unit: matches @*<@&123456> or known role names
+        # 1. Strip any double/stray @ before existing role tags like @@<@&123> or @ <@&123>
+        text = re.sub(r'@+[\s\u200b]*(<@&[0-9]+>)', r'\1', text)
+
+        # Unit matching any role mention or known notification text pings
         unit = (
-            r'@*(?:<@&[0-9]+>|@(?:'
+            r'(?:<@&[0-9]+>|@everyone\b|@here\b|@+[\s\u200b]*(?:[^\w\s<@&]+[\s\u200b]*)?(?:'
             r'Esports\s+News|Valorant\s+News|Valorant\s+Updates|Valorant\s+Patch\s+Notes|Valorant\s+Announcements|Valorant|Valo|'
             r'GTA\s+Online|GTAOnline|GTAV|GTA6|GTA\s+News|GTA\s+Updates|GTA\s+Weekly|GTA|'
             r'Minecraft\s+News|Minecraft\s+Updates|Minecraft|'
-            r'Free\s+Stuff|Free\s+Loot|'
-            r'Patch\s+Notes|Game\s+Updates|PingGTAOnline|Announcements|News'
+            r'Free\s+Stuff|Free\s+Loot|Free\s+Games|Deal\s+Alerts|New\s+Releases|Gaming\s+Headlines|'
+            r'Patch\s+Notes|Game\s+Updates|PingGTAOnline|Announcements|News|Updates'
             r')\b)'
         )
 
-        # A cluster is one or more units, optionally followed by stray trailing "News" or "Updates"
         cluster = rf'{unit}(?:\s*(?:{unit}|\bNews\b|\bUpdates\b))*'
 
-        # Check if there is any match
-        if not re.search(cluster, text, flags=re.IGNORECASE):
-            return text, False
-
-        # Replace the FIRST cluster with mention_str, and remove any subsequent clusters
         replaced = False
         def cluster_repl(m):
             nonlocal replaced
@@ -261,12 +258,24 @@ class NewsCog(commands.Cog):
 
         cleaned = re.sub(cluster, cluster_repl, text, flags=re.IGNORECASE)
 
-        # Deduplicate mention_str if it appears more than once anywhere
+        # If no mention was matched and replaced, prepend the single mention
+        if not replaced:
+            cleaned = f"{mention_str}\n{cleaned}"
+
+        # Strip any other role IDs that are NOT our target mention_str
+        def strip_other_roles(m):
+            if m.group(0) == mention_str:
+                return m.group(0)
+            return ""
+        cleaned = re.sub(r'<@&[0-9]+>', strip_other_roles, cleaned)
+        cleaned = re.sub(r'@everyone\b|@here\b', '', cleaned, flags=re.IGNORECASE)
+
+        # Deduplicate mention_str so it appears EXACTLY once throughout the message
         parts = cleaned.split(mention_str)
         if len(parts) > 2:
             cleaned = parts[0] + mention_str + "".join(parts[1:])
 
-        # Clean up any leftover double spaces or blank lines
+        # Clean up excess spaces, extra @ symbols, and empty lines
         lines = []
         for line in cleaned.split('\n'):
             line_clean = re.sub(r' +', ' ', line).strip()
@@ -624,15 +633,23 @@ class NewsCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        """Listen to weekly updates, normal news, and Valorant channels in the other server and mirror them."""
-        # Check channel matches
+        """Listen to all raw news channels and mirror them cleanly with a single role tag."""
+        # 1. Game News Channels
         is_gta_weekly = message.channel.id == config.Channels.GTA_WEEKLY
         is_gta_normal = message.channel.id == config.Channels.GTA_NORMAL
         is_valo_raw = message.channel.id == config.Channels.VALO_RAW
-        is_free_loot = message.channel.id == config.Channels.FREE_LOOT_RAW
         is_minecraft_raw = message.channel.id == config.Channels.MINECRAFT_RAW
 
-        if not (is_gta_weekly or is_gta_normal or is_valo_raw or is_free_loot or is_minecraft_raw):
+        # 2. Gamer Feeds
+        is_free_loot = message.channel.id == config.Channels.FREE_LOOT_RAW
+        is_deal_alerts = message.channel.id == config.Channels.DEAL_ALERTS_RAW
+        is_new_releases = message.channel.id == config.Channels.NEW_RELEASES_RAW
+        is_gaming_headlines = message.channel.id == config.Channels.GAMING_HEADLINES_RAW
+
+        is_gamer_feed = is_free_loot or is_deal_alerts or is_new_releases or is_gaming_headlines
+        is_game_feed = is_gta_weekly or is_gta_normal or is_valo_raw or is_minecraft_raw
+
+        if not (is_gamer_feed or is_game_feed):
             return
 
         # Sleep briefly to allow embeds and attachments to fully load, then refetch the message
@@ -642,135 +659,7 @@ class NewsCog(commands.Cog):
         except Exception as e:
             log.warning(f"Failed to refetch message {message.id} for news mirroring: {e}")
 
-        # Handle direct bot mirroring for public channels
-        if is_free_loot:
-            target_channel_id = config.Channels.FREE_LOOT_PUBLIC
-            feed_name = "Free Loot"
-
-            if not target_channel_id:
-                log.warning(f"Target public channel for {feed_name} is not configured.")
-                return
-
-            target_channel = self.bot.get_channel(target_channel_id)
-            if not target_channel:
-                try:
-                    target_channel = await self.bot.fetch_channel(target_channel_id)
-                except Exception as e:
-                    log.error(f"Failed to fetch public channel {target_channel_id} for {feed_name}: {e}")
-                    return
-
-            log.info(f"Detected new message in raw channel {message.channel.id} for {feed_name}. Mirroring directly as bot...")
-            try:
-                # Resolve the Gamer role mention
-                guild = message.guild or self.bot.get_guild(config.GUILD_ID)
-                role = guild.get_role(config.Roles.GAMER) if (guild and config.Roles.GAMER) else None
-                if not role and guild:
-                    role = discord.utils.get(guild.roles, name="🎮 Gamer") or discord.utils.get(guild.roles, name="Gamer")
-                mention_str = role.mention if role else (f"<@&{config.Roles.GAMER}>" if config.Roles.GAMER else "@Gamer")
-
-                raw_content = self._strip_custom_emojis(message.content or "")
-                raw_content, replaced = self._replace_external_role_mentions(raw_content, mention_str)
-                prefix = "" if replaced else f"{mention_str}\n"
-                chunks = self._split_message(prefix, raw_content)
-
-                # Extract files as discord.File objects to forward them exactly
-                files_to_send = []
-                for att in message.attachments:
-                    try:
-                        file = await att.to_file()
-                        files_to_send.append(file)
-                    except Exception as e:
-                        log.error(f"Failed to convert attachment {att.name}: {e}")
-
-                # Clone embeds if they exist (skipping auto-generated link previews)
-                embeds_to_send = []
-                if message.embeds:
-                    for src_embed in message.embeds:
-                        if not message.author.bot and src_embed.type in ["article", "link"]:
-                            continue
-                        cleaned_embed = self._clean_embed_custom_emojis(src_embed)
-                        embeds_to_send.append(cleaned_embed)
-
-                # Fallback: if no standard embeds but components exist, reconstruct from components
-                if not embeds_to_send:
-                    try:
-                        raw_msg = await self.bot.http.get_message(message.channel.id, message.id)
-                        raw_components = raw_msg.get("components", [])
-                        if raw_components:
-                            app_embed = self._parse_app_embed_components(raw_components)
-                            if app_embed:
-                                embeds_to_send.append(app_embed)
-                    except Exception as e:
-                        log.error(f"Failed to parse app components fallback for {feed_name}: {e}")
-
-                # Check if there is any actual content (text, embeds, or files) to send
-                has_substance = bool(embeds_to_send) or bool(files_to_send) or bool(raw_content.strip() and raw_content.strip() != mention_str.strip())
-                if not has_substance:
-                    log.info(f"Skipping empty or substance-less {feed_name} message.")
-                    return
-
-                # Send all chunks except the last one as plain text
-                for chunk in chunks[:-1]:
-                    await target_channel.send(
-                        content=chunk,
-                        allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False)
-                    )
-                
-                # Send the last chunk with embeds and files
-                last_kwargs = {
-                    "content": chunks[-1] if chunks else "",
-                    "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False)
-                }
-                if embeds_to_send:
-                    last_kwargs["embeds"] = embeds_to_send
-                if files_to_send:
-                    last_kwargs["files"] = files_to_send
-                    
-                await target_channel.send(**last_kwargs)
-                log.info(f"Successfully mirrored {feed_name} message to public channel.")
-            except Exception as e:
-                log.error(f"Failed to mirror {feed_name} message to public channel: {e}")
-            return
-
-        # Determine mention role based on channel / game category
-        guild = message.guild or self.bot.get_guild(config.GUILD_ID)
-        if is_gta_normal or is_gta_weekly:
-            target_role_id = config.Roles.GTA
-            fallback_names = ["🚗 Grand Theft Auto", "Grand Theft Auto", "GTA"]
-        elif is_minecraft_raw:
-            target_role_id = config.Roles.MINECRAFT
-            fallback_names = ["⛏️ Minecraft", "Minecraft"]
-        else: # is_valo_raw
-            target_role_id = config.Roles.VALORANT
-            fallback_names = ["🎯 Valorant", "Valorant"]
-
-        role = guild.get_role(target_role_id) if (guild and target_role_id) else None
-        if not role and guild:
-            for fname in fallback_names:
-                role = discord.utils.get(guild.roles, name=fname)
-                if role:
-                    break
-
-        if role:
-            mention_str = role.mention
-        elif target_role_id:
-            mention_str = f"<@&{target_role_id}>"
-        else:
-            mention_str = f"@{fallback_names[0]}"
-
-        # Construct content with the mention using _split_message
-        raw_content = self._strip_custom_emojis(message.content or "")
-        
-        # Replace external role mentions with our own
-        raw_content, replaced = self._replace_external_role_mentions(raw_content, mention_str)
-        if replaced:
-            prefix = ""
-        else:
-            prefix = f"{mention_str}\n"
-            
-        chunks = self._split_message(prefix, raw_content)
-
-        # Extract files as discord.File objects to forward them exactly as in the raw chat
+        # Extract files as discord.File objects to forward them exactly
         files_to_send = []
         for att in message.attachments:
             try:
@@ -800,58 +689,166 @@ class NewsCog(commands.Cog):
             except Exception as e:
                 log.error(f"Failed to parse app components fallback for channel {message.channel.id}: {e}")
 
-        if is_gta_normal:
-            webhook_url = config.NewsWebhooks.GTA
-            char_key = "GTA"
-        elif is_gta_weekly:
-            webhook_url = config.NewsWebhooks.GTA_WEEKLY
-            char_key = "GTA Weekly"
-        elif is_minecraft_raw:
-            webhook_url = config.NewsWebhooks.MINECRAFT
-            char_key = "Minecraft"
-        else:  # is_valo_raw
-            webhook_url = config.NewsWebhooks.VALORANT
-            char_key = "Valorant"
+        guild = message.guild or self.bot.get_guild(config.GUILD_ID)
 
-        if not webhook_url:
-            log.warning(f"Webhook URL for {char_key} is not configured.")
-            return
+        # Handle Gamer Feeds (Free Loot, Deal Alerts, New Releases, Gaming Headlines)
+        if is_gamer_feed:
+            if is_free_loot:
+                target_channel_id = config.Channels.FREE_LOOT_PUBLIC
+                feed_name = "Free Loot"
+            elif is_deal_alerts:
+                target_channel_id = config.Channels.DEAL_ALERTS_PUBLIC
+                feed_name = "Deal Alerts"
+            elif is_new_releases:
+                target_channel_id = config.Channels.NEW_RELEASES_PUBLIC
+                feed_name = "New Releases"
+            else:
+                target_channel_id = config.Channels.GAMING_HEADLINES_PUBLIC
+                feed_name = "Gaming Headlines"
 
-        char = self.CHARACTERS[char_key]
+            if not target_channel_id:
+                log.warning(f"Target public channel for {feed_name} is not configured.")
+                return
 
-        log.info(f"Detected new {char_key} message in channel {message.channel.id}. Mirroring via webhook as {char['username']}...")
-        try:
-            async with aiohttp.ClientSession() as session:
-                webhook = discord.Webhook.from_url(webhook_url, session=session)
-                
-                # Send all chunks except the last one as plain text
+            target_channel = self.bot.get_channel(target_channel_id)
+            if not target_channel:
+                try:
+                    target_channel = await self.bot.fetch_channel(target_channel_id)
+                except Exception as e:
+                    log.error(f"Failed to fetch public channel {target_channel_id} for {feed_name}: {e}")
+                    return
+
+            log.info(f"Detected new message in raw channel {message.channel.id} for {feed_name}. Mirroring directly as bot...")
+            try:
+                role = guild.get_role(config.Roles.GAMER) if (guild and config.Roles.GAMER) else None
+                if not role and guild:
+                    role = discord.utils.get(guild.roles, name="🎮 Gamer") or discord.utils.get(guild.roles, name="Gamer")
+                mention_str = role.mention if role else (f"<@&{config.Roles.GAMER}>" if config.Roles.GAMER else "@Gamer")
+
+                raw_content = self._strip_custom_emojis(message.content or "")
+                raw_content, _ = self._replace_external_role_mentions(raw_content, mention_str)
+                chunks = self._split_message("", raw_content)
+
+                has_substance = bool(embeds_to_send) or bool(files_to_send) or bool(raw_content.strip() and raw_content.strip() != mention_str.strip())
+                if not has_substance:
+                    log.info(f"Skipping empty or substance-less {feed_name} message.")
+                    return
+
                 for chunk in chunks[:-1]:
-                    send_kwargs = {
-                        "content": chunk,
-                        "username": char["username"],
-                        "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
-                    }
-                    if char.get("avatar_url"):
-                        send_kwargs["avatar_url"] = char["avatar_url"]
-                    await webhook.send(**send_kwargs)
-                
-                # Send the last chunk with embeds and files
+                    await target_channel.send(
+                        content=chunk,
+                        allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False)
+                    )
+
                 last_kwargs = {
-                    "content": chunks[-1],
-                    "username": char["username"],
-                    "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
+                    "content": chunks[-1] if chunks else "",
+                    "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False)
                 }
-                if char.get("avatar_url"):
-                    last_kwargs["avatar_url"] = char["avatar_url"]
                 if embeds_to_send:
                     last_kwargs["embeds"] = embeds_to_send
                 if files_to_send:
                     last_kwargs["files"] = files_to_send
-                    
-                await webhook.send(**last_kwargs)
-            log.info(f"Successfully mirrored {char_key} message via webhook.")
+
+                await target_channel.send(**last_kwargs)
+                log.info(f"Successfully mirrored {feed_name} message to public channel with single tag.")
+            except Exception as e:
+                log.error(f"Failed to mirror {feed_name} message to public channel: {e}")
+            return
+
+        # Handle Game-Themed Feeds (GTA Normal, GTA Weekly, Valorant, Minecraft)
+        if is_gta_normal:
+            target_role_id = config.Roles.GTA
+            fallback_names = ["🚗 Grand Theft Auto", "Grand Theft Auto", "GTA"]
+            webhook_url = config.NewsWebhooks.GTA
+            fallback_ch_id = config.Channels.GTA_NEWS
+            char_key = "GTA"
+        elif is_gta_weekly:
+            target_role_id = config.Roles.GTA
+            fallback_names = ["🚗 Grand Theft Auto", "Grand Theft Auto", "GTA"]
+            webhook_url = config.NewsWebhooks.GTA_WEEKLY
+            fallback_ch_id = config.Channels.GTA_WEEKLY_UPDATE
+            char_key = "GTA Weekly"
+        elif is_minecraft_raw:
+            target_role_id = config.Roles.MINECRAFT
+            fallback_names = ["⛏️ Minecraft", "Minecraft"]
+            webhook_url = config.NewsWebhooks.MINECRAFT
+            fallback_ch_id = config.Channels.MINECRAFT_PUBLIC
+            char_key = "Minecraft"
+        else:  # is_valo_raw
+            target_role_id = config.Roles.VALORANT
+            fallback_names = ["🎯 Valorant", "Valorant"]
+            webhook_url = config.NewsWebhooks.VALORANT
+            fallback_ch_id = config.Channels.VALORANT_NEWS
+            char_key = "Valorant"
+
+        role = guild.get_role(target_role_id) if (guild and target_role_id) else None
+        if not role and guild:
+            for fname in fallback_names:
+                role = discord.utils.get(guild.roles, name=fname)
+                if role:
+                    break
+
+        if role:
+            mention_str = role.mention
+        elif target_role_id:
+            mention_str = f"<@&{target_role_id}>"
+        else:
+            mention_str = f"@{fallback_names[0]}"
+
+        raw_content = self._strip_custom_emojis(message.content or "")
+        raw_content, _ = self._replace_external_role_mentions(raw_content, mention_str)
+        chunks = self._split_message("", raw_content)
+
+        char = self.CHARACTERS[char_key]
+        log.info(f"Detected new {char_key} message in channel {message.channel.id}. Mirroring as {char['username']} with single tag...")
+
+        try:
+            if webhook_url:
+                async with aiohttp.ClientSession() as session:
+                    webhook = discord.Webhook.from_url(webhook_url, session=session)
+                    for chunk in chunks[:-1]:
+                        send_kwargs = {
+                            "content": chunk,
+                            "username": char["username"],
+                            "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
+                        }
+                        if char.get("avatar_url"):
+                            send_kwargs["avatar_url"] = char["avatar_url"]
+                        await webhook.send(**send_kwargs)
+
+                    last_kwargs = {
+                        "content": chunks[-1] if chunks else "",
+                        "username": char["username"],
+                        "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
+                    }
+                    if char.get("avatar_url"):
+                        last_kwargs["avatar_url"] = char["avatar_url"]
+                    if embeds_to_send:
+                        last_kwargs["embeds"] = embeds_to_send
+                    if files_to_send:
+                        last_kwargs["files"] = files_to_send
+
+                    await webhook.send(**last_kwargs)
+            elif fallback_ch_id:
+                target_ch = self.bot.get_channel(fallback_ch_id) or await self.bot.fetch_channel(fallback_ch_id)
+                if target_ch:
+                    for chunk in chunks[:-1]:
+                        await target_ch.send(
+                            content=chunk,
+                            allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False)
+                        )
+                    last_kwargs = {
+                        "content": chunks[-1] if chunks else "",
+                        "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False)
+                    }
+                    if embeds_to_send:
+                        last_kwargs["embeds"] = embeds_to_send
+                    if files_to_send:
+                        last_kwargs["files"] = files_to_send
+                    await target_ch.send(**last_kwargs)
+            log.info(f"Successfully mirrored {char_key} message with single tag.")
         except Exception as e:
-            log.error(f"Failed to mirror {char_key} message via webhook: {e}")
+            log.error(f"Failed to mirror {char_key} message: {e}")
 
 
 def setup(bot: discord.Bot):
