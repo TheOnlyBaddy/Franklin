@@ -118,6 +118,119 @@ class SetupRatingView(discord.ui.View):
             self.add_item(SetupRatingButton(stars=i))
 
 
+# ── Setup Advice Solved Button ────────────────────────────────
+
+class SetupAdviceSolvedView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Mark as Solved",
+        style=discord.ButtonStyle.success,
+        emoji="✅",
+        custom_id="setup_advice_solve_btn",
+    )
+    async def mark_solved(self, button: discord.ui.Button, interaction: discord.Interaction):
+        thread = interaction.channel
+        if not isinstance(thread, discord.Thread):
+            await interaction.response.send_message("❌ This button must be used inside the advice thread.", ephemeral=True)
+            return
+
+        from utils.checks import is_staff
+        has_staff = is_staff(interaction.user)
+        is_owner = (thread.owner_id == interaction.user.id)
+
+        if not (is_owner or has_staff):
+            await interaction.response.send_message("❌ Only the member who asked the question (or Staff) can mark it as solved.", ephemeral=True)
+            return
+
+        button.disabled = True
+        button.label = f"Solved by {interaction.user.display_name}"
+        button.style = discord.ButtonStyle.secondary
+
+        new_name = thread.name
+        if "🔴" in new_name:
+            new_name = new_name.replace("🔴", "🟢")
+        elif not new_name.startswith("🟢"):
+            new_name = f"🟢 {new_name}"
+
+        try:
+            await thread.edit(name=new_name[:100])
+        except Exception as e:
+            log.debug(f"Error editing thread name: {e}")
+
+        embed = discord.Embed(
+            title="✅  Hardware & Setup Question Solved",
+            description=(
+                f"This advice request has been marked as **Solved** by {interaction.user.mention}!\n\n"
+                "Thank you to everyone who provided recommendations and troubleshooting advice. 🛠️"
+            ),
+            colour=0x2ECC71,
+            timestamp=datetime.now(timezone.utc),
+        )
+        await interaction.response.edit_message(view=self)
+        await thread.send(embed=embed)
+
+
+# ── Setup Shopping & Gear Recommendations ─────────────────────
+
+class SetupShoppingRecommendButton(discord.ui.Button):
+    def __init__(self, count: int = 0):
+        super().__init__(
+            label=f"Recommend ({count})" if count else "Recommend",
+            style=discord.ButtonStyle.secondary,
+            emoji="👍",
+            custom_id="setup_shop_recommend_btn",
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        label = self.label or ""
+        current = 0
+        if "(" in label and ")" in label:
+            try:
+                current = int(label.split("(")[1].split(")")[0])
+            except ValueError:
+                current = 0
+
+        current += 1
+        self.label = f"Recommend ({current})"
+        self.style = discord.ButtonStyle.primary
+        await interaction.response.edit_message(view=self.view)
+        await interaction.followup.send("👍 You recommended this gear item!", ephemeral=True)
+
+
+class SetupShoppingWantButton(discord.ui.Button):
+    def __init__(self, count: int = 0):
+        super().__init__(
+            label=f"Want This ({count})" if count else "Want This",
+            style=discord.ButtonStyle.secondary,
+            emoji="🔥",
+            custom_id="setup_shop_want_btn",
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        label = self.label or ""
+        current = 0
+        if "(" in label and ")" in label:
+            try:
+                current = int(label.split("(")[1].split(")")[0])
+            except ValueError:
+                current = 0
+
+        current += 1
+        self.label = f"Want This ({current})"
+        self.style = discord.ButtonStyle.primary
+        await interaction.response.edit_message(view=self.view)
+        await interaction.followup.send("🔥 Added to your hardware wishlist!", ephemeral=True)
+
+
+class SetupShoppingView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(SetupShoppingRecommendButton())
+        self.add_item(SetupShoppingWantButton())
+
+
 # ── Setup Lounge Cog ──────────────────────────────────────────
 
 class SetupsCog(commands.Cog):
@@ -128,6 +241,8 @@ class SetupsCog(commands.Cog):
     async def on_ready(self):
         """Register persistent views on startup."""
         self.bot.add_view(SetupRatingView())
+        self.bot.add_view(SetupAdviceSolvedView())
+        self.bot.add_view(SetupShoppingView())
 
     def _get_setup_channel_config(self, channel_id: int):
         """Map channel IDs to their setup category name & emoji."""
@@ -142,10 +257,69 @@ class SetupsCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        """Auto-convert setup photos into interactive showcase cards with rating buttons and discussion threads."""
+        """Auto-convert setup photos, advice threads, and shopping recommendations into interactive cards."""
         if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
 
+        # ── 1. Setup Advice Helper (#setup-advice) ─────────────
+        if message.channel.id == config.Channels.SETUP_ADVICE:
+            if not isinstance(message.channel, discord.Thread):
+                clean_title = (message.clean_content or "Hardware Advice").replace("\n", " ")[:50]
+                thread_name = f"🔴 [HELP] {message.author.display_name}: {clean_title}"
+                try:
+                    thread = await message.create_thread(
+                        name=thread_name[:100],
+                        auto_archive_duration=1440,
+                    )
+                    solved_view = SetupAdviceSolvedView()
+                    embed = discord.Embed(
+                        title="💡  Setup Advice & Hardware Help Thread",
+                        description=(
+                            f"**Member:** {message.author.mention}\n"
+                            f"**Question:** {message.content[:500]}\n\n"
+                            "Community members can reply with recommendations, component links, and troubleshooting advice below!\n\n"
+                            "✨ *When your question has been answered, click the button below to mark it as solved.*"
+                        ),
+                        colour=0xF1C40F,
+                        timestamp=datetime.now(timezone.utc),
+                    )
+                    await thread.send(embed=embed, view=solved_view)
+                    log.info(f"💡 Created Setup Advice Help Thread for @{message.author} in #{message.channel.name}")
+                except Exception as e:
+                    log.debug(f"Notice creating setup advice thread: {e}")
+            return
+
+        # ── 2. Setup Shopping & Gear Helper (#setup-shopping-list) ──
+        if message.channel.id == config.Channels.SETUP_SHOPPING:
+            has_link = any(kw in message.content.lower() for kw in ("http://", "https://", "amazon.", "newegg.", "bestbuy.", "pcpartpicker.", "aliexpress.", "microcenter."))
+            has_media = bool(message.attachments)
+
+            if has_link or has_media:
+                embed = discord.Embed(
+                    title="🛒  Hardware & Gear Recommendation",
+                    description=f"**Shared By:** {message.author.mention}\n\n{message.content}",
+                    colour=ESTATE_GOLD,
+                    timestamp=datetime.now(timezone.utc),
+                )
+                if message.attachments:
+                    att = message.attachments[0]
+                    if att.content_type and att.content_type.startswith("image/"):
+                        embed.set_thumbnail(url=att.url)
+
+                embed.set_footer(
+                    text="The Richmen's Estate · Gear & Shopping Hub",
+                    icon_url=message.guild.icon.url if message.guild.icon else None,
+                )
+                shop_view = SetupShoppingView()
+                await message.channel.send(embed=embed, view=shop_view)
+                try:
+                    await message.delete()
+                except Exception:
+                    pass
+                log.info(f"🛒 Formatted Gear & Shopping Card for @{message.author} in #{message.channel.name}")
+            return
+
+        # ── 3. Setup Showcase Channels (5 Categories) ─────────
         cfg = self._get_setup_channel_config(message.channel.id)
         if not cfg:
             return
