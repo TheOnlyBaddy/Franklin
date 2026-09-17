@@ -226,16 +226,55 @@ class NewsCog(commands.Cog):
         """
         Scans for external role mentions (like @Esports News, @Announcements, @PingGTAOnline, etc.)
         and replaces them with our local mention_str.
+        Collapses any multiple or duplicate role tags so only ONE clean role tag is ever included.
         Returns the updated text and a boolean indicating if a replacement occurred.
         """
         if not text or not mention_str:
             return text, False
 
-        # Pattern for known external role names that are sent as plain text or standard Discord role mentions (<@&ID>)
-        pattern = r'@(?:Esports\s+News|Announcements|PingGTAOnline|Patch\s+Notes|Game\s+Updates|GTAOnline|GTAV|GTA6|Valorant|Valo|Minecraft|GTA)\b|<@&[0-9]+>'
-        
-        updated_text, count = re.subn(pattern, mention_str, text, flags=re.IGNORECASE)
-        return updated_text, count > 0
+        # Single mention unit: matches @*<@&123456> or known role names
+        unit = (
+            r'@*(?:<@&[0-9]+>|@(?:'
+            r'Esports\s+News|Valorant\s+News|Valorant\s+Updates|Valorant\s+Patch\s+Notes|Valorant\s+Announcements|Valorant|Valo|'
+            r'GTA\s+Online|GTAOnline|GTAV|GTA6|GTA\s+News|GTA\s+Updates|GTA\s+Weekly|GTA|'
+            r'Minecraft\s+News|Minecraft\s+Updates|Minecraft|'
+            r'Free\s+Stuff|Free\s+Loot|'
+            r'Patch\s+Notes|Game\s+Updates|PingGTAOnline|Announcements|News'
+            r')\b)'
+        )
+
+        # A cluster is one or more units, optionally followed by stray trailing "News" or "Updates"
+        cluster = rf'{unit}(?:\s*(?:{unit}|\bNews\b|\bUpdates\b))*'
+
+        # Check if there is any match
+        if not re.search(cluster, text, flags=re.IGNORECASE):
+            return text, False
+
+        # Replace the FIRST cluster with mention_str, and remove any subsequent clusters
+        replaced = False
+        def cluster_repl(m):
+            nonlocal replaced
+            if not replaced:
+                replaced = True
+                return mention_str
+            return ""
+
+        cleaned = re.sub(cluster, cluster_repl, text, flags=re.IGNORECASE)
+
+        # Deduplicate mention_str if it appears more than once anywhere
+        parts = cleaned.split(mention_str)
+        if len(parts) > 2:
+            cleaned = parts[0] + mention_str + "".join(parts[1:])
+
+        # Clean up any leftover double spaces or blank lines
+        lines = []
+        for line in cleaned.split('\n'):
+            line_clean = re.sub(r' +', ' ', line).strip()
+            if line_clean:
+                lines.append(line_clean)
+        cleaned = '\n'.join(lines)
+
+        return cleaned, True
 
     # ── Database Helpers ──────────────────────────────────────────
 
@@ -630,7 +669,8 @@ class NewsCog(commands.Cog):
                 mention_str = role.mention if role else (f"<@&{config.Roles.GAMER}>" if config.Roles.GAMER else "@Gamer")
 
                 raw_content = self._strip_custom_emojis(message.content or "")
-                prefix = f"{mention_str}\n"
+                raw_content, replaced = self._replace_external_role_mentions(raw_content, mention_str)
+                prefix = "" if replaced else f"{mention_str}\n"
                 chunks = self._split_message(prefix, raw_content)
 
                 # Extract files as discord.File objects to forward them exactly
