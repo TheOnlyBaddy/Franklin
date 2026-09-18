@@ -156,55 +156,8 @@ class XPEventsCog(commands.Cog):
     # ── Channel XP Multipliers ────────────────────────────────
 
     # Channel-specific XP multipliers: {channel_id: multiplier}
-    # Staff can add/remove these with /channelxp
+    # Managed via /xp action:multiplier channel:#channel multiplier:2.0
     _channel_multipliers: dict = {}
-
-    channelxp_group = discord.SlashCommandGroup(
-        name="channelxp",
-        description="Manage channel XP multipliers. Staff only.",
-        default_member_permissions=discord.Permissions(manage_guild=True),
-    )
-
-    @channelxp_group.command(name="set", description="Set an XP multiplier for a specific channel. Staff only.")
-    @is_staff()
-    async def channelxp(
-        self,
-        ctx: discord.ApplicationContext,
-        channel: discord.Option(discord.TextChannel, "Channel to set multiplier for", required=True),
-        multiplier: discord.Option(float, "Multiplier (e.g. 2.0 for double, 0 to remove)", required=True),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        if multiplier <= 0:
-            XPEventsCog._channel_multipliers.pop(channel.id, None)
-            await ctx.respond(f"✅ XP multiplier removed from {channel.mention}.", ephemeral=True)
-        else:
-            XPEventsCog._channel_multipliers[channel.id] = multiplier
-            await ctx.respond(f"✅ {channel.mention} now gives **{multiplier}x** XP.", ephemeral=True)
-        log.info(f"{ctx.author} set channel XP multiplier for #{channel.name} to {multiplier}")
-
-    @channelxp_group.command(name="list", description="View all channel XP multipliers. Staff only.")
-    @is_staff()
-    async def channelxplist(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-
-        if not XPEventsCog._channel_multipliers:
-            await ctx.respond("No channel XP multipliers set.", ephemeral=True)
-            return
-
-        lines = []
-        for ch_id, mult in XPEventsCog._channel_multipliers.items():
-            ch = ctx.guild.get_channel(ch_id)
-            name = ch.mention if ch else f""
-            lines.append(f"{name} — **{mult}x** XP")
-
-        embed = discord.Embed(
-            title="⚡  Channel XP Multipliers",
-            description="\n".join(lines),
-            colour=0xC9A84C,
-        )
-        embed.set_footer(text="The Richmen's · Est. 2024")
-        await ctx.respond(embed=embed, ephemeral=True)
 
 
 def setup(bot: discord.Bot):

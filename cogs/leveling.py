@@ -584,8 +584,8 @@ class LevelingCog(commands.Cog):
         amount: discord.Option(int, "Amount of XP to award (for give)", required=False, default=None) = None,
         level: discord.Option(int, "Target level 0-40 (for setlevel)", required=False, default=None) = None,
         multiplier: discord.Option(float, "XP multiplier value e.g. 2.0 (for multiplier)", required=False, default=None) = None,
-        duration_minutes: discord.Option(int, "Event duration in minutes (for multiplier)", required=False, default=60) = 60,
-        channel: discord.Option(discord.TextChannel, "Target channel (for ignore)", required=False, default=None) = None,
+        duration_minutes: discord.Option(int, "Event duration in minutes (for global multiplier)", required=False, default=60) = 60,
+        channel: discord.Option(discord.TextChannel, "Target channel (for ignore or per-channel multiplier)", required=False, default=None) = None,
     ) -> None:
         """Single unified /xp command dispatcher matching /music style."""
         await ctx.defer(ephemeral=True)
@@ -756,6 +756,18 @@ class LevelingCog(commands.Cog):
                 await ctx.respond("❌ Please specify **`multiplier`** (e.g. 2.0 for double XP, 1.0 to reset).", ephemeral=True)
                 return
 
+            # Per-Channel Multiplier
+            if channel:
+                if multiplier <= 1.0 or multiplier <= 0:
+                    XPEventsCog._channel_multipliers.pop(channel.id, None)
+                    await ctx.respond(f"✅ XP multiplier removed from {channel.mention} (reset to 1.0x).", ephemeral=True)
+                else:
+                    XPEventsCog._channel_multipliers[channel.id] = multiplier
+                    await ctx.respond(f"⚡ {channel.mention} now has a **{multiplier}x** XP multiplier!", ephemeral=True)
+                log.info(f"{ctx.author} set channel XP multiplier for #{channel.name} to {multiplier}x")
+                return
+
+            # Global Server-wide Multiplier
             if multiplier <= 1.0:
                 set_xp_multiplier(1.0, datetime.now(timezone.utc))
                 await ctx.respond("✅ Global XP multiplier has been reset to **1.0x**.", ephemeral=True)
@@ -766,7 +778,7 @@ class LevelingCog(commands.Cog):
             set_xp_multiplier(multiplier, end_time)
 
             await ctx.respond(
-                f"⚡ **{multiplier}x XP Event Active!**\n"
+                f"⚡ **{multiplier}x Global XP Event Active!**\n"
                 f"Duration: **{dur} minutes** (ends <t:{int(end_time.timestamp())}:R>)",
                 ephemeral=True,
             )
@@ -774,15 +786,26 @@ class LevelingCog(commands.Cog):
 
         # 6. ACTION: STATUS
         elif action == "status":
+            lines = []
             mult, end = get_xp_multiplier_info()
             if mult == 1.0 or end is None:
-                await ctx.respond("⚡ Current XP Multiplier: **1.0x** (Standard)", ephemeral=True)
+                lines.append("⚡ **Global XP Multiplier**: 1.0x (Standard)")
             else:
-                await ctx.respond(
-                    f"⚡ Active XP Multiplier: **{mult}x**\n"
-                    f"Ends: <t:{int(end.timestamp())}:R>",
-                    ephemeral=True,
-                )
+                lines.append(f"⚡ **Global XP Multiplier**: **{mult}x** (ends <t:{int(end.timestamp())}:R>)")
+
+            if XPEventsCog._channel_multipliers:
+                lines.append("\n**Channel Multipliers:**")
+                for ch_id, ch_m in XPEventsCog._channel_multipliers.items():
+                    ch_obj = ctx.guild.get_channel(ch_id)
+                    ch_name = ch_obj.mention if ch_obj else f"<#{ch_id}>"
+                    lines.append(f"• {ch_name}: **{ch_m}x**")
+
+            embed = discord.Embed(
+                title="⚡  Estate XP Multiplier Status",
+                description="\n".join(lines),
+                colour=0xC9A84C,
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
 
         # 7. ACTION: IGNORE
         elif action == "ignore":
