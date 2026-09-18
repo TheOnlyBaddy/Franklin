@@ -226,11 +226,12 @@ class NewsCog(commands.Cog):
         """
         Scans for external role mentions (like @Esports News, @Announcements, @PingGTAOnline, etc.)
         and replaces them with our local mention_str.
-        Collapses any multiple or duplicate role tags so only ONE clean role tag is ever included.
-        Returns the updated text and a boolean indicating if a replacement occurred.
+        Ensures mention_str is ALWAYS present at the top of the mirrored message.
         """
-        if not text or not mention_str:
-            return text, False
+        if not mention_str:
+            return text or "", False
+
+        text = text or ""
 
         # 1. Strip any double/stray @ before existing role tags like @@<@&123> or @ <@&123>
         text = re.sub(r'@+[\s\u200b]*(<@&[0-9]+>)', r'\1', text)
@@ -258,10 +259,6 @@ class NewsCog(commands.Cog):
 
         cleaned = re.sub(cluster, cluster_repl, text, flags=re.IGNORECASE)
 
-        # If no mention was matched and replaced, prepend the single mention
-        if not replaced:
-            cleaned = f"{mention_str}\n{cleaned}"
-
         # Strip any other role IDs that are NOT our target mention_str
         def strip_other_roles(m):
             if m.group(0) == mention_str:
@@ -270,10 +267,12 @@ class NewsCog(commands.Cog):
         cleaned = re.sub(r'<@&[0-9]+>', strip_other_roles, cleaned)
         cleaned = re.sub(r'@everyone\b|@here\b', '', cleaned, flags=re.IGNORECASE)
 
-        # Deduplicate mention_str so it appears EXACTLY once throughout the message
-        parts = cleaned.split(mention_str)
-        if len(parts) > 2:
-            cleaned = parts[0] + mention_str + "".join(parts[1:])
+        # Ensure mention_str appears EXACTLY once at the start
+        if mention_str not in cleaned:
+            cleaned = f"{mention_str}\n{cleaned}".strip()
+        else:
+            parts = [p.strip() for p in cleaned.split(mention_str) if p.strip()]
+            cleaned = mention_str + ("\n" + "\n".join(parts) if parts else "")
 
         # Clean up excess spaces, extra @ symbols, and empty lines
         lines = []
