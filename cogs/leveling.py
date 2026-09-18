@@ -202,8 +202,8 @@ class LevelingCog(commands.Cog):
             try:
                 await channel.send(embed=embed)
             except discord.HTTPException as e:
-                log.error(f"Failed to post weekly leaderboard: {e}")
-            log.info(f"Weekly leaderboard posted to {guild.name}")
+                log.error(f"  ❌  Leveling XP     : Failed to post weekly leaderboard — {e}")
+            log.info(f"  👑  Leveling XP     : Weekly leaderboard posted to {guild.name}")
 
     @weekly_leaderboard.before_loop
     async def before_weekly(self):
@@ -350,7 +350,7 @@ class LevelingCog(commands.Cog):
             embed.set_footer(text="The Richmen's · Est. 2024")
             await log_channel.send(embed=embed)
 
-        log.info(f"Auto-warned {member} for spam (strike {strike})")
+        log.info(f"  ⚠️  Leveling XP     : Auto-warned @{member.name} for spam (strike {strike})")
 
     # ── Level-Up Handler ──────────────────────────────────────
  
@@ -377,10 +377,10 @@ class LevelingCog(commands.Cog):
             if new_role and new_role not in member.roles:
                 await member.add_roles(new_role, reason=f"Reached Level {new_level}")
         except discord.Forbidden:
-            log.error(f"Missing permissions to update roles for {member}")
+            log.error(f"  ❌  Leveling XP     : Missing permissions to update roles for @{member.name}")
             return
         except discord.HTTPException as e:
-            log.error(f"Role update failed for {member}: {e}")
+            log.error(f"  ❌  Leveling XP     : Role update failed for @{member.name} — {e}")
             return
 
         # Resolve target channel: #rank-board
@@ -399,7 +399,7 @@ class LevelingCog(commands.Cog):
             )
             card_file = discord.File(card_bytes, filename=f"levelup_{member.id}_{new_level}.png")
         except Exception as e:
-            log.error(f"Failed to generate level-up card for {member}: {e}", exc_info=e)
+            log.error(f"  ❌  Leveling XP     : Failed to generate level-up card for @{member.name} — {e}", exc_info=e)
 
         if channel:
             if is_new_role and role_name:
@@ -420,9 +420,9 @@ class LevelingCog(commands.Cog):
                 else:
                     embed = levelup_embed(member, new_level, role_name)
                     await channel.send(content=headline, embed=embed)
-                log.info(f"🏆 Dispatched Level-Up Card for {member.display_name} (Level {old_level} -> {new_level}) to #{channel.name}")
+                log.info(f"  🏆  Leveling XP     : Dispatched Level-Up Card for @{member.display_name} (Level {old_level} -> {new_level}) to #{channel.name}")
             except discord.HTTPException as e:
-                log.error(f"Failed to send level-up card to #{channel.name}: {e}")
+                log.error(f"  ❌  Leveling XP     : Failed to send level-up card to #{channel.name} — {e}")
 
         # Send official ascension DM on rank milestone
         if is_new_role and role_name:
@@ -448,11 +448,11 @@ class LevelingCog(commands.Cog):
                 await member.remove_roles(*roles_to_remove, reason="Level role synchronization")
             if target_role and target_role not in member.roles:
                 await member.add_roles(target_role, reason=f"Level role assignment for Level {level}")
-                log.info(f"Assigned level role '{target_role_name}' to {member.display_name} (Level {level})")
+                log.info(f"  🎖️  Leveling XP     : Assigned level role '{target_role_name}' to @{member.display_name} (Level {level})")
         except discord.Forbidden:
-            log.error(f"Missing permissions to manage level roles for {member}")
+            log.error(f"  ❌  Leveling XP     : Missing permissions to manage level roles for @{member.name}")
         except discord.HTTPException as e:
-            log.error(f"Failed to sync level roles for {member}: {e}")
+            log.error(f"  ❌  Leveling XP     : Failed to sync level roles for @{member.name} — {e}")
 
     async def _send_levelup_dm(self, member: discord.Member, level: int, role_name: str) -> None:
         """Send a level-up DM to the member when they earn a new rank title."""
@@ -610,7 +610,7 @@ class LevelingCog(commands.Cog):
             f"They are now Level **{new_level}** with **{record.total_xp:,}** total XP.",
             ephemeral=True,
         )
-        log.info(f"{ctx.author} gave {amount} XP to {member}")
+        log.info(f"  ⚡  Leveling XP     : @{ctx.author.name} gave {amount} XP to @{member.name}")
 
     @xp_group.command(name="setlevel", description="Set a member's level (0-40). Staff only.")
     @is_staff()
@@ -658,7 +658,7 @@ class LevelingCog(commands.Cog):
             f"✅ **{member.display_name}** has been set to **Level {level}**.",
             ephemeral=True,
         )
-        log.info(f"{ctx.author} set {member}'s level to {level}")
+        log.info(f"  ⚡  Leveling XP     : @{ctx.author.name} set @{member.name}'s level to Level {level}")
 
     @xp_group.command(name="reset", description="Reset a member's XP to Level 0. Staff only.")
     @is_staff()
@@ -702,7 +702,7 @@ class LevelingCog(commands.Cog):
             f"✅ **{member.display_name}**'s XP has been reset to 0. They are now Level 0 — Castaway.",
             ephemeral=True,
         )
-        log.info(f"{ctx.author} reset {member}'s XP")
+        log.info(f"  ⚡  Leveling XP     : @{ctx.author.name} reset @{member.name}'s XP")
 
     @xp_group.command(name="globalmultiplier", description="Set a server-wide global XP event multiplier. Staff only.")
     @is_staff()
@@ -727,7 +727,7 @@ class LevelingCog(commands.Cog):
             f"Duration: **{dur} minutes** (ends <t:{int(end_time.timestamp())}:R>)",
             ephemeral=True,
         )
-        log.info(f"{ctx.author} set global XP multiplier to {multiplier}x for {dur}m")
+        log.info(f"  ⚡  Leveling XP     : @{ctx.author.name} set global XP multiplier to {multiplier}x for {dur}m")
 
     @xp_group.command(name="channelmultiplier", description="Set an XP multiplier for a specific channel. Staff only.")
     @is_staff()
@@ -752,7 +752,7 @@ class LevelingCog(commands.Cog):
         else:
             XPEventsCog._channel_multipliers[channel.id] = multiplier
             await ctx.respond(f"⚡ {channel.mention} now has a **{multiplier}x** XP multiplier!", ephemeral=True)
-        log.info(f"{ctx.author} set channel XP multiplier for #{channel.name} to {multiplier}x")
+        log.info(f"  ⚡  Leveling XP     : @{ctx.author.name} set channel XP multiplier for #{channel.name} to {multiplier}x")
 
     @xp_group.command(name="ignore", description="Toggle XP earning on/off for a channel. Staff only.")
     @is_staff()
@@ -851,7 +851,7 @@ class LevelingCog(commands.Cog):
             f"✅ Successfully synchronized level roles for **{synced_count}** members across the server!",
             ephemeral=True,
         )
-        log.info(f"{ctx.author} ran /xp syncall — synchronized {synced_count} members")
+        log.info(f"  ⚡  Leveling XP     : @{ctx.author.name} ran /xp syncall — synchronized {synced_count} members")
 
 
 def setup(bot: discord.Bot):
