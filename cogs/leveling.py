@@ -19,14 +19,31 @@ from database.db import get_session
 from database.models import MemberXP
 from utils.embeds import level_up as levelup_embed, rank_card as rank_card_embed
 from utils.checks import is_staff, is_moderator
+from cogs.xp_events import set_xp_multiplier, get_xp_multiplier_info, XPEventsCog
 
 log = logging.getLogger("architect.leveling")
 
 # ── Config ────────────────────────────────────────────────────
-CHANNEL_RANK_BOARD = Channels.RANK_BOARD
 XP_COOLDOWN        = 60
 XP_MIN             = 15
 XP_MAX             = 25
+
+
+def get_rank_board_channel(guild: discord.Guild | None) -> discord.TextChannel | None:
+    """Dynamically resolves #rank-board text channel in the guild."""
+    if not guild:
+        return None
+    ch_id = getattr(config.Channels, "RANK_BOARD", 0)
+    if ch_id:
+        ch = guild.get_channel(ch_id)
+        if ch:
+            return ch
+    for ch in guild.text_channels:
+        clean = ch.name.lower().replace("・", "-").replace(" ", "-")
+        if "rank-board" in clean or "rankboard" in clean or "leaderboard" in clean:
+            config.Channels.RANK_BOARD = ch.id
+            return ch
+    return None
 
 # Anti-spam: warn if X messages in Y seconds
 SPAM_MESSAGE_LIMIT = 5
@@ -125,6 +142,8 @@ class LevelingCog(commands.Cog):
         self._message_times: dict[int, list] = defaultdict(list)
         # Track warned users to avoid double-warns
         self._spam_warned: set[int] = set()
+        # Ignored channels set
+        self._xp_ignored_channels: set[int] = set()
         self.weekly_leaderboard.start()
 
     def cog_unload(self):
@@ -146,7 +165,7 @@ class LevelingCog(commands.Cog):
         for guild in self.bot.guilds:
             if guild.id != config.GUILD_ID:
                 continue
-            channel = guild.get_channel(CHANNEL_RANK_BOARD)
+            channel = get_rank_board_channel(guild)
             if not channel:
                 continue
 
@@ -198,6 +217,8 @@ class LevelingCog(commands.Cog):
             return
         if message.type != discord.MessageType.default:
             return
+        if message.channel.id in self._xp_ignored_channels:
+            return
 
         user_id = message.author.id
         now = datetime.utcnow()
@@ -230,10 +251,14 @@ class LevelingCog(commands.Cog):
 
         self._cooldowns[user_id] = now
         
-        # 2x XP Booster Perk
+        # Multiplier calculations: Booster perk, Global event, Channel multiplier
         is_booster = isinstance(message.author, discord.Member) and message.author.premium_since is not None
-        multiplier = 2 if is_booster else 1
-        xp_gained = int(random.randint(XP_MIN, XP_MAX) * multiplier)
+        booster_mult = 2.0 if is_booster else 1.0
+        global_mult, _ = get_xp_multiplier_info()
+        ch_mult = XPEventsCog._channel_multipliers.get(message.channel.id, 1.0)
+
+        total_mult = booster_mult * global_mult * ch_mult
+        xp_gained = int(random.randint(XP_MIN, XP_MAX) * total_mult)
 
         async with await get_session() as session:
             result = await session.execute(
@@ -265,7 +290,7 @@ class LevelingCog(commands.Cog):
             await session.commit()
 
         if new_level > old_level:
-            await self._handle_level_up(message.author, message.guild, new_level)
+            await self._handle_level_up(message.author, message.guild, new_level, old_level=old_level)
         else:
             await self._sync_member_level_role(message.author, message.guild, new_level)
 
@@ -328,8 +353,14 @@ class LevelingCog(commands.Cog):
         log.info(f"Auto-warned {member} for spam (strike {strike})")
 
     # ── Level-Up Handler ──────────────────────────────────────
-
-    async def _handle_level_up(self, member: discord.Member, guild: discord.Guild, new_level: int) -> None:
+ 
+    async def _handle_level_up(
+        self,
+        member: discord.Member,
+        guild: discord.Guild,
+        new_level: int,
+        old_level: int = 0,
+    ) -> None:
         role_id, role_name = role_for_level(new_level)
 
         roles_to_remove = [
@@ -352,15 +383,53 @@ class LevelingCog(commands.Cog):
             log.error(f"Role update failed for {member}: {e}")
             return
 
-        # Post to #rank-board at role-change thresholds only
-        if new_level in LEVEL_ROLES:
-            channel = guild.get_channel(CHANNEL_RANK_BOARD)
-            if channel:
-                embed = levelup_embed(member, new_level, role_name)
-                try:
-                    await channel.send(embed=embed)
-                except discord.HTTPException as e:
-                    log.error(f"Failed to send level-up message: {e}")
+        # Resolve target channel: #rank-board
+        channel = get_rank_board_channel(guild)
+        is_new_role = (new_level in LEVEL_ROLES)
+
+        # Generate Luxury Level-Up Card Image
+        card_file = None
+        try:
+            from utils.cards import generate_level_up_card
+            card_bytes = await generate_level_up_card(
+                member=member,
+                old_level=old_level,
+                new_level=new_level,
+                role_name=role_name,
+            )
+            card_file = discord.File(card_bytes, filename=f"levelup_{member.id}_{new_level}.png")
+        except Exception as e:
+            log.error(f"Failed to generate level-up card for {member}: {e}", exc_info=e)
+
+        if channel:
+            if is_new_role and role_name:
+                headline = (
+                    f"👑 **{member.mention} has ascended to Level {new_level}!**\n"
+                    f"⚔️ **NEW RANK TITLE UNLOCKED:** **`{role_name.upper()}`**\n"
+                    f"*The empire acknowledges your rise.*"
+                )
+            else:
+                headline = (
+                    f"🎉 **{member.mention} has reached Level {new_level}! GG!**\n"
+                    f"🎖️ **Current Title:** *{role_name}* · Keep dominating the estate!"
+                )
+
+            try:
+                if card_file:
+                    await channel.send(content=headline, file=card_file)
+                else:
+                    embed = levelup_embed(member, new_level, role_name)
+                    await channel.send(content=headline, embed=embed)
+                log.info(f"🏆 Dispatched Level-Up Card for {member.display_name} (Level {old_level} -> {new_level}) to #{channel.name}")
+            except discord.HTTPException as e:
+                log.error(f"Failed to send level-up card to #{channel.name}: {e}")
+
+        # Send official ascension DM on rank milestone
+        if is_new_role and role_name:
+            try:
+                await self._send_levelup_dm(member, new_level, role_name)
+            except Exception as e:
+                log.debug(f"Notice sending levelup DM to {member}: {e}")
 
     async def _sync_member_level_role(self, member: discord.Member, guild: discord.Guild, level: int) -> None:
         """Ensures member has the exact rank role corresponding to their level, regardless of leaderboard position."""
@@ -414,6 +483,7 @@ class LevelingCog(commands.Cog):
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to check (leave empty for yourself)", required=False),
     ) -> None:
+        await ctx.defer()
         target = member or ctx.author
 
         async with await get_session() as session:
@@ -455,6 +525,7 @@ class LevelingCog(commands.Cog):
 
     @discord.slash_command(name="leaderboard", description="Top 10 members by XP in The Richmen's.")
     async def leaderboard(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer()
         async with await get_session() as session:
             result = await session.execute(
                 select(MemberXP)
@@ -483,196 +554,267 @@ class LevelingCog(commands.Cog):
         embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.respond(embed=embed)
 
-    # ── /xp group (Staff Only) ────────────────────────────────
-    xp_admin = discord.SlashCommandGroup(
+    # ── /xp (Single Unified Slash Command matching /music) ────
+
+    @discord.slash_command(
         name="xp",
-        description="Manage member XP and leveling. Staff only.",
+        description="Manage member XP, leveling, multipliers, and ignored channels. Staff only.",
         default_member_permissions=discord.Permissions(manage_guild=True),
     )
-
-    @xp_admin.command(name="give", description="Award XP to a member. Staff only.")
     @is_staff()
-    async def givexp(
+    async def xp_command(
         self,
         ctx: discord.ApplicationContext,
-        member: discord.Option(discord.Member, "Member to award XP to", required=True),
-        amount: discord.Option(int, "Amount of XP to give", required=True),
+        action: discord.Option(
+            str,
+            "Action to perform (give, setlevel, reset, syncall, multiplier, status, ignore, ignorelist)",
+            choices=[
+                "give",
+                "setlevel",
+                "reset",
+                "syncall",
+                "multiplier",
+                "status",
+                "ignore",
+                "ignorelist",
+            ],
+            required=True,
+        ),
+        member: discord.Option(discord.Member, "Target member (for give, setlevel, reset)", required=False, default=None) = None,
+        amount: discord.Option(int, "Amount of XP to award (for give)", required=False, default=None) = None,
+        level: discord.Option(int, "Target level 0-40 (for setlevel)", required=False, default=None) = None,
+        multiplier: discord.Option(float, "XP multiplier value e.g. 2.0 (for multiplier)", required=False, default=None) = None,
+        duration_minutes: discord.Option(int, "Event duration in minutes (for multiplier)", required=False, default=60) = 60,
+        channel: discord.Option(discord.TextChannel, "Target channel (for ignore)", required=False, default=None) = None,
     ) -> None:
+        """Single unified /xp command dispatcher matching /music style."""
         await ctx.defer(ephemeral=True)
 
-        if amount <= 0:
-            await ctx.respond("❌ XP amount must be positive.", ephemeral=True)
-            return
-
-        async with await get_session() as session:
-            result = await session.execute(
-                select(MemberXP).where(
-                    MemberXP.guild_id == ctx.guild.id,
-                    MemberXP.user_id == member.id,
-                )
-            )
-            record = result.scalar_one_or_none()
-
-            if record is None:
-                record = MemberXP(
-                    guild_id=ctx.guild.id,
-                    user_id=member.id,
-                    total_xp=0,
-                    current_level=0,
-                    messages_sent=0,
-                    last_xp_at=datetime.utcnow(),
-                    joined_at=datetime.utcnow(),
-                )
-                session.add(record)
-
-            old_level = record.current_level
-            record.total_xp += amount
-            new_level = level_from_xp(record.total_xp)
-            record.current_level = new_level
-            await session.commit()
-
-        if new_level > old_level:
-            await self._handle_level_up(member, ctx.guild, new_level)
-
-        await ctx.respond(
-            f"✅ Awarded **{amount:,} XP** to **{member.display_name}**.\n"
-            f"They are now Level **{new_level}** with **{record.total_xp:,}** total XP.",
-            ephemeral=True,
-        )
-        log.info(f"{ctx.author} gave {amount} XP to {member}")
-
-    # ── /setlevel ─────────────────────────────────────────────
-
-    @xp_admin.command(name="setlevel", description="Set a member's level directly. Staff only.")
-    @is_staff()
-    async def setlevel(
-        self,
-        ctx: discord.ApplicationContext,
-        member: discord.Option(discord.Member, "Member to set level for", required=True),
-        level: discord.Option(int, "Level to set (0-40)", required=True),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        if not 0 <= level <= 40:
-            await ctx.respond("❌ Level must be between 0 and 40.", ephemeral=True)
-            return
-
-        new_total_xp = total_xp_for_level(level)
-
-        async with await get_session() as session:
-            result = await session.execute(
-                select(MemberXP).where(
-                    MemberXP.guild_id == ctx.guild.id,
-                    MemberXP.user_id == member.id,
-                )
-            )
-            record = result.scalar_one_or_none()
-
-            if record is None:
-                record = MemberXP(
-                    guild_id=ctx.guild.id,
-                    user_id=member.id,
-                    total_xp=new_total_xp,
-                    current_level=level,
-                    messages_sent=0,
-                    last_xp_at=datetime.utcnow(),
-                    joined_at=datetime.utcnow(),
-                )
-                session.add(record)
-            else:
-                record.total_xp = new_total_xp
-                record.current_level = level
-
-            await session.commit()
-
-        await self._handle_level_up(member, ctx.guild, level)
-        await ctx.respond(
-            f"✅ **{member.display_name}** has been set to **Level {level}**.",
-            ephemeral=True,
-        )
-        log.info(f"{ctx.author} set {member}'s level to {level}")
-
-    # ── /resetxp ──────────────────────────────────────────────
-
-    @xp_admin.command(name="reset", description="Wipe a member's XP and reset to Level 0. Staff only.")
-    @is_staff()
-    async def resetxp(
-        self,
-        ctx: discord.ApplicationContext,
-        member: discord.Option(discord.Member, "Member to reset", required=True),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        async with await get_session() as session:
-            result = await session.execute(
-                select(MemberXP).where(
-                    MemberXP.guild_id == ctx.guild.id,
-                    MemberXP.user_id == member.id,
-                )
-            )
-            record = result.scalar_one_or_none()
-
-            if record is None:
-                await ctx.respond(f"❌ **{member.display_name}** has no XP data.", ephemeral=True)
+        # 1. ACTION: GIVE
+        if action == "give":
+            if not member or amount is None:
+                await ctx.respond("❌ Please specify both **`member`** and **`amount`** for `/xp action:give`.", ephemeral=True)
+                return
+            if amount <= 0:
+                await ctx.respond("❌ XP amount must be positive.", ephemeral=True)
                 return
 
-            record.total_xp = 0
-            record.current_level = 0
-            record.messages_sent = 0
-            await session.commit()
+            async with await get_session() as session:
+                result = await session.execute(
+                    select(MemberXP).where(
+                        MemberXP.guild_id == ctx.guild.id,
+                        MemberXP.user_id == member.id,
+                    )
+                )
+                record = result.scalar_one_or_none()
 
-        # Reset rank roles — assign Castaway
-        roles_to_remove = [ctx.guild.get_role(rid) for rid in ALL_RANK_ROLE_IDS]
-        roles_to_remove = [r for r in roles_to_remove if r and r in member.roles]
-        castaway = ctx.guild.get_role(LEVEL_ROLES[0][0])
+                if record is None:
+                    record = MemberXP(
+                        guild_id=ctx.guild.id,
+                        user_id=member.id,
+                        total_xp=0,
+                        current_level=0,
+                        messages_sent=0,
+                        last_xp_at=datetime.utcnow(),
+                        joined_at=datetime.utcnow(),
+                    )
+                    session.add(record)
 
-        try:
-            if roles_to_remove:
-                await member.remove_roles(*roles_to_remove, reason="XP reset by staff")
-            if castaway:
-                await member.add_roles(castaway, reason="XP reset — back to Level 0")
-        except discord.Forbidden:
-            pass
+                old_level = record.current_level
+                record.total_xp += amount
+                new_level = level_from_xp(record.total_xp)
+                record.current_level = new_level
+                await session.commit()
 
-        await ctx.respond(
-            f"✅ **{member.display_name}**'s XP has been reset to 0. They are now Level 0 — Castaway.",
-            ephemeral=True,
-        )
-        log.info(f"{ctx.author} reset {member}'s XP")
+            if new_level > old_level:
+                await self._handle_level_up(member, ctx.guild, new_level, old_level=old_level)
 
-    # ── /xp syncall ───────────────────────────────────────────
-
-    @xp_admin.command(name="syncall", description="Sync level roles for ALL server members based on their XP. Staff only.")
-    @is_staff()
-    async def syncall_roles(self, ctx: discord.ApplicationContext) -> None:
-        """Scan all server members and synchronize their level roles based on earned XP."""
-        await ctx.defer(ephemeral=True)
-
-        async with await get_session() as session:
-            result = await session.execute(
-                select(MemberXP).where(MemberXP.guild_id == ctx.guild.id)
+            await ctx.respond(
+                f"✅ Awarded **{amount:,} XP** to **{member.display_name}**.\n"
+                f"They are now Level **{new_level}** with **{record.total_xp:,}** total XP.",
+                ephemeral=True,
             )
-            all_records = result.scalars().all()
+            log.info(f"{ctx.author} gave {amount} XP to {member}")
 
-        if not all_records:
-            await ctx.respond("❌ No XP data records found in database.", ephemeral=True)
-            return
+        # 2. ACTION: SETLEVEL
+        elif action == "setlevel":
+            if not member or level is None:
+                await ctx.respond("❌ Please specify both **`member`** and **`level`** for `/xp action:setlevel`.", ephemeral=True)
+                return
+            if not 0 <= level <= 40:
+                await ctx.respond("❌ Level must be between 0 and 40.", ephemeral=True)
+                return
 
-        synced_count = 0
-        for record in all_records:
-            member = ctx.guild.get_member(record.user_id)
+            new_total_xp = total_xp_for_level(level)
+
+            async with await get_session() as session:
+                result = await session.execute(
+                    select(MemberXP).where(
+                        MemberXP.guild_id == ctx.guild.id,
+                        MemberXP.user_id == member.id,
+                    )
+                )
+                record = result.scalar_one_or_none()
+
+                if record is None:
+                    record = MemberXP(
+                        guild_id=ctx.guild.id,
+                        user_id=member.id,
+                        total_xp=new_total_xp,
+                        current_level=level,
+                        messages_sent=0,
+                        last_xp_at=datetime.utcnow(),
+                        joined_at=datetime.utcnow(),
+                    )
+                    session.add(record)
+                else:
+                    record.total_xp = new_total_xp
+                    record.current_level = level
+
+                await session.commit()
+
+            await self._handle_level_up(member, ctx.guild, level, old_level=max(0, level - 1))
+            await ctx.respond(
+                f"✅ **{member.display_name}** has been set to **Level {level}**.",
+                ephemeral=True,
+            )
+            log.info(f"{ctx.author} set {member}'s level to {level}")
+
+        # 3. ACTION: RESET
+        elif action == "reset":
             if not member:
-                continue
+                await ctx.respond("❌ Please specify the **`member`** to reset for `/xp action:reset`.", ephemeral=True)
+                return
 
-            level = level_from_xp(record.total_xp)
-            await self._sync_member_level_role(member, ctx.guild, level)
-            synced_count += 1
+            async with await get_session() as session:
+                result = await session.execute(
+                    select(MemberXP).where(
+                        MemberXP.guild_id == ctx.guild.id,
+                        MemberXP.user_id == member.id,
+                    )
+                )
+                record = result.scalar_one_or_none()
 
-        await ctx.respond(
-            f"✅ Successfully synchronized level roles for **{synced_count}** members across the server!",
-            ephemeral=True,
-        )
-        log.info(f"{ctx.author} ran /xp syncall — synchronized {synced_count} members")
+                if record is None:
+                    await ctx.respond(f"❌ **{member.display_name}** has no XP data.", ephemeral=True)
+                    return
+
+                record.total_xp = 0
+                record.current_level = 0
+                record.messages_sent = 0
+                await session.commit()
+
+            roles_to_remove = [ctx.guild.get_role(rid) for rid in ALL_RANK_ROLE_IDS]
+            roles_to_remove = [r for r in roles_to_remove if r and r in member.roles]
+            castaway = ctx.guild.get_role(LEVEL_ROLES[0][0])
+
+            try:
+                if roles_to_remove:
+                    await member.remove_roles(*roles_to_remove, reason="XP reset by staff")
+                if castaway:
+                    await member.add_roles(castaway, reason="XP reset — back to Level 0")
+            except discord.Forbidden:
+                pass
+
+            await ctx.respond(
+                f"✅ **{member.display_name}**'s XP has been reset to 0. They are now Level 0 — Castaway.",
+                ephemeral=True,
+            )
+            log.info(f"{ctx.author} reset {member}'s XP")
+
+        # 4. ACTION: SYNCALL
+        elif action == "syncall":
+            async with await get_session() as session:
+                result = await session.execute(
+                    select(MemberXP).where(MemberXP.guild_id == ctx.guild.id)
+                )
+                all_records = result.scalars().all()
+
+            if not all_records:
+                await ctx.respond("❌ No XP data records found in database.", ephemeral=True)
+                return
+
+            synced_count = 0
+            for record in all_records:
+                m = ctx.guild.get_member(record.user_id)
+                if not m:
+                    continue
+
+                lvl = level_from_xp(record.total_xp)
+                await self._sync_member_level_role(m, ctx.guild, lvl)
+                synced_count += 1
+
+            await ctx.respond(
+                f"✅ Successfully synchronized level roles for **{synced_count}** members across the server!",
+                ephemeral=True,
+            )
+            log.info(f"{ctx.author} ran /xp action:syncall — synchronized {synced_count} members")
+
+        # 5. ACTION: MULTIPLIER
+        elif action == "multiplier":
+            if multiplier is None:
+                await ctx.respond("❌ Please specify **`multiplier`** (e.g. 2.0 for double XP, 1.0 to reset).", ephemeral=True)
+                return
+
+            if multiplier <= 1.0:
+                set_xp_multiplier(1.0, datetime.now(timezone.utc))
+                await ctx.respond("✅ Global XP multiplier has been reset to **1.0x**.", ephemeral=True)
+                return
+
+            dur = duration_minutes if duration_minutes is not None else 60
+            end_time = datetime.now(timezone.utc) + timedelta(minutes=dur)
+            set_xp_multiplier(multiplier, end_time)
+
+            await ctx.respond(
+                f"⚡ **{multiplier}x XP Event Active!**\n"
+                f"Duration: **{dur} minutes** (ends <t:{int(end_time.timestamp())}:R>)",
+                ephemeral=True,
+            )
+            log.info(f"{ctx.author} set global XP multiplier to {multiplier}x for {dur}m")
+
+        # 6. ACTION: STATUS
+        elif action == "status":
+            mult, end = get_xp_multiplier_info()
+            if mult == 1.0 or end is None:
+                await ctx.respond("⚡ Current XP Multiplier: **1.0x** (Standard)", ephemeral=True)
+            else:
+                await ctx.respond(
+                    f"⚡ Active XP Multiplier: **{mult}x**\n"
+                    f"Ends: <t:{int(end.timestamp())}:R>",
+                    ephemeral=True,
+                )
+
+        # 7. ACTION: IGNORE
+        elif action == "ignore":
+            if not channel:
+                await ctx.respond("❌ Please specify the **`channel`** for `/xp action:ignore`.", ephemeral=True)
+                return
+
+            if channel.id in self._xp_ignored_channels:
+                self._xp_ignored_channels.remove(channel.id)
+                await ctx.respond(f"✅ XP earning **enabled** in {channel.mention}.", ephemeral=True)
+            else:
+                self._xp_ignored_channels.add(channel.id)
+                await ctx.respond(f"🚫 XP earning **disabled** in {channel.mention}.", ephemeral=True)
+
+        # 8. ACTION: IGNORELIST
+        elif action == "ignorelist":
+            if not self._xp_ignored_channels:
+                await ctx.respond("No channels are currently ignored for XP.", ephemeral=True)
+                return
+
+            lines = []
+            for ch_id in self._xp_ignored_channels:
+                ch = ctx.guild.get_channel(ch_id)
+                name = ch.mention if ch else f"<#{ch_id}>"
+                lines.append(f"• {name}")
+
+            embed = discord.Embed(
+                title="🚫 Ignored XP Channels",
+                description="\n".join(lines),
+                colour=0xC9A84C,
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
 
 
 def setup(bot: discord.Bot):

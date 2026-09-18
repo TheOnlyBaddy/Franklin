@@ -257,15 +257,20 @@ def rank_card(
     e.title = f"📊  {member.display_name}'s Status"
 
     # Progress bar — 20 blocks
-    filled = int((xp_current / xp_needed * 20)) if xp_needed else 20
-    bar = "█" * filled + "░" * (20 - filled)
+    if level >= 40:
+        bar = "█" * 20
+        progress_text = "👑  **MAX LEVEL REACHED**"
+    else:
+        filled = int((xp_current / xp_needed * 20)) if xp_needed else 20
+        bar = "█" * filled + "░" * (20 - filled)
+        progress_text = f"{xp_current:,} / {xp_needed:,} XP"
 
     e.description = (
         f"**Title:** {role_name}\n"
         f"**Level:** {level} / 40\n"
         f"**Server Rank:** #{rank}\n\n"
         f"`{bar}`\n"
-        f"{xp_current:,} / {xp_needed:,} XP\n\n"
+        f"{progress_text}\n\n"
         f"**Total XP:** {total_xp:,}"
     )
     if member.display_avatar:

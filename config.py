@@ -364,9 +364,9 @@ class YouTube:
     DISCORD_MANKET       = _int("DISCORD_CH_MANKET")
     DISCORD_KNOWNASDK    = _int("DISCORD_CH_KNOWNASDK")
     DISCORD_THEONLYBADDY = _int("DISCORD_CH_THEONLYBADDY")
-    USER_MANKET          = _int("DISCORD_USER_MANKET", 677006435560980491)
-    USER_KNOWNASDK       = _int("DISCORD_USER_KNOWNASDK", 910595004492304424)
-    USER_THEONLYBADDY    = _int("DISCORD_USER_THEONLYBADDY", 1425770165802504243)
+    USER_MANKET          = _int("DISCORD_USER_MANKET", 0)
+    USER_KNOWNASDK       = _int("DISCORD_USER_KNOWNASDK", 0)
+    USER_THEONLYBADDY    = _int("DISCORD_USER_THEONLYBADDY", 0)
 
 # ── Brand Colours ─────────────────────────────────────────────
 class Colours:
@@ -612,6 +612,7 @@ CHANNEL_ALIASES: dict[str, list[str]] = {
     "MUSIC_COMMANDS": ["the deck", "music commands"],
     "MUSIC_COMMANDS_INFO": ["the playbook", "playbook", "music commands info", "music info", "music directory"],
     "SETUP_LOUNGE_INFO": ["setup lounge info", "setup directory", "setup info"],
+    "SETUP_SHOPPING": ["setup shopping list", "setup shopping"],
     "FAQ": ["faq", "frequently asked questions"],
     "GIVEAWAY_RULES": ["giveaway rules", "terms of entry", "giveaway announcements", "prize room codex"],
     "GAME_BRIEFING": ["game briefing", "the briefing", "briefing"],
@@ -851,7 +852,39 @@ def resolve_guild_ids(guild) -> dict[str, int]:
                 station["channel_id"] = matched_id
                 resolved_channels += 1
 
-    # 4. Synchronize alias properties & derived collections
+    # 4. Dynamically Resolve Creator Discord Channels & Member IDs
+    creator_channel_aliases = {
+        "DISCORD_MANKET": ["manket", "manket showcase", "manket videos"],
+        "DISCORD_KNOWNASDK": ["knownasdk", "known as dk", "knownasdk showcase"],
+        "DISCORD_THEONLYBADDY": ["theonlybaddy", "the only baddy", "theonlybaddy showcase"],
+    }
+    for attr, aliases in creator_channel_aliases.items():
+        if not getattr(YouTube, attr, 0):
+            for alias in aliases:
+                clean_alias = _clean_name(alias)
+                if clean_alias in channel_by_clean:
+                    setattr(YouTube, attr, channel_by_clean[clean_alias])
+                    resolved_channels += 1
+                    break
+
+    creator_user_aliases = {
+        "USER_MANKET": ["manket"],
+        "USER_KNOWNASDK": ["knownasdk", "known as dk"],
+        "USER_THEONLYBADDY": ["theonlybaddy", "the only baddy", "baddy"],
+    }
+    if hasattr(guild, "members") and guild.members:
+        for attr, aliases in creator_user_aliases.items():
+            if not getattr(YouTube, attr, 0):
+                for m in guild.members:
+                    m_clean = _clean_name(getattr(m, "display_name", "") or getattr(m, "name", ""))
+                    for alias in aliases:
+                        if _clean_name(alias) in m_clean:
+                            setattr(YouTube, attr, m.id)
+                            break
+                    if getattr(YouTube, attr, 0):
+                        break
+
+    # 5. Synchronize alias properties & derived collections
     Roles.VERIFIED = Roles.GENTLEMEN
 
     LEVEL_ROLES.update({

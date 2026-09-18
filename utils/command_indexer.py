@@ -191,7 +191,6 @@ async def sync_commands_to_db(bot: discord.Bot) -> int:
                 upserted_count += 1
 
             await session.commit()
-            log.info(f"✅ Successfully indexed & stored {upserted_count} bot commands across {len(set(x['category'] for x in indexed_commands))} categories in Supabase PostgreSQL.")
             return upserted_count
     except Exception as e:
         log.error(f"❌ Failed to index commands to database: {e}", exc_info=e)

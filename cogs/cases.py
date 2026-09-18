@@ -43,8 +43,9 @@ class CasesCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to add a note to", required=True),
-        note_text: discord.Option(str, "The note content", required=True, name="note"),
+        note: discord.Option(str, "The note content", required=True),
     ) -> None:
+        await ctx.defer(ephemeral=True)
         if member.bot:
             await ctx.respond("❌ You cannot add notes to bots.", ephemeral=True)
             return
@@ -54,7 +55,7 @@ class CasesCog(commands.Cog):
                 guild_id=ctx.guild.id,
                 user_id=member.id,
                 moderator_id=ctx.author.id,
-                note=note_text,
+                note=note,
                 created_at=datetime.utcnow(),
             )
             session.add(db_note)
@@ -65,7 +66,7 @@ class CasesCog(commands.Cog):
             "Staff Note Added",
             f"**Member:** {member.mention} (`{member.id}`)\n"
             f"**Added By:** {ctx.author.mention}\n"
-            f"**Note:** {note_text}",
+            f"**Note:** {note}",
             Colours.GOLD
         )
         ch = config.get_incident_log_channel(ctx.guild)
@@ -76,7 +77,7 @@ class CasesCog(commands.Cog):
                 log.error(f"Failed to post note log: {e}")
 
         await ctx.respond(f"✅ Persistent note added to **{member.display_name}**.", ephemeral=True)
-        log.info(f"{ctx.author} added note for {member}: {note_text}")
+        log.info(f"{ctx.author} added note for {member}: {note}")
 
     @note_group.command(name="clear", description="Clear all staff notes for a member. Staff only.")
     @is_staff()
@@ -85,6 +86,7 @@ class CasesCog(commands.Cog):
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to clear notes for", required=True),
     ) -> None:
+        await ctx.defer(ephemeral=True)
         async with await get_session() as session:
             result = await session.execute(
                 select(StaffNote).where(
@@ -128,6 +130,7 @@ class CasesCog(commands.Cog):
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to check", required=True),
     ) -> None:
+        await ctx.defer(ephemeral=True)
         async with await get_session() as session:
             # 1. Fetch warnings
             warnings_result = await session.execute(

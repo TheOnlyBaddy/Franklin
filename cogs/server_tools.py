@@ -217,6 +217,8 @@ class ServerToolsCog(commands.Cog):
             msg = await ctx.channel.fetch_message(int(message_id))
             await msg.pin(reason=f"Pinned by {ctx.author}")
             await ctx.respond("✅ Message pinned.", ephemeral=True)
+        except ValueError:
+            await ctx.respond("❌ Invalid message ID — please enter a valid numeric message ID.", ephemeral=True)
         except discord.NotFound:
             await ctx.respond("❌ Message not found.", ephemeral=True)
         except discord.Forbidden:
@@ -293,43 +295,6 @@ class ServerToolsCog(commands.Cog):
         )
         log.info(f"{ctx.author} mass {action}ed {role.name} to {count} members")
 
-    # ── /xpignore group ───────────────────────────────────────
-
-    xpignore_group = discord.SlashCommandGroup(
-        name="xpignore",
-        description="Manage channels ignored by the XP system. Staff only.",
-        default_member_permissions=discord.Permissions(manage_guild=True),
-    )
-
-    @xpignore_group.command(name="toggle", description="Toggle XP earning on/off for a channel. Staff only.")
-    @is_staff()
-    async def xpignore(
-        self,
-        ctx: discord.ApplicationContext,
-        channel: discord.Option(discord.TextChannel, "Channel to toggle", required=True),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        if channel.id in self._xp_ignored_channels:
-            self._xp_ignored_channels.discard(channel.id)
-            await ctx.respond(f"✅ {channel.mention} will now earn XP.", ephemeral=True)
-        else:
-            self._xp_ignored_channels.add(channel.id)
-            await ctx.respond(f"✅ {channel.mention} is now XP-ignored.", ephemeral=True)
-
-    @xpignore_group.command(name="list", description="View all XP-ignored channels. Staff only.")
-    @is_staff()
-    async def xpignorelist(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-
-        if not self._xp_ignored_channels:
-            await ctx.respond("No channels are currently XP-ignored.", ephemeral=True)
-            return
-
-        lines = [ctx.guild.get_channel(cid).mention for cid in self._xp_ignored_channels if ctx.guild.get_channel(cid)]
-        embed = discord.Embed(title="🚫  XP Ignored Channels", description="\n".join(lines), colour=0xC9A84C)
-        embed.set_footer(text="The Richmen's · Est. 2024")
-        await ctx.respond(embed=embed, ephemeral=True)
 
     # ── Gallery & Meme Interceptors ──────────────────────────────────
 

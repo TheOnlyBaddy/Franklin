@@ -41,14 +41,23 @@ CH_INCIDENT_LOGS = Channels.INCIDENT_LOGS
 # ── Startup Time ──────────────────────────────────────────────
 BOT_START_TIME = datetime.now(timezone.utc)
 
-RESTRICTED_STOP_ROLE_ID = 1509846652733886556
-
-
 def has_stop_role(author: discord.User | discord.Member) -> bool:
-    """Check if member possesses the special backend stop role ID (1509846652733886556)."""
+    """Dynamically verify if member is server owner, Godfather, or possesses an administrative shutdown role."""
     if not isinstance(author, discord.Member):
         return False
-    return any(role.id == RESTRICTED_STOP_ROLE_ID for role in author.roles)
+    if is_godfather(author):
+        return True
+    if author.guild and author.guild.owner_id == author.id:
+        return True
+    if getattr(author.guild_permissions, "administrator", False):
+        return True
+    # Check for custom backend stop role dynamically from env or role name
+    stop_role_env = os.getenv("RESTRICTED_STOP_ROLE_ID", "")
+    if stop_role_env and stop_role_env.isdigit():
+        if any(role.id == int(stop_role_env) for role in author.roles):
+            return True
+    stop_role_names = ("backend stop", "stop control", "godfather", "the godfather")
+    return any(any(name in role.name.lower() for name in stop_role_names) for role in author.roles)
 
 
 
@@ -638,14 +647,14 @@ class AdminCog(commands.Cog):
     async def stop(self, ctx: discord.ApplicationContext) -> None:
         """
         Backend platform shutdown control.
-        Restricted exclusively to role ID 1509846652733886556. Not even Godfather can bypass.
+        Restricted to The Godfather, Server Owner, or designated backend administrator.
         Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
         """
-        # Strict requirement check — Godfather or special backend stop role required
+        # Strict requirement check — Godfather, Owner, or special backend stop role required
         if not has_stop_role(ctx.author) and not is_godfather(ctx.author):
             log.warning(f"Unauthorized /stop attempt by {ctx.author} ({ctx.author.id})")
             await ctx.respond(
-                "❌ **Access Denied.** You must be The Godfather or have the required role (`1509846652733886556`) to use this backend shutdown control.",
+                "❌ **Access Denied.** You must be The Godfather, Server Owner, or authorized administrator to use this backend shutdown control.",
                 ephemeral=True
             )
             return
@@ -776,14 +785,166 @@ class AdminCog(commands.Cog):
                 "• **☁️ Render Micheal (Account 4)**: Suspend render-micheal cloud container service.\n"
                 "• **🌐 All Render Cloud Nodes**: Suspend services across ALL 4 Render accounts.\n"
                 "• **💻 Local (Host Machine)**: Gracefully terminate local Python bot process.\n\n"
-                "*Notice: Restricted exclusively to role `1509846652733886556`. Visible ONLY to you.*"
+                "*Notice: Restricted exclusively to authorized server administrators. Visible ONLY to you.*"
             ),
             colour=0x95A5A6,
         )
         embed.set_footer(text="The Richmen's · System Backend Control")
         await ctx.respond(embed=embed, view=StopPlatformView(self), ephemeral=True)
 
+    # ── /start ────────────────────────────────────────────────
+
+    @discord.slash_command(
+        name="start",
+        description="Backend platform startup and cloud node resume control. Restricted role required.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
+    async def start(self, ctx: discord.ApplicationContext) -> None:
+        """
+        Backend platform startup & resume control.
+        Restricted to The Godfather, Server Owner, or designated backend administrator.
+        Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
+        """
+        if not has_stop_role(ctx.author) and not is_godfather(ctx.author):
+            log.warning(f"Unauthorized /start attempt by {ctx.author} ({ctx.author.id})")
+            await ctx.respond(
+                "❌ **Access Denied.** You must be The Godfather, Server Owner, or authorized administrator to use this backend startup control.",
+                ephemeral=True
+            )
+            return
+
+        class StartPlatformSelect(discord.ui.Select):
+            def __init__(self, cog: "AdminCog"):
+                options = [
+                    discord.SelectOption(
+                        label="Render Main (Account 1)",
+                        value="render-main",
+                        description="Resume render-main container service via Render API",
+                        emoji="🟢",
+                    ),
+                    discord.SelectOption(
+                        label="Render Secondary (Account 2)",
+                        value="render-secondary",
+                        description="Resume render-secondary container service via Render API",
+                        emoji="🟢",
+                    ),
+                    discord.SelectOption(
+                        label="Render Baddy (Account 3)",
+                        value="render-baddy",
+                        description="Resume render-baddy container service via Render API",
+                        emoji="🟢",
+                    ),
+                    discord.SelectOption(
+                        label="Render Micheal (Account 4)",
+                        value="render-micheal",
+                        description="Resume render-micheal container service via Render API",
+                        emoji="🟢",
+                    ),
+                    discord.SelectOption(
+                        label="All Render Cloud Nodes",
+                        value="all-render",
+                        description="Resume ALL 4 Render account services via API",
+                        emoji="🌐",
+                    ),
+                    discord.SelectOption(
+                        label="Local Host Machine",
+                        value="local",
+                        description="Launch / restart Python bot process on local machine",
+                        emoji="💻",
+                    ),
+                ]
+                super().__init__(
+                    placeholder="Select hosting platform/instance to start or resume...",
+                    min_values=1,
+                    max_values=1,
+                    options=options,
+                    row=0,
+                )
+                self.cog = cog
+
+            async def callback(self, interaction: discord.Interaction):
+                if not has_stop_role(interaction.user):
+                    await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
+                    return
+
+                selected = self.values[0]
+                await interaction.response.defer(ephemeral=True)
+
+                if selected == "local":
+                    try:
+                        import subprocess, sys
+                        subprocess.Popen([sys.executable, "main.py"], cwd=os.getcwd())
+                        await interaction.followup.send(
+                            "🚀 **Initiating Local Process Startup...** Spawned bot process instance on local host machine.",
+                            ephemeral=True
+                        )
+                    except Exception as e:
+                        await interaction.followup.send(f"❌ Failed to launch local process: {e}", ephemeral=True)
+                    self.view.stop()
+
+                elif selected == "all-render":
+                    from database.failover import resume_render_service
+                    nodes = ["render-main", "render-secondary", "render-baddy", "render-micheal"]
+                    results = []
+                    for node in nodes:
+                        try:
+                            res = await resume_render_service(node)
+                            results.append(f"• **{node}**: {'🟢 Successfully Resumed' if res else '⚠️ Failed / Unconfigured'}")
+                        except Exception as e:
+                            results.append(f"• **{node}**: ❌ Error ({e})")
+
+                    res_msg = "\n".join(results)
+                    await interaction.followup.send(
+                        f"🟢 **Global Render Resume Summary:**\n{res_msg}",
+                        ephemeral=True
+                    )
+                    self.view.stop()
+
+                else:
+                    from database.failover import resume_render_service
+                    try:
+                        res = await resume_render_service(selected)
+                        status_str = f"🟢 **Successfully Resumed!** Render service `{selected}` has been waked up via API." if res else f"⚠️ API call returned false or service ID for `{selected}` not found."
+                    except Exception as e:
+                        status_str = f"❌ Error: {e}"
+
+                    await interaction.followup.send(
+                        f"🟢 **Render ({selected}) Startup Result:**\n{status_str}",
+                        ephemeral=True
+                    )
+                    self.view.stop()
+
+        class StartPlatformView(discord.ui.View):
+            def __init__(self, cog: "AdminCog"):
+                super().__init__(timeout=60)
+                self.cog = cog
+                self.add_item(StartPlatformSelect(cog))
+
+            @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️", row=1)
+            async def cancel(self, button: discord.ui.Button, interaction: discord.Interaction):
+                if not has_stop_role(interaction.user):
+                    await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
+                    return
+                await interaction.response.send_message("❌ **Backend startup operation cancelled.**", ephemeral=True)
+                self.stop()
+
+        embed = discord.Embed(
+            title="🚀  BACKEND PLATFORM STARTUP & RESUME CONTROL",
+            description=(
+                "**Select the target hosting platform or node to start/resume:**\n\n"
+                "• **🟢 Render Main (Account 1)**: Resume render-main cloud container service.\n"
+                "• **🟢 Render Secondary (Account 2)**: Resume render-secondary cloud container service.\n"
+                "• **🟢 Render Baddy (Account 3)**: Resume render-baddy cloud container service.\n"
+                "• **🟢 Render Micheal (Account 4)**: Resume render-micheal cloud container service.\n"
+                "• **🌐 All Render Cloud Nodes**: Resume services across ALL 4 Render accounts.\n"
+                "• **💻 Local (Host Machine)**: Launch / restart Python bot process on local machine.\n\n"
+                "*Notice: Restricted exclusively to authorized server administrators. Visible ONLY to you.*"
+            ),
+            colour=0x2ECC71,
+        )
+        embed.set_footer(text="The Richmen's · System Backend Control")
+        await ctx.respond(embed=embed, view=StartPlatformView(self), ephemeral=True)
 
 
 def setup(bot: discord.Bot):
-    bot.add_cog(AdminCog(bot))
+    bot.add_cog(AdminCog(bot))

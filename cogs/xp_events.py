@@ -30,6 +30,23 @@ xp_multiplier: float = 1.0
 multiplier_end: datetime | None = None
 
 
+def set_xp_multiplier(multiplier: float, end_time: datetime) -> None:
+    """Sets the global XP multiplier and end time."""
+    global xp_multiplier, multiplier_end
+    xp_multiplier = multiplier
+    multiplier_end = end_time
+
+
+def get_xp_multiplier_info() -> tuple[float, datetime | None]:
+    """Returns active multiplier value and end time, resetting if expired."""
+    global xp_multiplier, multiplier_end
+    now = datetime.now(timezone.utc)
+    if multiplier_end and now >= multiplier_end:
+        xp_multiplier = 1.0
+        multiplier_end = None
+    return xp_multiplier, multiplier_end
+
+
 class XPEventsCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
@@ -42,79 +59,6 @@ class XPEventsCog(commands.Cog):
     def cog_unload(self):
         self.voice_xp_loop.cancel()
         self.decay_loop.cancel()
-
-    # ── XP Multiplier ─────────────────────────────────────────
-
-    @discord.slash_command(
-        name="xpmultiplier",
-        description="Toggle a double XP event. Staff only.",
-        default_member_permissions=discord.Permissions(manage_guild=True),
-    )
-    @is_staff()
-    async def xpmultiplier(
-        self,
-        ctx: discord.ApplicationContext,
-        multiplier: discord.Option(float, "Multiplier value (e.g. 2.0 for double XP)", required=True),
-        duration: discord.Option(str, "Duration: 1h, 6h, 12h, 24h", required=True),
-    ) -> None:
-        global xp_multiplier, multiplier_end
-        await ctx.defer(ephemeral=False)
-
-        unit = duration[-1].lower()
-        try:
-            amount = int(duration[:-1])
-        except ValueError:
-            await ctx.respond("❌ Invalid duration. Use: `1h`, `6h`, `12h`, `24h`", ephemeral=True)
-            return
-
-        if unit == "h":
-            delta = timedelta(hours=amount)
-        elif unit == "d":
-            delta = timedelta(days=amount)
-        else:
-            await ctx.respond("❌ Use `h` for hours or `d` for days.", ephemeral=True)
-            return
-
-        xp_multiplier = multiplier
-        multiplier_end = datetime.now(timezone.utc) + delta
-
-        embed = discord.Embed(
-            title="⚡  XP Event Active!",
-            description=(
-                f"**{multiplier}x XP** is now active for **{duration}**!\n\n"
-                f"All messages will earn **{multiplier}x** the normal XP.\n"
-                f"Event ends <t:{int(multiplier_end.timestamp())}:R>.\n\n"
-                "*Get chatting — the estate rewards the active.*"
-            ),
-            colour=0xC9A84C,
-        )
-        embed.set_footer(text="The Richmen's · Est. 2024")
-
-        channel = ctx.guild.get_channel(CHANNEL_RANK_BOARD)
-        if channel:
-            await channel.send(embed=embed)
-        await ctx.respond(embed=embed)
-        log.info(f"{ctx.author} started {multiplier}x XP event for {duration}")
-
-    @discord.slash_command(name="xpstatus", description="Check current XP multiplier status.")
-    async def xpstatus(self, ctx: discord.ApplicationContext) -> None:
-        global xp_multiplier, multiplier_end
-
-        now = datetime.now(timezone.utc)
-        if multiplier_end and now < multiplier_end:
-            desc = (
-                f"**Active Multiplier:** {xp_multiplier}x\n"
-                f"**Ends:** <t:{int(multiplier_end.timestamp())}:R>"
-            )
-            colour = 0xC9A84C
-        else:
-            xp_multiplier = 1.0
-            desc = "No active XP event. Standard XP rates apply."
-            colour = 0x555555
-
-        embed = discord.Embed(title="⚡  XP Status", description=desc, colour=colour)
-        embed.set_footer(text="The Richmen's · Est. 2024")
-        await ctx.respond(embed=embed, ephemeral=True)
 
     # ── Voice XP Loop ─────────────────────────────────────────
 

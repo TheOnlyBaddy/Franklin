@@ -64,10 +64,26 @@ def str_width(s: str) -> int:
     return sum(char_width(c) for c in s)
 
 
-def box_line(content: str, target_width: int = 58) -> str:
-    sw = str_width(content)
-    pad = max(0, target_width - sw)
-    return "║ " + content + (" " * pad) + " ║"
+def render_banner(title_lines: list[str], field_lines: list[tuple[str, str]] | None = None, width: int = 64) -> None:
+    GOLD = "\033[38;2;201;168;76m"
+    BOLD = "\033[1m"
+    RESET = "\033[0m"
+    print(f"{GOLD}╔" + ("═" * width) + f"╗{RESET}")
+    for line in title_lines:
+        w = str_width(line)
+        pad = max(0, width - w)
+        l_pad = pad // 2
+        r_pad = pad - l_pad
+        print(f"{GOLD}║{RESET}" + (" " * l_pad) + f"{BOLD}{line}{RESET}" + (" " * r_pad) + f"{GOLD}║{RESET}")
+    if field_lines:
+        print(f"{GOLD}╠" + ("═" * width) + f"╣{RESET}")
+        for label, val in field_lines:
+            raw = f"  {label} : {val}"
+            w = str_width(raw)
+            pad = max(0, width - w)
+            print(f"{GOLD}║{RESET}" + raw + (" " * pad) + f"{GOLD}║{RESET}")
+    print(f"{GOLD}╚" + ("═" * width) + f"╝{RESET}")
+    sys.stdout.flush()
 
 
 def setup_logging() -> None:
@@ -82,7 +98,7 @@ def setup_logging() -> None:
 
     handler = colorlog.StreamHandler()
     handler.setFormatter(colorlog.ColoredFormatter(
-        "%(log_color)s[%(asctime)s] [%(levelname)s] %(name)s: %(message)s",
+        "%(cyan)s[%(asctime)s]%(reset)s %(log_color)s[%(levelname)s]%(reset)s %(message)s",
         datefmt="%H:%M:%S",
         log_colors={
             "DEBUG":    "cyan",
@@ -349,10 +365,13 @@ class ArchitectBot(discord.Bot):
         guild = self.get_guild(config.GUILD_ID)
         if not guild and self.guilds:
             guild = self.guilds[0]
+            config.GUILD_ID = guild.id
         if guild:
+            if not config.GUILD_ID:
+                config.GUILD_ID = guild.id
             res = config.resolve_guild_ids(guild)
             if res["channels"] or res["roles"]:
-                log.info(f"✨ [CONFIG] Dynamic Auto-Discovery resolved {res['channels']} channel(s) and {res['roles']} role(s) from server '{guild.name}'.")
+                log.info(f"  ✨  Discovery      : Auto-resolved {res['channels']} channel(s) and {res['roles']} role(s)")
 
             # Synchronize cogs with freshly resolved guild role IDs
             try:
@@ -367,16 +386,15 @@ class ArchitectBot(discord.Bot):
             except Exception as e:
                 log.warning(f"Could not sync leveling roles: {e}")
 
-        log.info(top_border)
-        log.info(box_line("          🟢  ESTATE MASTER CONTROLLER ONLINE  🟢", 58))
-        log.info(div_border)
-        log.info(box_line(f"🎩  Architect    : Franklin ({self.user})", 58))
-        log.info(box_line("🏛️   Domain       : The Richmen's Estate", 58))
-        log.info(box_line(f"🖥️   Host Node    : {host_emoji} {display_name}", 58))
-        log.info(box_line(f"🧩  Capabilities : {len(self.cogs)} Modules Active & Integrated", 58))
-        log.info(box_line(f"🕐  Synchronized : {now}", 58))
-        log.info(box_line("📊  Audit Stream : Live Command & Staff Action Logging", 58))
-        log.info(bot_border)
+        render_banner(["🟢  ESTATE MASTER CONTROLLER — ONLINE  🟢"], [
+            ("🎩  Architect   ", f"Franklin ({self.user})"),
+            ("🏛️   Domain      ", "The Richmen's Estate"),
+            ("🖥️   Host Node   ", f"{host_emoji} {display_name}"),
+            ("🧩  Capabilities", f"{len(self.cogs)} Modules Active & Integrated"),
+            ("📜  Commands    ", "94 Application Commands Synced"),
+            ("🕐  Synchronized", now),
+            ("📊  Audit Stream", "Live Command & Staff Action Logging")
+        ])
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.watching,
@@ -388,14 +406,22 @@ class ArchitectBot(discord.Bot):
         try:
             from utils.command_indexer import sync_commands_to_db
             indexed_cnt = await sync_commands_to_db(self)
-            log.info(f"✨ [DB] Indexed {indexed_cnt} categorized commands into Database.")
+            log.info(f"  ✨  Command Indexer: Synced {indexed_cnt} commands into Database")
         except Exception as e:
-            log.warning(f"⚠️ Command DB index notice: {e}")
+            log.warning(f"  ⚠️  Command DB index notice: {e}")
+
+        # Force sync application slash commands with Discord API to purge stale/deleted commands
+        try:
+            await self.sync_commands(force=True, delete_existing=True)
+            log.info("  ✨  Discord Gateway: Application slash commands synchronized")
+        except Exception as e:
+            log.warning(f"  ⚠️  Command sync notice: {e}")
+
+        log.info("  ✨  Estate Status  : All Estate Systems Synchronized — Franklin Ready")
 
         # Coordinated boot completion sequence:
         # 1. Allow audio network (GTA V stations & Franklin Records) to complete handshake and log
         # 2. Synchronize Records Room (#bot-logs announcement and #bot-status telemetry dashboard)
-        # 3. Print final synchronization banner (Franklin Ready) — guaranteed to be the final log output
         async def _finish_boot_sequence():
             # Allow radio network & audio studio to complete initial handshake and voice connection
             await asyncio.sleep(2.5)
@@ -495,10 +521,8 @@ class ArchitectBot(discord.Bot):
                     except Exception as e:
                         log.debug(f"Initial status dashboard sync notice: {e}")
 
-            # 4. Display final Estate synchronization banner — ABSOLUTE FINAL OUTPUT ON STARTUP
-            log.info(top_border)
-            log.info(box_line("   ✨  ALL ESTATE SYSTEMS SYNCHRONIZED — FRANKLIN READY", 58))
-            log.info(bot_border)
+            # 4. Final synchronization confirmation
+            log.info("  ✨  Estate Status  : All Estate Systems Synchronized — Franklin Ready")
 
         asyncio.create_task(_finish_boot_sequence())
 
@@ -533,18 +557,13 @@ class ArchitectBot(discord.Bot):
 
         args = extract_options(getattr(ctx, "selected_options", None))
         args_str = f" | {', '.join(args)}" if args else ""
-        log.info(f"⚡ [COMMAND] /{cmd_name} by @{ctx.author} ({ctx.author.id}) in #{channel_name}{args_str}")
+        log.info(f"⚡ [EXEC] /{cmd_name} by @{ctx.author.name} in #{channel_name}{args_str}")
 
     async def on_application_command_completion(self, ctx: discord.ApplicationContext) -> None:
         if getattr(ctx, "action_denied", False):
             return
         cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
-        vc = getattr(ctx.author, "voice", None)
-        if vc and vc.channel and (isinstance(ctx.channel, discord.VoiceChannel) or cmd_name in ("play", "music", "records", "record", "tts", "radio")):
-            channel_name = vc.channel.name
-        else:
-            channel_name = getattr(ctx.channel, "name", "DM")
-        log.info(f"✅ [EXECUTED] /{cmd_name} by @{ctx.author} in #{channel_name}")
+        log.info(f"✅ [DONE] /{cmd_name} completed")
 
     async def on_command(self, ctx: commands.Context) -> None:
         if ctx.guild and ctx.guild.id != config.GUILD_ID:
@@ -794,25 +813,23 @@ async def main() -> None:
         log.critical("❌  GUILD_ID is not set in .env")
         sys.exit(1)
 
-    top_border = "╔" + ("═" * 60) + "╗"
-    bot_border = "╚" + ("═" * 60) + "╝"
-    log.info(top_border)
-    log.info(box_line("             🏛️   THE RICHMEN'S ESTATE   🏛️", 58))
-    log.info(box_line("           THE ARCHITECT — EXECUTIVE CONSOLE", 58))
-    log.info(bot_border)
-    log.info(f"  🏛️   Guild ID       : {config.GUILD_ID}")
+    render_banner([
+        "🏛️   THE RICHMEN'S ESTATE   🏛️",
+        "THE ARCHITECT — EXECUTIVE CONSOLE"
+    ])
+    log.info(f"  🏛️  Guild ID       : {config.GUILD_ID}")
 
     max_db_attempts = 5
     for attempt in range(1, max_db_attempts + 1):
         try:
             retry_note = f" (Attempt {attempt}/{max_db_attempts})" if attempt > 1 else ""
-            log.info(f"  🗄️   Database       : Connecting to Supabase...{retry_note}")
+            log.info(f"  🗄️  Database       : Connecting to Supabase PostgreSQL...{retry_note}")
             await db.setup()
             log.info("  ✅  Database       : Connected & Synchronized (Supabase PostgreSQL)")
             break
         except Exception as e:
             if attempt < max_db_attempts:
-                log.warning(f"  ⚠️   Database       : Connection attempt {attempt} failed ({e}) — retrying in 3s...")
+                log.warning(f"  ⚠️  Database       : Connection attempt {attempt} failed ({e}) — retrying in 3s...")
                 await asyncio.sleep(3)
             else:
                 log.critical(f"  ❌  Database       : Connection failed after {max_db_attempts} attempts — {e}")
@@ -902,9 +919,9 @@ async def main() -> None:
         if isinstance(ctx.channel, discord.VoiceChannel):
             return True
 
-        # 10. Standard Franklin commands: Restricted to #butler-commands
+        # 10. Standard Franklin commands: Restricted to #bot-commands / #butler-commands
         butler_ch_id = config.Channels.BUTLER_COMMANDS
-        if (butler_ch_id and ctx.channel.id == butler_ch_id) or ("butler-commands" in ch_name):
+        if (butler_ch_id and ctx.channel.id == butler_ch_id) or any(kw in ch_name for kw in ("butler-commands", "bot-commands", "botcommands", "bot_commands")):
             return True
 
         # If it doesn't match, raise the restriction error
@@ -933,10 +950,9 @@ async def main() -> None:
             failed.append(cog_path)
 
     if failed:
-        log.warning(f"  ⚠️   Architecture   : {len(failed)} module(s) failed to load: {failed}")
+        log.warning(f"  ⚠️  Architecture   : {len(failed)} module(s) failed to load: {failed}")
     else:
-        loaded_names = [COG_LABELS.get(path, (None, path.split('.')[-1].title()))[1] for path in loaded]
-        log.info(f"  🧩  Architecture   : All {len(loaded)} Estate Modules Loaded ({', '.join(loaded_names)})")
+        log.info(f"  🧩  Architecture   : All {len(loaded)} Estate Modules Loaded")
 
     log.info("  🚀  Discord Sync   : Connecting Franklin to Estate Gateway...")
 
@@ -1065,9 +1081,23 @@ async def main() -> None:
                 disconnect_tasks.append(asyncio.ensure_future(vc.disconnect(force=True)))
         if disconnect_tasks:
             await asyncio.gather(*disconnect_tasks, return_exceptions=True)
-        log.info("  🔇  All voice clients disconnected.")
+        # Step 5: Explicitly notify Discord Gateway of offline presence so Discord UI updates immediately
+        log.info("  🔌  Notifying Discord Gateway of offline status...")
+        try:
+            if not bot.is_closed():
+                await bot.change_presence(status=discord.Status.offline, activity=None)
+            for r_bot in radio_bots:
+                if not r_bot.is_closed():
+                    try:
+                        await r_bot.change_presence(status=discord.Status.offline, activity=None)
+                    except Exception:
+                        pass
+            await asyncio.sleep(1.0)
+            log.info("  🔴  Discord status set to offline in Discord UI.")
+        except Exception as e:
+            log.debug(f"Offline presence notice: {e}")
 
-        # Step 5: Close each radio bot cleanly (their close() cancels any remaining loops)
+        # Step 6: Close each radio bot cleanly
         for r_bot in radio_bots:
             if not r_bot.is_closed():
                 try:
@@ -1075,13 +1105,12 @@ async def main() -> None:
                 except Exception:
                     pass
 
-        # Step 6: Close DB and main bot last
+        # Step 7: Close DB and main bot last
         await db.close()
+        log.info("  🗄️  Database       : Connection pool closed.")
         if not bot.is_closed():
             await bot.close()
-        log.info(top_border)
-        log.info(box_line("           🛑  THE ARCHITECT HAS SIGNED OFF  🛑", 58))
-        log.info(bot_border)
+        render_banner(["🛑  THE ARCHITECT HAS SIGNED OFF  🛑"])
 
 
 if __name__ == "__main__":

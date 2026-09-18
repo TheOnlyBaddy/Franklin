@@ -858,7 +858,8 @@ class YouTubeCog(commands.Cog):
                 await ctx.respond(f"❌ **{creator_name}** is already being tracked.", ephemeral=True)
                 return
 
-        CREATORS.append((youtube_channel_id, creator_name, discord_channel.id))
+        ch_id = getattr(discord_channel, "id", discord_channel)
+        CREATORS.append((youtube_channel_id, creator_name, ch_id))
         if slogan:
             CREATOR_SLOGANS[creator_name] = slogan
 

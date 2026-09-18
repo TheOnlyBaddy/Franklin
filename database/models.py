@@ -284,3 +284,19 @@ class SetupRating(Base):
 
     def __repr__(self) -> str:
         return f"<SetupRating msg={self.message_id} user={self.user_id} stars={self.stars}>"
+
+
+# ── Hardware & Gear Wishlist ────────────────────────────────────
+class GearWishlist(Base):
+    __tablename__ = "gear_wishlists"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    item_name: Mapped[str]       = mapped_column(String(256), nullable=False)
+    product_url: Mapped[str]     = mapped_column(Text, nullable=True)
+    message_id: Mapped[int]      = mapped_column(BigInteger, nullable=True, index=True)
+    added_at: Mapped[datetime]   = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<GearWishlist user={self.user_id} item='{self.item_name}'>"

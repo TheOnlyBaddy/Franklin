@@ -131,7 +131,7 @@ class TTSCog(commands.Cog):
                     data = json.load(f)
                     for k, v in data.items():
                         self.user_voices[int(k)] = v
-                log.info(f"Loaded {len(data)} user TTS voice preferences from local JSON.")
+                log.info(f"  🗣️   TTS Voice System : Loaded {len(data)} user voice preference(s) from local JSON.")
             except Exception as e:
                 log.warning(f"Could not load local TTS voices JSON: {e}")
 
@@ -147,7 +147,7 @@ class TTSCog(commands.Cog):
                 for r in records:
                     self.user_voices[r.user_id] = r.voice_code
                 if records:
-                    log.info(f"Loaded {len(records)} user TTS voice preferences from Database.")
+                    log.info(f"  🗣️   TTS Voice System : Loaded {len(records)} user voice preference(s) from Database.")
         except Exception as e:
             log.debug(f"Notice loading TTS voices from DB: {e}")
 

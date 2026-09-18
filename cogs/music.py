@@ -563,7 +563,7 @@ class FranklinRecordsBot(discord.Bot):
             )
         )
         await asyncio.sleep(1.2)
-        log.info("  🎙️   Audio Studio   : Franklin Records ── Ready for /music anywhere")
+        log.info("  🎙️  Audio Studio   : Franklin Records ── Ready for /music anywhere")
 
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
         """Direct listener for voice state events on dedicated Franklin Records bot."""
@@ -1233,10 +1233,11 @@ class MusicCog(commands.Cog):
         if not message.guild or message.guild.id != config.GUILD_ID:
             return
 
-        BACKUP_BOT_IDS = {
-            184405311681986560,  # FredBoat♪♪
-            411916947773587456,  # Jockie Music
-        }
+        # Dynamically detect third-party backup music bots by name
+        author_name = f"{message.author.name} {message.author.display_name}".lower()
+        is_backup_music_bot = message.author.bot and any(
+            b in author_name for b in ("fredboat", "jockie", "rythm", "groovy", "hydra", "music bot", "pancake")
+        )
         BACKUP_PREFIXES = (";;", "m!", "m2!", "m3!", "m4!", "!play", "-play")
 
         # 1. Check if Franklin / Radio audio engine is operational
@@ -1246,7 +1247,7 @@ class MusicCog(commands.Cog):
         # While Franklin is healthy, suppress external backup bots
         if is_franklin_healthy:
             # A) Auto-delete responses from backup music bots to keep chat 100% clean
-            if message.author.id in BACKUP_BOT_IDS:
+            if is_backup_music_bot:
                 try:
                     await message.delete()
                     log.info(f"🧹 Suppressed backup music bot response from {message.author.name} in #{message.channel.name}")
