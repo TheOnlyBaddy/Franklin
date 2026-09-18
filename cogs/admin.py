@@ -27,7 +27,7 @@ import discord
 import config
 from config import Channels, Roles
 from discord.ext import commands
-from utils.checks import is_staff, is_moderator, is_godfather
+from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather
 from utils.embeds import success, error, info, server_log
 from database.db import get_session
 from database.models import MemberXP, Warning
@@ -45,7 +45,7 @@ def has_stop_role(author: discord.User | discord.Member) -> bool:
     """Dynamically verify if member is server owner, Godfather, or possesses an administrative shutdown role."""
     if not isinstance(author, discord.Member):
         return False
-    if is_godfather(author):
+    if check_is_godfather(author):
         return True
     if author.guild and author.guild.owner_id == author.id:
         return True
@@ -651,7 +651,7 @@ class AdminCog(commands.Cog):
         Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
         """
         # Strict requirement check — Godfather, Owner, or special backend stop role required
-        if not has_stop_role(ctx.author) and not is_godfather(ctx.author):
+        if not has_stop_role(ctx.author):
             log.warning(f"Unauthorized /stop attempt by {ctx.author} ({ctx.author.id})")
             await ctx.respond(
                 "❌ **Access Denied.** You must be The Godfather, Server Owner, or authorized administrator to use this backend shutdown control.",
@@ -805,7 +805,7 @@ class AdminCog(commands.Cog):
         Restricted to The Godfather, Server Owner, or designated backend administrator.
         Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
         """
-        if not has_stop_role(ctx.author) and not is_godfather(ctx.author):
+        if not has_stop_role(ctx.author):
             log.warning(f"Unauthorized /start attempt by {ctx.author} ({ctx.author.id})")
             await ctx.respond(
                 "❌ **Access Denied.** You must be The Godfather, Server Owner, or authorized administrator to use this backend startup control.",

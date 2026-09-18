@@ -67,12 +67,20 @@ def is_moderator():
     return commands.check(predicate)
 
 
+def check_is_godfather(member: discord.Member | discord.User) -> bool:
+    if isinstance(member, discord.Member):
+        if member.guild_permissions.administrator:
+            return True
+        if any(r.id == config.Roles.GODFATHER for r in member.roles):
+            return True
+        if member.guild and member.guild.owner_id == member.id:
+            return True
+    return False
+
+
 def is_godfather():
     async def predicate(ctx: discord.ApplicationContext) -> bool:
-        if isinstance(ctx.author, discord.Member):
-            if ctx.author.guild_permissions.administrator:
-                return True
-            if any(r.id == config.Roles.GODFATHER for r in ctx.author.roles):
-                return True
+        if check_is_godfather(ctx.author):
+            return True
         raise GodfatherRestrictionError()
     return commands.check(predicate)
