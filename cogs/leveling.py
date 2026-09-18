@@ -585,7 +585,21 @@ class LevelingCog(commands.Cog):
         level: discord.Option(int, "Target level 0-40 (for setlevel)", required=False, default=None) = None,
         multiplier: discord.Option(float, "XP multiplier value e.g. 2.0 (for multiplier)", required=False, default=None) = None,
         duration_minutes: discord.Option(int, "Event duration in minutes (for global multiplier)", required=False, default=60) = 60,
-        channel: discord.Option(discord.TextChannel, "Target channel (for ignore or per-channel multiplier)", required=False, default=None) = None,
+        channel: discord.Option(
+            discord.abc.GuildChannel,
+            "Target channel (for ignore or per-channel multiplier)",
+            channel_types=[
+                discord.ChannelType.text,
+                discord.ChannelType.voice,
+                discord.ChannelType.news,
+                discord.ChannelType.stage_voice,
+                discord.ChannelType.forum,
+                discord.ChannelType.public_thread,
+                discord.ChannelType.private_thread,
+            ],
+            required=False,
+            default=None,
+        ) = None,
     ) -> None:
         """Single unified /xp command dispatcher matching /music style."""
         await ctx.defer(ephemeral=True)
