@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord.ext import commands
 import config
-from utils.checks import is_staff
+from utils.checks import is_staff, check_is_staff, is_moderator
 
 log = logging.getLogger("architect.giveaway")
 
@@ -73,6 +73,7 @@ async def post_victory_ledger(
     host: discord.Member | discord.User | None,
     giveaway_msg: discord.Message | None = None,
     reroll: bool = False,
+    sponsor: str | None = None,
 ) -> bool:
     """Post an official victory ledger to #past-winners with full luxury formatting."""
     past_winners_ch = get_past_winners_channel(guild)
@@ -85,6 +86,7 @@ async def post_victory_ledger(
     support_ch = guild.get_channel(config.Channels.SUPPORT)
     ticket_mention = support_ch.mention if support_ch else "#open-a-request"
     host_mention = host.mention if host else "@Staff"
+    sponsor_str = sponsor if sponsor else host_mention
     jump_str = f"[Jump to Announcement]({giveaway_msg.jump_url})" if giveaway_msg else "Archived Distribution"
 
     title = "🔄  Hall of Fortune — Giveaway Winner Rerolled  🔄" if reroll else "🏆  Hall of Fortune — Victory Ledger  🏆"
@@ -97,6 +99,7 @@ async def post_victory_ledger(
             "━━━━━━━━━━━━━━━━━━━━━━\n"
             f"• **Victor(s):** {winner_mentions}\n"
             f"• **Executive Host:** {host_mention}\n"
+            f"• **Generous Sponsor:** {sponsor_str}\n"
             f"• **Concluded:** <t:{now_ts}:F> (<t:{now_ts}:R>)\n"
             f"• **Giveaway Bulletin:** {jump_str}\n\n"
             f"🎟️ **Prize Redemption:**\n"
@@ -132,78 +135,326 @@ def _extract_prize_from_embed(msg: discord.Message) -> str:
     return "Prize"
 
 
+def parse_duration(duration_str: str) -> timedelta | None:
+    """Parse duration strings like 10m, 1h, 12h, 1d, 3d into a timedelta object."""
+    if not duration_str:
+        return None
+    match = re.match(r"^(\d+)\s*([smhd])$", duration_str.strip().lower())
+    if not match:
+        return None
+    amount, unit = int(match.group(1)), match.group(2)
+    if unit == "s":
+        return timedelta(seconds=amount)
+    elif unit == "m":
+        return timedelta(minutes=amount)
+    elif unit == "h":
+        return timedelta(hours=amount)
+    elif unit == "d":
+        return timedelta(days=amount)
+    return None
+
+
+def get_giveaway_ping_role(guild: discord.Guild | None, target_role: discord.Role | None = None) -> str | None:
+    """Find the giveaway notification role ping or default to Prize Notifications / Gentlemen."""
+    if target_role:
+        return target_role.mention
+
+    ping_role_id = getattr(config.Roles, "PING_PRIZES", None) or getattr(config.Roles, "GENTLEMEN", None)
+    if ping_role_id and guild:
+        role = guild.get_role(ping_role_id)
+        if role:
+            return role.mention
+        return f"<@&{ping_role_id}>"
+
+    if guild:
+        for role in guild.roles:
+            clean = role.name.lower()
+            if "prize" in clean or "giveaway" in clean:
+                return role.mention
+
+    return None
+
+
+class GiveawayView(discord.ui.View):
+    """Interactive control view for active giveaways with Enter, Roll, and Entrants buttons."""
+    def __init__(self, cog: "GiveawayCog", prize: str, winner_count: int, host_id: int):
+        super().__init__(timeout=None)
+        self.cog = cog
+        self.prize = prize
+        self.winner_count = winner_count
+        self.host_id = host_id
+        self.btn_entrants: set[int] = set()
+
+    @discord.ui.button(label="Enter Giveaway", emoji="🎉", style=discord.ButtonStyle.success, custom_id="gw_enter_btn")
+    async def enter_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        user_id = interaction.user.id
+        if user_id in self.btn_entrants:
+            self.btn_entrants.remove(user_id)
+            await interaction.response.send_message(f"ℹ️ You have removed your entry for **{self.prize}**.", ephemeral=True)
+        else:
+            self.btn_entrants.add(user_id)
+            await interaction.response.send_message(f"🎉 You have entered the giveaway for **{self.prize}**! Good luck!", ephemeral=True)
+
+    @discord.ui.button(label="Roll Winner", emoji="🎲", style=discord.ButtonStyle.primary, custom_id="gw_roll_btn")
+    async def roll_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        member = interaction.user if isinstance(interaction.user, discord.Member) else (interaction.guild.get_member(interaction.user.id) if interaction.guild else None)
+        if not member or not check_is_staff(member):
+            await interaction.response.send_message("❌ Only Staff members (Soldier+) can roll giveaway results.", ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        msg = interaction.message
+        await self.cog._trigger_roll_from_ui(interaction, msg, self.prize, self.winner_count, self.btn_entrants)
+
+    @discord.ui.button(label="Entrants", emoji="👥", style=discord.ButtonStyle.secondary, custom_id="gw_entrants_btn")
+    async def entrants_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        msg = interaction.message
+        entrants = set(self.btn_entrants)
+        if msg:
+            for rx in msg.reactions:
+                if str(rx.emoji) == "🎉":
+                    async for u in rx.users():
+                        if not u.bot:
+                            entrants.add(u.id)
+
+        await interaction.response.send_message(
+            f"📊 **Giveaway Entrants:** `{len(entrants)} total participant(s)` entered for **{self.prize}**.",
+            ephemeral=True,
+        )
+
+
+class ConcludedGiveawayView(discord.ui.View):
+    """Interactive view for concluded giveaways featuring a Reroll button."""
+    def __init__(self, cog: "GiveawayCog", prize: str, winner_count: int):
+        super().__init__(timeout=None)
+        self.cog = cog
+        self.prize = prize
+        self.winner_count = winner_count
+
+    @discord.ui.button(label="Reroll Winner", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="gw_reroll_btn")
+    async def reroll_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        member = interaction.user if isinstance(interaction.user, discord.Member) else (interaction.guild.get_member(interaction.user.id) if interaction.guild else None)
+        if not member or not check_is_staff(member):
+            await interaction.response.send_message("❌ Only Staff members (Soldier+) can reroll giveaway results.", ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        msg = interaction.message
+        await self.cog._trigger_reroll_from_ui(interaction, msg, self.prize, self.winner_count)
+
+
+class GiveawayModal(discord.ui.Modal):
+    """Interactive modal form for configuring and launching a giveaway."""
+    def __init__(
+        self,
+        cog: "GiveawayCog",
+        target_channel: discord.TextChannel | None = None,
+        target_role: discord.Role | None = None,
+        image_file: discord.Attachment | None = None,
+        sponsor_user: discord.Member | None = None,
+    ):
+        super().__init__(title="Launch Server Giveaway")
+        self.cog = cog
+        self.target_channel = target_channel
+        self.target_role = target_role
+        self.image_file = image_file
+        self.sponsor_user = sponsor_user
+
+        self.prize_input = discord.ui.InputText(
+            label="Prize Title",
+            placeholder="e.g. $50 Steam Gift Card / 1 Month Discord Nitro",
+            style=discord.InputTextStyle.short,
+            required=True,
+            max_length=256,
+        )
+        self.add_item(self.prize_input)
+
+        self.description_input = discord.ui.InputText(
+            label="Description & Claim Rules (Optional)",
+            placeholder="e.g. Must be active in voice chat to claim within 24h...",
+            style=discord.InputTextStyle.paragraph,
+            required=False,
+            max_length=2000,
+        )
+        self.add_item(self.description_input)
+
+        self.sponsor_input = discord.ui.InputText(
+            label="Sponsor Mention / Name (Optional)",
+            placeholder="e.g. @DK or DK (Leave blank if selected in command option)",
+            style=discord.InputTextStyle.short,
+            required=False,
+            max_length=100,
+        )
+        self.add_item(self.sponsor_input)
+
+        self.duration_input = discord.ui.InputText(
+            label="Duration (e.g. 1h, 12h, 1d, 3d)",
+            placeholder="24h",
+            value="24h",
+            style=discord.InputTextStyle.short,
+            required=True,
+            max_length=20,
+        )
+        self.add_item(self.duration_input)
+
+        self.winners_input = discord.ui.InputText(
+            label="Number of Winners",
+            placeholder="1",
+            value="1",
+            style=discord.InputTextStyle.short,
+            required=True,
+            max_length=5,
+        )
+        self.add_item(self.winners_input)
+
+        self.image_url_input = discord.ui.InputText(
+            label="Image / Banner URL (Optional)",
+            placeholder="https://... (Optional banner image URL)",
+            style=discord.InputTextStyle.short,
+            required=False,
+        )
+        self.add_item(self.image_url_input)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+
+        prize = self.prize_input.value.strip()
+        description = self.description_input.value.strip() if self.description_input.value else None
+        sponsor_text = self.sponsor_input.value.strip() if self.sponsor_input.value else None
+        duration_str = self.duration_input.value.strip()
+        image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
+
+        sponsor_str = self.sponsor_user.mention if self.sponsor_user else (sponsor_text or interaction.user.mention)
+
+        delta = parse_duration(duration_str)
+        if not delta:
+            await interaction.followup.send(
+                "❌ Invalid duration format. Please use formats like `30m`, `1h`, `12h`, `1d`, or `3d`.",
+                ephemeral=True,
+            )
+            return
+
+        try:
+            winner_count = int(self.winners_input.value.strip())
+            if winner_count < 1:
+                winner_count = 1
+        except ValueError:
+            winner_count = 1
+
+        # Resolve target channel
+        target = self.target_channel
+        if not target and interaction.guild:
+            target = get_active_giveaways_channel(interaction.guild)
+        if not target:
+            target = interaction.channel
+
+        if not target or not isinstance(target, discord.TextChannel):
+            await interaction.followup.send("❌ Target giveaway channel not found or inaccessible.", ephemeral=True)
+            return
+
+        end_ts = int((datetime.now(timezone.utc) + delta).timestamp())
+
+        desc_body = f"### 🏆 Prize: **{prize}**\n\n"
+        if description:
+            desc_body += f"{description}\n\n"
+        desc_body += (
+            f"• **Executive Host:** {interaction.user.mention}\n"
+            f"• **Generous Sponsor:** {sponsor_str}\n"
+            f"• **Victor(s):** {winner_count}\n"
+            f"• **Duration:** Ends <t:{end_ts}:F> (<t:{end_ts}:R>)\n\n"
+            "👉 **How to Enter:** Click the 🎉 reaction or button below to participate!"
+        )
+
+        embed = discord.Embed(
+            title="🎁  IMPERIAL GIVEAWAY ANNOUNCEMENT  🎁",
+            description=desc_body,
+            colour=0xC9A84C,
+            timestamp=datetime.now(timezone.utc),
+        )
+
+        if interaction.guild and interaction.guild.icon:
+            embed.set_thumbnail(url=interaction.guild.icon.url)
+        embed.set_footer(
+            text="The Richmen's Estate · The Prize Room",
+            icon_url=interaction.guild.icon.url if interaction.guild and interaction.guild.icon else None,
+        )
+
+        file = None
+        if self.image_file:
+            try:
+                file = await self.image_file.to_file()
+                embed.set_image(url=f"attachment://{file.filename}")
+            except Exception as e:
+                log.warning(f"  ⚠️  Giveaways       : Could not convert image attachment — {e}")
+        elif image_url:
+            embed.set_image(url=image_url)
+
+        content = get_giveaway_ping_role(interaction.guild, self.target_role)
+        view = GiveawayView(cog=self.cog, prize=prize, winner_count=winner_count, host_id=interaction.user.id)
+
+        try:
+            kwargs = {
+                "content": content,
+                "embed": embed,
+                "view": view,
+                "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=True),
+            }
+            if file:
+                kwargs["file"] = file
+
+            msg = await target.send(**kwargs)
+            await msg.add_reaction("🎉")
+
+            self.cog._active[msg.id] = {
+                "prize": prize,
+                "winners": winner_count,
+                "host": interaction.user,
+                "sponsor": sponsor_str,
+                "end_time": end_ts,
+                "channel_id": target.id,
+            }
+
+            await interaction.followup.send(f"✅ Giveaway started in {target.mention}!", ephemeral=True)
+
+            self.cog.bot.loop.create_task(
+                self.cog._end_giveaway(msg, prize, winner_count, interaction.user, delta)
+            )
+            log.info(f"  🎉  Giveaways       : @{interaction.user.name} started giveaway '{prize}' ({duration_str}) in #{target.name}")
+        except discord.Forbidden:
+            log.error(f"  ❌  Command Failed  : /giveaway start by @{interaction.user.name} — Bot lacks permission to post in #{target.name}")
+            await interaction.followup.send("❌ Missing permissions to post in target channel.", ephemeral=True)
+        except Exception as e:
+            log.error(f"  ❌  Command Failed  : /giveaway start by @{interaction.user.name} — {e}")
+            await interaction.followup.send(f"❌ Failed to start giveaway: {e}", ephemeral=True)
+
+
 class GiveawayCog(commands.Cog):
     """
     Giveaway Command Group:
-    - /giveaway start <prize> <duration> [winners] [channel]
-    - /giveaway roll [message_id] [winners]
-    - /giveaway reroll <message_id>
-    - /giveaway list
+    - /giveaway start
     """
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
         self._active: dict[int, dict] = {}  # message_id: data
 
-    giveaway_group = discord.SlashCommandGroup("giveaway", "Manage server giveaways. Staff only.")
+    giveaway_group = discord.SlashCommandGroup("giveaway", "Manage server giveaways. Moderator+ only.")
 
     @giveaway_group.command(
         name="start",
-        description="Launch an official server giveaway in #active-giveaways. Staff only.",
+        description="Launch an official server giveaway via interactive modal form. Moderator+ only.",
     )
-    @is_staff()
+    @is_moderator()
     async def start(
         self,
         ctx: discord.ApplicationContext,
-        prize: discord.Option(str, "Prize description", required=True),
-        duration: discord.Option(str, "Duration (e.g. 1h, 12h, 1d, 3d)", required=True),
-        winners: discord.Option(int, "Number of winners (default: 1)", required=False, default=1),
-        channel: discord.Option(discord.TextChannel, "Target channel (default: #active-giveaways)", required=False),
+        image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
+        sponsor: discord.Option(discord.Member, "Sponsor / Donator of the giveaway (optional)", required=False, default=None),
+        role_to_ping: discord.Option(discord.Role, "Role to ping (optional)", required=False, default=None),
+        channel: discord.Option(discord.TextChannel, "Target channel (default: #active-giveaways)", required=False, default=None),
     ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        target = channel or get_active_giveaways_channel(ctx.guild) or ctx.channel
-        delta = parse_duration(duration)
-        if not delta:
-            await ctx.respond("❌ Invalid duration format. Use e.g. `1h`, `12h`, `1d`, `3d`.", ephemeral=True)
-            return
-
-        end_ts = int((datetime.now(timezone.utc) + delta).timestamp())
-
-        embed = discord.Embed(
-            title="🎁  IMPERIAL GIVEAWAY ANNOUNCEMENT  🎁",
-            description=(
-                f"### 🏆 Prize: **{prize}**\n\n"
-                f"• **Victor(s):** {winners}\n"
-                f"• **Executive Host:** {ctx.author.mention}\n"
-                f"• **Duration:** Ends <t:{end_ts}:F> (<t:{end_ts}:R>)\n\n"
-                "👉 **How to Enter:** Click the 🎉 reaction below to participate!"
-            ),
-            colour=0xC9A84C,
-            timestamp=datetime.now(timezone.utc),
-        )
-        if ctx.guild.icon:
-            embed.set_thumbnail(url=ctx.guild.icon.url)
-        embed.set_footer(text="The Richmen's Estate · The Prize Room", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
-
-        msg = await target.send(embed=embed)
-        await msg.add_reaction("🎉")
-
-        self._active[msg.id] = {
-            "prize": prize,
-            "winners": winners,
-            "host": ctx.author,
-            "end_time": end_ts,
-            "channel_id": target.id,
-        }
-
-        await ctx.respond(f"✅ Giveaway started in {target.mention}!", ephemeral=True)
-
-        # Schedule end
-        self.bot.loop.create_task(
-            self._end_giveaway(msg, prize, winners, ctx.author, delta)
-        )
-        log.info(f"  🎉  Giveaways       : @{ctx.author.name} started giveaway '{prize}' ({duration}) in #{target.name}")
+        modal = GiveawayModal(cog=self, target_channel=channel, target_role=role_to_ping, image_file=image, sponsor_user=sponsor)
+        await ctx.send_modal(modal)
 
     async def _end_giveaway(
         self,
@@ -259,7 +510,8 @@ class GiveawayCog(commands.Cog):
             colour=0x555555,
         )
         ended_embed.set_footer(text="The Richmen's Estate · The Prize Room", icon_url=host.guild.icon.url if getattr(host, "guild", None) and host.guild.icon else None)
-        await msg.edit(embed=ended_embed)
+        concluded_view = ConcludedGiveawayView(cog=self, prize=prize, winner_count=winner_count)
+        await msg.edit(embed=ended_embed, view=concluded_view)
 
         # Support ticket mention for prize claiming
         support_ch = host.guild.get_channel(config.Channels.SUPPORT) if getattr(host, "guild", None) else None
@@ -276,109 +528,73 @@ class GiveawayCog(commands.Cog):
                     f"• **Instructions:** Open an official request ticket in {ticket_mention} to collect your prize from {host.mention}."
                 ),
                 colour=0xC9A84C,
-            )
+            ),
         )
 
         # Post permanent victory ledger to #past-winners
+        data = self._active.get(msg.id, {})
+        sponsor_str = data.get("sponsor") or host.mention
         if getattr(host, "guild", None):
-            await post_victory_ledger(host.guild, prize, winners, host, giveaway_msg=msg)
+            await post_victory_ledger(host.guild, prize, winners, host, giveaway_msg=msg, sponsor=sponsor_str)
 
         self._active.pop(msg.id, None)
         log.info(f"  🎉  Giveaways       : Giveaway concluded — '{prize}' won by {[w.name for w in winners]}")
 
-    # ── /giveaway roll ────────────────────────────────────────
-
-    @giveaway_group.command(
-        name="roll",
-        description="Roll and pick the winner for an active giveaway, then post to #past-winners. Staff only.",
-    )
-    @is_staff()
-    async def roll(
+    async def _trigger_roll_from_ui(
         self,
-        ctx: discord.ApplicationContext,
-        message_id: discord.Option(str, "Message ID of the giveaway (leave empty for latest active)", required=False, default=None),
-        winners: discord.Option(int, "Number of winners to pick (leave empty for default)", required=False, default=None),
+        interaction: discord.Interaction,
+        msg: discord.Message,
+        prize: str,
+        winner_count: int,
+        btn_entrants: set[int],
     ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        target_ch = get_active_giveaways_channel(ctx.guild) or ctx.channel
-        msg: discord.Message | None = None
-
-        if message_id:
-            try:
-                msg = await target_ch.fetch_message(int(message_id))
-            except (discord.NotFound, discord.HTTPException, ValueError):
-                if target_ch.id != ctx.channel.id:
-                    try:
-                        msg = await ctx.channel.fetch_message(int(message_id))
-                        target_ch = ctx.channel
-                    except Exception:
-                        msg = None
-            if not msg:
-                await ctx.respond(f"❌ Could not find giveaway message `{message_id}` in {target_ch.mention}.", ephemeral=True)
-                return
-        else:
-            # Auto-detect latest open giveaway message in #active-giveaways
-            if self._active:
-                latest_id = list(self._active.keys())[-1]
-                try:
-                    msg = await target_ch.fetch_message(latest_id)
-                except Exception:
-                    msg = None
-
-            if not msg:
-                # Scan recent messages in channel for an active giveaway
-                async for candidate in target_ch.history(limit=25):
-                    if candidate.author.id == self.bot.user.id and candidate.embeds:
-                        title = candidate.embeds[0].title or ""
-                        if "GIVEAWAY" in title.upper() and "CONCLUDED" not in title.upper() and "ENDED" not in title.upper():
-                            msg = candidate
-                            break
-
-        if not msg:
-            await ctx.respond(f"❌ No active giveaways found to roll in {target_ch.mention}. Please specify `message_id`.", ephemeral=True)
-            return
-
-        # Determine prize and winner count
+        """Roll giveaway winner(s) directly from UI button click."""
         data = self._active.get(msg.id, {})
-        prize = data.get("prize") or _extract_prize_from_embed(msg)
-        winner_count = winners or data.get("winners") or 1
+        sponsor_str = data.get("sponsor") or interaction.user.mention
 
-        # Collect valid non-bot entrants who reacted with 🎉
-        entrants = []
+        entrants_map: dict[int, discord.Member | discord.User] = {}
         for reaction in msg.reactions:
             if str(reaction.emoji) == "🎉":
                 async for user in reaction.users():
                     if not user.bot:
-                        entrants.append(user)
+                        entrants_map[user.id] = user
+
+        for user_id in btn_entrants:
+            if user_id not in entrants_map and interaction.guild:
+                member = interaction.guild.get_member(user_id)
+                if member and not member.bot:
+                    entrants_map[user_id] = member
+
+        entrants = list(entrants_map.values())
 
         if not entrants:
-            await ctx.respond(f"❌ No valid entrants found on giveaway for **{prize}** (Message ID: `{msg.id}`).", ephemeral=True)
+            await interaction.followup.send(f"❌ No valid entrants found on giveaway for **{prize}**.", ephemeral=True)
             return
 
         selected_winners = random.sample(entrants, min(winner_count, len(entrants)))
         winner_mentions = " ".join(w.mention for w in selected_winners)
 
-        # Update original embed in #active-giveaways
         ended_embed = discord.Embed(
             title="🎁  GIVEAWAY CONCLUDED  🎁",
             description=(
                 f"### 🏆 Prize: **{prize}**\n\n"
                 f"• **Victor(s):** {winner_mentions}\n"
-                f"• **Executive Host:** {ctx.author.mention}\n"
-                f"• **Status:** Concluded by Roll\n"
+                f"• **Executive Host:** {interaction.user.mention}\n"
+                f"• **Generous Sponsor:** {sponsor_str}\n"
+                f"• **Status:** Concluded via Button Roll\n"
             ),
             colour=0x555555,
         )
-        if ctx.guild.icon:
-            ended_embed.set_footer(text="The Richmen's Estate · The Prize Room", icon_url=ctx.guild.icon.url)
-        await msg.edit(embed=ended_embed)
+        if interaction.guild and interaction.guild.icon:
+            ended_embed.set_footer(text="The Richmen's Estate · The Prize Room", icon_url=interaction.guild.icon.url)
 
-        # Celebration broadcast in #active-giveaways
-        support_ch = ctx.guild.get_channel(config.Channels.SUPPORT)
+        concluded_view = ConcludedGiveawayView(cog=self, prize=prize, winner_count=winner_count)
+        await msg.edit(embed=ended_embed, view=concluded_view)
+
+        support_ch = interaction.guild.get_channel(config.Channels.SUPPORT) if interaction.guild else None
         ticket_mention = support_ch.mention if support_ch else "#open-a-request"
 
-        await target_ch.send(
+        await msg.channel.send(
             content=f"🎉 Congratulations {winner_mentions}! You won **{prize}**!",
             embed=discord.Embed(
                 title="🏆  GIVEAWAY VICTORIOUS CELEBRATION  🏆",
@@ -386,50 +602,31 @@ class GiveawayCog(commands.Cog):
                     f"A grand salute to our victor(s): {winner_mentions}!\n\n"
                     f"• **Prize:** `{prize}`\n"
                     f"• **Claim Window:** 48 Hours\n"
-                    f"• **Instructions:** Open an official request ticket in {ticket_mention} to collect your prize from {ctx.author.mention}."
+                    f"• **Instructions:** Open an official request ticket in {ticket_mention} to collect your prize from {interaction.user.mention}."
                 ),
                 colour=0xC9A84C,
             ),
         )
 
-        # Record into #past-winners
-        posted = await post_victory_ledger(ctx.guild, prize, selected_winners, ctx.author, giveaway_msg=msg)
-        past_winners_ch = get_past_winners_channel(ctx.guild)
-        ledger_note = f"and recorded in {past_winners_ch.mention}" if posted and past_winners_ch else "in active channel"
+        if interaction.guild:
+            posted = await post_victory_ledger(interaction.guild, prize, selected_winners, interaction.user, giveaway_msg=msg, sponsor=sponsor_str)
+            past_winners_ch = get_past_winners_channel(interaction.guild)
+            ledger_note = f"and recorded in {past_winners_ch.mention}" if posted and past_winners_ch else "in active channel"
+        else:
+            ledger_note = ""
 
         self._active.pop(msg.id, None)
-        await ctx.respond(f"✅ Successfully rolled **{prize}**! Victor(s): {winner_mentions} announced in {target_ch.mention} {ledger_note}.", ephemeral=True)
-        log.info(f"  🎉  Giveaways       : @{ctx.author.name} rolled giveaway '{prize}' — won by {[w.name for w in selected_winners]}")
+        await interaction.followup.send(f"✅ Successfully rolled **{prize}**! Victor(s): {winner_mentions} announced {ledger_note}.", ephemeral=True)
+        log.info(f"  🎉  Giveaways       : @{interaction.user.name} rolled giveaway '{prize}' via UI — won by {[w.name for w in selected_winners]}")
 
-    # ── /giveaway reroll ──────────────────────────────────────
-
-    @giveaway_group.command(name="reroll", description="Reroll a giveaway winner and update #past-winners. Staff only.")
-    @is_staff()
-    async def reroll(
+    async def _trigger_reroll_from_ui(
         self,
-        ctx: discord.ApplicationContext,
-        message_id: discord.Option(str, "Message ID of the giveaway", required=True),
+        interaction: discord.Interaction,
+        msg: discord.Message,
+        prize: str,
+        winner_count: int,
     ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        target_ch = get_active_giveaways_channel(ctx.guild) or ctx.channel
-        msg = None
-        try:
-            msg = await target_ch.fetch_message(int(message_id))
-        except (discord.NotFound, discord.HTTPException, ValueError):
-            if target_ch.id != ctx.channel.id:
-                try:
-                    msg = await ctx.channel.fetch_message(int(message_id))
-                    target_ch = ctx.channel
-                except Exception:
-                    msg = None
-
-        if not msg:
-            ctx.action_denied = True
-            log.warning(f"  ⚠️  Giveaways       : /giveaway reroll by @{ctx.author.name} — Message ID {message_id} not found in #{target_ch.name}")
-            await ctx.respond(f"❌ Could not find message `{message_id}` in {target_ch.mention}.", ephemeral=True)
-            return
-
+        """Reroll a new giveaway winner directly from UI button click."""
         entrants = []
         for reaction in msg.reactions:
             if str(reaction.emoji) == "🎉":
@@ -438,83 +635,34 @@ class GiveawayCog(commands.Cog):
                         entrants.append(user)
 
         if not entrants:
-            ctx.action_denied = True
-            log.warning(f"  ⚠️  Giveaways       : /giveaway reroll by @{ctx.author.name} — No valid entrants found")
-            await ctx.respond("❌ No valid entrants found on that giveaway.", ephemeral=True)
+            await interaction.followup.send(f"❌ No valid entrants found on giveaway for **{prize}**.", ephemeral=True)
             return
 
-        prize = _extract_prize_from_embed(msg)
-        winner = random.choice(entrants)
-        support_ch = ctx.guild.get_channel(config.Channels.SUPPORT)
+        selected_winners = random.sample(entrants, min(winner_count, len(entrants)))
+        winner_mentions = " ".join(w.mention for w in selected_winners)
+
+        support_ch = interaction.guild.get_channel(config.Channels.SUPPORT) if interaction.guild else None
         ticket_mention = support_ch.mention if support_ch else "#open-a-request"
 
-        reroll_embed = discord.Embed(
-            title="🎲  GIVEAWAY REROLLED — NEW WINNER!  🎉",
-            description=(
-                f"Congratulations {winner.mention}! You have been selected as the new winner!\n\n"
-                f"• **Prize:** `{prize}`\n"
-                f"• **Rerolled By:** {ctx.author.mention}\n"
-                f"• **Giveaway Bulletin:** [Jump to Giveaway]({msg.jump_url})\n\n"
-                f"🎟️ Please open an official claim ticket in {ticket_mention} to collect your prize."
+        await msg.channel.send(
+            content=f"🔄 Reroll Winner: Congratulations {winner_mentions}! You won **{prize}**!",
+            embed=discord.Embed(
+                title="🏆  GIVEAWAY REROLL VICTORIOUS CELEBRATION  🏆",
+                description=(
+                    f"A new victor has emerged: {winner_mentions}!\n\n"
+                    f"• **Prize:** `{prize}`\n"
+                    f"• **Claim Window:** 48 Hours\n"
+                    f"• **Instructions:** Open an official request ticket in {ticket_mention} to collect your prize from {interaction.user.mention}."
+                ),
+                colour=0xF39C12,
             ),
-            colour=0xC9A84C,
-            timestamp=datetime.now(timezone.utc),
         )
-        reroll_embed.set_footer(text="The Richmen's Estate · The Prize Room")
 
-        await target_ch.send(content=f"🎉 **New Winner Rerolled:** {winner.mention}!", embed=reroll_embed)
+        if interaction.guild:
+            await post_victory_ledger(interaction.guild, prize, selected_winners, interaction.user, giveaway_msg=msg, reroll=True)
 
-        # Update #past-winners
-        await post_victory_ledger(ctx.guild, prize, [winner], ctx.author, giveaway_msg=msg, reroll=True)
-
-        await ctx.respond(f"✅ Rerolled! New winner {winner.mention} announced in {target_ch.mention} and logged to #past-winners.", ephemeral=True)
-        log.info(f"  🎉  Giveaways       : @{ctx.author.name} rerolled giveaway in #{target_ch.name} — new winner @{winner.name}")
-
-    # ── /giveaway list ────────────────────────────────────────
-
-    @giveaway_group.command(
-        name="list",
-        description="View all currently active giveaways in #active-giveaways.",
-    )
-    async def list_giveaways(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=False)
-
-        target_ch = get_active_giveaways_channel(ctx.guild)
-        active_items = []
-
-        for msg_id, data in self._active.items():
-            prize = data.get("prize", "Imperial Prize")
-            ends_at = data.get("ends_at")
-            ends_str = f"<t:{int(ends_at.timestamp())}:R>" if ends_at else "Active"
-            jump_url = f"https://discord.com/channels/{ctx.guild.id}/{data.get('channel_id', target_ch.id if target_ch else 0)}/{msg_id}"
-            active_items.append(f"• **{prize}** — Ends {ends_str} ➔ [Enter Giveaway]({jump_url})")
-
-        embed = discord.Embed(
-            title="🎁  ACTIVE COMMUNITY GIVEAWAYS  🎁",
-            colour=0xC9A84C,
-            timestamp=datetime.now(timezone.utc),
-        )
-        if active_items:
-            embed.description = (
-                "*The following giveaways are currently open for entry in The Prize Room:*\n\n"
-                + "\n".join(active_items)
-                + "\n\n━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"👉 Visit {target_ch.mention if target_ch else '#active-giveaways'} and react with 🎉 to participate!"
-            )
-        else:
-            rules_ch = get_giveaway_rules_channel(ctx.guild)
-            rules_mention = rules_ch.mention if rules_ch else "#terms-of-entry"
-            embed.description = (
-                "*There are currently no active community giveaways running.*\n\n"
-                f"Keep an eye on {target_ch.mention if target_ch else '#active-giveaways'} for new drops, "
-                f"and review the official entry bylaws in {rules_mention}!"
-            )
-
-        if ctx.guild.icon:
-            embed.set_thumbnail(url=ctx.guild.icon.url)
-        embed.set_footer(text="The Richmen's Estate · The Prize Room")
-        await ctx.respond(embed=embed)
-
+        await interaction.followup.send(f"✅ Successfully rerolled **{prize}**! New victor(s): {winner_mentions}.", ephemeral=True)
+        log.info(f"  🎉  Giveaways       : @{interaction.user.name} rerolled giveaway '{prize}' via UI — won by {[w.name for w in selected_winners]}")
 
 def setup(bot: discord.Bot):
     bot.add_cog(GiveawayCog(bot))

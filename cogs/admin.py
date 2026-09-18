@@ -78,42 +78,84 @@ async def post_incident(guild: discord.Guild, embed: discord.Embed) -> None:
         log.warning("  ⚠️  Audit Logs      : Could not locate incident logs channel to post audit record")
 
 
-class AdminCog(commands.Cog):
+def get_announcement_ping_role(guild: discord.Guild | None, target_role: discord.Role | None = None) -> str | None:
+    """Find the announcement notification role ping or default to Announcements / Gentlemen."""
+    if target_role:
+        return target_role.mention
 
-    def __init__(self, bot: discord.Bot):
-        self.bot = bot
+    ping_role_id = getattr(config.Roles, "PING_ANNOUNCEMENTS", None) or getattr(config.Roles, "GENTLEMEN", None)
+    if ping_role_id and guild:
+        role = guild.get_role(ping_role_id)
+        if role:
+            return role.mention
+        return f"<@&{ping_role_id}>"
 
-    # ── /announce ─────────────────────────────────────────────
+    if guild:
+        for role in guild.roles:
+            clean = role.name.lower()
+            if "announcement" in clean:
+                return role.mention
 
-    @discord.slash_command(
-        name="announce",
-        description="Post a formal announcement. Soldier+ only.",
-        default_member_permissions=discord.Permissions(mention_everyone=True),
-    )
-    @is_staff()
-    async def announce(
+    return None
+
+
+class AnnouncementModal(discord.ui.Modal):
+    """Interactive modal for composing server announcements."""
+    def __init__(
         self,
-        ctx: discord.ApplicationContext,
-        title: discord.Option(str, "Announcement title", required=True),
-        message: discord.Option(str, "Announcement body", required=True),
-        ping_everyone: discord.Option(bool, "Ping Gentlemen and Strangers?", required=False, default=False),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
+        target_channel: discord.TextChannel | None = None,
+        target_role: discord.Role | None = None,
+        image_file: discord.Attachment | None = None,
+    ):
+        super().__init__(title="Post Server Announcement")
+        self.target_channel = target_channel
+        self.target_role = target_role
+        self.image_file = image_file
 
-        target_ch_id = config.Channels.ANNOUNCEMENTS
-        if not target_ch_id:
-            await ctx.respond("❌ Announcements channel is not configured in config.", ephemeral=True)
-            return
+        self.title_input = discord.ui.InputText(
+            label="Announcement Title",
+            placeholder="Enter announcement title...",
+            style=discord.InputTextStyle.short,
+            required=True,
+            max_length=256,
+        )
+        self.add_item(self.title_input)
 
-        target = ctx.guild.get_channel(target_ch_id)
+        self.message_input = discord.ui.InputText(
+            label="Announcement Content",
+            placeholder="Enter full announcement details & markdown...",
+            style=discord.InputTextStyle.paragraph,
+            required=True,
+            max_length=4000,
+        )
+        self.add_item(self.message_input)
+
+        self.image_url_input = discord.ui.InputText(
+            label="Image / Banner URL (Optional)",
+            placeholder="https://... (Optional image link if no attachment specified)",
+            style=discord.InputTextStyle.short,
+            required=False,
+        )
+        self.add_item(self.image_url_input)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+
+        title = self.title_input.value.strip()
+        message = self.message_input.value.strip()
+        image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
+
+        # Resolve channel
+        target = self.target_channel
+        if not target and interaction.guild:
+            target_ch_id = config.Channels.ANNOUNCEMENTS
+            if target_ch_id:
+                target = interaction.guild.get_channel(target_ch_id)
         if not target:
-            try:
-                target = await ctx.guild.fetch_channel(target_ch_id)
-            except Exception:
-                pass
+            target = interaction.channel
 
-        if not target:
-            await ctx.respond(f"❌ Announcements channel ({target_ch_id}) not found or inaccessible.", ephemeral=True)
+        if not target or not isinstance(target, discord.TextChannel):
+            await interaction.followup.send("❌ Target announcement channel not found or inaccessible.", ephemeral=True)
             return
 
         embed = discord.Embed(
@@ -123,27 +165,64 @@ class AdminCog(commands.Cog):
             timestamp=datetime.utcnow(),
         )
         embed.set_footer(
-            text=f"Announced by {ctx.author.display_name} · The Richmen's",
-            icon_url=ctx.author.display_avatar.url if ctx.author.display_avatar else discord.Embed.Empty,
+            text=f"Announced by {interaction.user.display_name} · The Richmen's",
+            icon_url=interaction.user.display_avatar.url if interaction.user.display_avatar else discord.Embed.Empty,
         )
 
-        content = None
-        if ping_everyone:
-            target_role = config.Roles.PING_ANNOUNCEMENTS or config.Roles.GENTLEMEN
-            content = f"<@&{target_role}>" if target_role else "@Announcements"
+        file = None
+        if self.image_file:
+            try:
+                file = await self.image_file.to_file()
+                embed.set_image(url=f"attachment://{file.filename}")
+            except Exception as e:
+                log.warning(f"  ⚠️  Staff Action    : Could not convert image attachment — {e}")
+        elif image_url:
+            embed.set_image(url=image_url)
+
+        content = get_announcement_ping_role(interaction.guild, self.target_role)
 
         try:
-            await target.send(
-                content=content,
-                embed=embed,
-                allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=True)
-            )
-            await ctx.respond(f"✅ Announcement posted to {target.mention}.", ephemeral=True)
-            log.info(f"  🛠️  Staff Action    : @{ctx.author.name} posted announcement to #{target.name}: '{title}'")
+            kwargs = {
+                "content": content,
+                "embed": embed,
+                "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=True),
+            }
+            if file:
+                kwargs["file"] = file
+
+            await target.send(**kwargs)
+            await interaction.followup.send(f"✅ Announcement posted to {target.mention}.", ephemeral=True)
+            log.info(f"  🛠️  Staff Action    : @{interaction.user.name} posted announcement to #{target.name}: '{title}'")
         except discord.Forbidden:
-            ctx.action_denied = True
-            log.error(f"  ❌  Command Failed  : /announce by @{ctx.author.name} — Bot lacks permission to post in #{target.name}")
-            await ctx.respond("❌ Missing permissions to post in that channel.", ephemeral=True)
+            log.error(f"  ❌  Command Failed  : /announce by @{interaction.user.name} — Bot lacks permission to post in #{target.name}")
+            await interaction.followup.send("❌ Missing permissions to post in target channel.", ephemeral=True)
+        except Exception as e:
+            log.error(f"  ❌  Command Failed  : /announce by @{interaction.user.name} — {e}")
+            await interaction.followup.send(f"❌ Failed to post announcement: {e}", ephemeral=True)
+
+
+class AdminCog(commands.Cog):
+
+    def __init__(self, bot: discord.Bot):
+        self.bot = bot
+
+    # ── /announce ─────────────────────────────────────────────
+
+    @discord.slash_command(
+        name="announce",
+        description="Post a formal announcement via interactive modal form. Soldier+ only.",
+        default_member_permissions=discord.Permissions(mention_everyone=True),
+    )
+    @is_staff()
+    async def announce(
+        self,
+        ctx: discord.ApplicationContext,
+        image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
+        role_to_ping: discord.Option(discord.Role, "Role to ping in announcement (optional)", required=False, default=None),
+        channel: discord.Option(discord.TextChannel, "Target channel (default: #announcements)", required=False, default=None),
+    ) -> None:
+        modal = AnnouncementModal(target_channel=channel, target_role=role_to_ping, image_file=image)
+        await ctx.send_modal(modal)
 
     # ── /lock ─────────────────────────────────────────────────
 
