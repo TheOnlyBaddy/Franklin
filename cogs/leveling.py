@@ -567,13 +567,14 @@ class LevelingCog(commands.Cog):
         ctx: discord.ApplicationContext,
         action: discord.Option(
             str,
-            "Action to perform (give, setlevel, reset, syncall, multiplier, status, ignore, ignorelist)",
+            "Action to perform",
             choices=[
                 "give",
                 "setlevel",
                 "reset",
                 "syncall",
-                "multiplier",
+                "global_multiplier",
+                "channel_multiplier",
                 "status",
                 "ignore",
                 "ignorelist",
@@ -583,11 +584,11 @@ class LevelingCog(commands.Cog):
         member: discord.Option(discord.Member, "Target member (for give, setlevel, reset)", required=False, default=None) = None,
         amount: discord.Option(int, "Amount of XP to award (for give)", required=False, default=None) = None,
         level: discord.Option(int, "Target level 0-40 (for setlevel)", required=False, default=None) = None,
-        multiplier: discord.Option(float, "XP multiplier value e.g. 2.0 (for multiplier)", required=False, default=None) = None,
-        duration_minutes: discord.Option(int, "Event duration in minutes (for global multiplier)", required=False, default=60) = 60,
+        multiplier: discord.Option(float, "XP multiplier value e.g. 2.0 (for global_multiplier or channel_multiplier)", required=False, default=None) = None,
+        duration_minutes: discord.Option(int, "Event duration in minutes (for global_multiplier)", required=False, default=60) = 60,
         channel: discord.Option(
             discord.abc.GuildChannel,
-            "Target channel (for ignore or per-channel multiplier)",
+            "Target channel (for channel_multiplier or ignore)",
             channel_types=[
                 discord.ChannelType.text,
                 discord.ChannelType.voice,
@@ -764,24 +765,12 @@ class LevelingCog(commands.Cog):
             )
             log.info(f"{ctx.author} ran /xp action:syncall — synchronized {synced_count} members")
 
-        # 5. ACTION: MULTIPLIER
-        elif action == "multiplier":
+        # 5. ACTION: GLOBAL MULTIPLIER
+        elif action in ("global_multiplier", "multiplier") and not channel:
             if multiplier is None:
                 await ctx.respond("❌ Please specify **`multiplier`** (e.g. 2.0 for double XP, 1.0 to reset).", ephemeral=True)
                 return
 
-            # Per-Channel Multiplier
-            if channel:
-                if multiplier <= 1.0 or multiplier <= 0:
-                    XPEventsCog._channel_multipliers.pop(channel.id, None)
-                    await ctx.respond(f"✅ XP multiplier removed from {channel.mention} (reset to 1.0x).", ephemeral=True)
-                else:
-                    XPEventsCog._channel_multipliers[channel.id] = multiplier
-                    await ctx.respond(f"⚡ {channel.mention} now has a **{multiplier}x** XP multiplier!", ephemeral=True)
-                log.info(f"{ctx.author} set channel XP multiplier for #{channel.name} to {multiplier}x")
-                return
-
-            # Global Server-wide Multiplier
             if multiplier <= 1.0:
                 set_xp_multiplier(1.0, datetime.now(timezone.utc))
                 await ctx.respond("✅ Global XP multiplier has been reset to **1.0x**.", ephemeral=True)
@@ -797,6 +786,23 @@ class LevelingCog(commands.Cog):
                 ephemeral=True,
             )
             log.info(f"{ctx.author} set global XP multiplier to {multiplier}x for {dur}m")
+
+        # 6. ACTION: CHANNEL MULTIPLIER
+        elif action == "channel_multiplier" or (action in ("global_multiplier", "multiplier") and channel):
+            if not channel:
+                await ctx.respond("❌ Please specify the **`channel`** for `/xp action:channel_multiplier`.", ephemeral=True)
+                return
+            if multiplier is None:
+                await ctx.respond("❌ Please specify **`multiplier`** (e.g. 2.0 for double XP, 1.0 to reset).", ephemeral=True)
+                return
+
+            if multiplier <= 1.0 or multiplier <= 0:
+                XPEventsCog._channel_multipliers.pop(channel.id, None)
+                await ctx.respond(f"✅ XP multiplier removed from {channel.mention} (reset to 1.0x).", ephemeral=True)
+            else:
+                XPEventsCog._channel_multipliers[channel.id] = multiplier
+                await ctx.respond(f"⚡ {channel.mention} now has a **{multiplier}x** XP multiplier!", ephemeral=True)
+            log.info(f"{ctx.author} set channel XP multiplier for #{channel.name} to {multiplier}x")
 
         # 6. ACTION: STATUS
         elif action == "status":
