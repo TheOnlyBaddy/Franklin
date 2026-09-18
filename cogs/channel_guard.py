@@ -1,9 +1,5 @@
-# ============================================================
-#  FRANKLIN DISCORD BOT — cogs/channel_guard.py
-#  Channel Restriction Guard for Third-Party Bots & Games
-# ============================================================
-
 import os
+import re
 import logging
 import discord
 from discord.ext import commands
@@ -18,7 +14,6 @@ GUARD_PREFIXES = (
 )
 
 # Mapping of prefix/bot to dedicated channel settings
-# Format: "prefix_or_trigger": ("env_var", "name_keyword", "display_name")
 BOT_CHANNEL_MAP = {
     "pls": ("CHANNEL_DANK_MEMER", "dank-memer", "#dank-memer"),
     "owo": ("CHANNEL_OWO", "owo", "#owo"),
@@ -36,13 +31,99 @@ class ChannelGuardCog(commands.Cog):
     """
     Franklin Channel Guard:
     - Monitors third-party bot command triggers across channels.
-    - If a member uses a third-party command outside its assigned lounge, Franklin auto-cleans the message and alerts them that it will only work in its dedicated channel.
-    - Allows commands to pass through cleanly inside assigned channels.
+    - Enforces Media-Only rules for clip, video, photo, and showcase channels (#vinewood-reels, #radiant-vault, #craft-and-builds, #media-archive).
+    - Auto-deletes text-only messages in media channels and prompts members to chat inside clip threads.
     """
+
+    MEDIA_KEYWORDS = (
+        "reels", "clips", "media-archive", "media-gallery",
+        "game-clips", "craft-and-builds", "radiant-vault",
+        "vinewood-reels", "gta-media", "valo-media", "mc-media"
+    )
+
+    MEDIA_DOMAINS = (
+        "youtube.com", "youtu.be", "medal.tv", "streamable.com", "twitch.tv",
+        "tiktok.com", "vimeo.com", "twitter.com", "x.com", "giphy.com",
+        "tenor.com", "imgur.com", "cdn.discordapp.com", "media.discordapp.net"
+    )
+
+    MEDIA_EXTENSIONS = (
+        ".mp4", ".mov", ".webm", ".mkv", ".png", ".jpg", ".jpeg", ".gif", ".webp"
+    )
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
         self.blocked_count = 0
+        self.media_blocked_count = 0
+
+    def _is_media_channel(self, channel: discord.abc.GuildChannel) -> bool:
+        """Return True if channel is a dedicated media/clips channel (and not a thread)."""
+        if isinstance(channel, discord.Thread):
+            return False
+        ch_name = getattr(channel, "name", "").lower()
+        return any(kw in ch_name for kw in self.MEDIA_KEYWORDS)
+
+    async def _handle_media_channel(self, message: discord.Message) -> None:
+        """Enforce media-only constraint on messages in clip & media channels."""
+        has_attachment = bool(message.attachments)
+        content_lower = message.content.lower()
+
+        has_media_link = False
+        if "http://" in content_lower or "https://" in content_lower:
+            urls = re.findall(r'https?://[^\s<>"]+|www\.[^\s<>"]+', content_lower)
+            for u in urls:
+                if any(domain in u for domain in self.MEDIA_DOMAINS) or any(
+                    u.endswith(ext) or (ext + "?") in u for ext in self.MEDIA_EXTENSIONS
+                ):
+                    has_media_link = True
+                    break
+
+        if not (has_attachment or has_media_link):
+            self.media_blocked_count += 1
+            log.info(
+                f"  🚫  Media Guard     : Removed text-only message by @{message.author} in #{message.channel.name}"
+            )
+            try:
+                if message.channel.permissions_for(message.guild.me).manage_messages:
+                    await message.delete()
+            except Exception as e:
+                log.debug(f"Media Guard delete notice: {e}")
+
+            embed = discord.Embed(
+                title="🎬  Media & Clips Only Channel",
+                description=(
+                    f"Hey {message.author.mention}, **#{message.channel.name}** is strictly reserved for **media, clips, and screenshots**!\n\n"
+                    "📌 **Rules for this channel:**\n"
+                    "• Messages must contain an attached video/photo or a clip link (Medal, YouTube, Streamable, etc.).\n"
+                    "• To discuss or comment on a clip, click **Create Thread** or **Reply in Thread** 💬 under the clip message!"
+                ),
+                colour=0xE74C3C,
+            )
+            embed.set_footer(text="Franklin Core · Media Channel Enforcement")
+            try:
+                await message.channel.send(embed=embed, delete_after=8)
+            except Exception as e:
+                log.debug(f"Media Guard alert notice: {e}")
+            return
+
+        # Valid Media Post — Auto Reaction & Thread Creation
+        try:
+            for emoji in ("🔥", "🎬", "🏆"):
+                await message.add_reaction(emoji)
+        except Exception:
+            pass
+
+        try:
+            author_name = message.author.display_name
+            clean_text = (message.clean_content or "Clip Discussion").replace("\n", " ")[:30].strip()
+            thread_name = f"💬 {author_name}'s Clip — {clean_text}" if clean_text else f"💬 Clip Discussion — {author_name}"
+            await message.create_thread(
+                name=thread_name[:100],
+                auto_archive_duration=1440,
+            )
+            log.info(f"  🎬  Media Guard     : Auto-created clip thread for @{message.author} in #{message.channel.name}")
+        except Exception as e:
+            log.debug(f"Notice auto-creating clip thread: {e}")
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
@@ -50,6 +131,12 @@ class ChannelGuardCog(commands.Cog):
         if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
 
+        # ── 1. Media Channel Guard ─────────────────────────────
+        if self._is_media_channel(message.channel):
+            await self._handle_media_channel(message)
+            return
+
+        # ── 2. Third-Party Bot Command Guard ───────────────────
         content = message.content.strip()
         if not content:
             return
@@ -98,7 +185,7 @@ class ChannelGuardCog(commands.Cog):
         if not is_correct_channel:
             self.blocked_count += 1
             log.warning(
-                f"🚫 [CHANNEL GUARD] Misplaced command '{content[:30]}' used by @{message.author} in #{message.channel.name} ── Restricted to {display_name}"
+                f"  🚫  Command Guard   : Misplaced command '{content[:30]}' by @{message.author} in #{message.channel.name} ── Restricted to {display_name}"
             )
 
             # Auto-delete misplaced command text from general channel
@@ -134,7 +221,7 @@ class ChannelGuardCog(commands.Cog):
         """View Channel Guard restriction stats."""
         embed = discord.Embed(
             title="🛡️  Franklin Channel Guard Status",
-            description="Active Third-Party Bot Channel Restriction Enforcement",
+            description="Active Third-Party Bot & Media Channel Restriction Enforcement",
             colour=0xC9A84C,
         )
 
@@ -144,8 +231,13 @@ class ChannelGuardCog(commands.Cog):
             inline=True,
         )
         embed.add_field(
+            name="🎬 Text-Only Clips Blocked",
+            value=f"**{self.media_blocked_count:,}** cleaned",
+            inline=True,
+        )
+        embed.add_field(
             name="🔒 Guard Status",
-            value="**ACTIVE** — Auto-cleaning misplaced commands in non-dedicated channels.",
+            value="**ACTIVE** — Auto-cleaning non-media messages & misplaced third-party commands.",
             inline=False,
         )
 
@@ -155,3 +247,4 @@ class ChannelGuardCog(commands.Cog):
 
 def setup(bot: discord.Bot):
     bot.add_cog(ChannelGuardCog(bot))
+
