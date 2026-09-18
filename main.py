@@ -37,9 +37,36 @@ def _patched_remove_ssrc(self, *, user_id: int) -> None:
 
 try:
     import discord.voice
-    discord.voice.VoiceClient._remove_ssrc = _patched_remove_ssrc
+    discord.VoiceClient._remove_ssrc = _patched_remove_ssrc
 except (AttributeError, ImportError):
     discord.VoiceClient._remove_ssrc = _patched_remove_ssrc
+
+# ── Monkey-patch: fix py-cord bug in HTTPClient session recreation ───────────
+# If the underlying aiohttp.ClientSession is closed during network reconnects or startup,
+# Py-cord fails to auto-recreate the session before calling request() or ws_connect(),
+# resulting in RuntimeError: Session is closed.
+def _patched_recreate(self) -> None:
+    session = getattr(self, "_HTTPClient__session", discord.utils.MISSING)
+    if session is discord.utils.MISSING or session is None or getattr(session, "closed", True):
+        self._HTTPClient__session = aiohttp.ClientSession(
+            connector=self.connector,
+            ws_response_class=discord.http.DiscordClientWebSocketResponse,
+        )
+
+_orig_http_request = discord.http.HTTPClient.request
+_orig_http_ws_connect = discord.http.HTTPClient.ws_connect
+
+async def _patched_http_request(self, route, *args, **kwargs):
+    self.recreate()
+    return await _orig_http_request(self, route, *args, **kwargs)
+
+async def _patched_http_ws_connect(self, url, *args, **kwargs):
+    self.recreate()
+    return await _orig_http_ws_connect(self, url, *args, **kwargs)
+
+discord.http.HTTPClient.recreate = _patched_recreate
+discord.http.HTTPClient.request = _patched_http_request
+discord.http.HTTPClient.ws_connect = _patched_http_ws_connect
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Custom exception for channel-specific command restrictions
