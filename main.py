@@ -651,7 +651,7 @@ class ArchitectBot(discord.Bot):
                     description=f"The {mention} channel is strictly reserved for live system telemetry.\nPlease run bot commands in {butler_mention}.",
                     colour=0xE74C3C,
                 )
-                log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for live status telemetry")
+                log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for live status telemetry")
             elif isinstance(original_error, ChannelRestrictionError):
                 if cmd_name == "tts":
                     embed = discord.Embed(
@@ -659,7 +659,7 @@ class ArchitectBot(discord.Bot):
                         description="The **`/tts`** command can only be used inside **Voice Channel text chats** while connected to voice.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channel text chats")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channel text chats")
                 elif "music" in cmd_name or any(
                     kw in cmd_name for kw in ("play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "leave", "records", "record")
                 ):
@@ -676,7 +676,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Music & Records commands can only be used in **Voice Channel text chats** or {mention}.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channels / {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channels / {mention}")
                 elif "squad" in cmd_name:
                     squad_ch = None
                     if config.Channels.FIND_A_SQUAD:
@@ -689,7 +689,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Squad & LFG commands can only be used in {mention}.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
                 elif any(kw in cmd_name for kw in ("stage", "qna", "qa")):
                     stage_ch = None
                     if config.Channels.ON_AIR_CHAT:
@@ -702,7 +702,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Stage & Q&A commands can only be used in {mention} or live stage channels.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
                 elif any(kw in cmd_name for kw in ("heist", "quest", "quests", "claim")):
                     lounge_ch = None
                     if config.Channels.LOUNGE:
@@ -715,7 +715,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Syndicate Quest & Heist commands can only be used in {mention} or `#off-the-record`.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
                 elif "setup" in cmd_name:
                     setup_ch = None
                     if config.Channels.SETUP_CHAT:
@@ -728,7 +728,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Setup Lounge commands can only be used in {mention} or setup showcase channels.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
                 else:
                     butler_ch = None
                     if config.Channels.BUTLER_COMMANDS:
@@ -742,7 +742,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Bot commands can only be used in the {mention} channel.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"🚫 [BLOCKED] /{cmd_name} by @{ctx.author} in #{channel_name} — Channel restricted: bot commands must be executed in {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Channel restricted: bot commands must be executed in {mention}")
             elif isinstance(original_error, StaffRestrictionError):
                 embed = permission_denied_embed(
                     command_name=cmd_name,
@@ -754,7 +754,7 @@ class ArchitectBot(discord.Bot):
                         "The Associate", "The Prospect",
                     ],
                 )
-                log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Staff only")
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Staff only")
             elif isinstance(original_error, ModeratorRestrictionError):
                 embed = permission_denied_embed(
                     command_name=cmd_name,
@@ -765,7 +765,7 @@ class ArchitectBot(discord.Bot):
                         "The Lawyer", "The Enforcer",
                     ],
                 )
-                log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Requires Moderator rank or above")
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Requires Moderator rank or above")
             elif isinstance(original_error, GodfatherRestrictionError):
                 embed = permission_denied_embed(
                     command_name=cmd_name,
@@ -773,7 +773,7 @@ class ArchitectBot(discord.Bot):
                     member=ctx.author,
                     eligible_ranks=["The Godfather"],
                 )
-                log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to The Godfather only")
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to The Godfather only")
             elif isinstance(error, discord.errors.CheckFailure) or isinstance(original_error, discord.errors.CheckFailure):
                 err_msg = str(original_error) if str(original_error) else "Required rank not met"
                 embed = permission_denied_embed(
@@ -782,14 +782,14 @@ class ArchitectBot(discord.Bot):
                     member=ctx.author,
                     extra_details=err_msg if err_msg != "Required rank not met" else None,
                 )
-                log.warning(f"🚫 [DENIED] /{cmd_name} by @{ctx.author} in #{channel_name} — Access Denied: {err_msg}")
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Access Denied: {err_msg}")
             else:
                 if hasattr(original_error, "__traceback__") and original_error.__traceback__:
-                    log.error(f"❌ [FAILED] /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}", exc_info=original_error)
+                    log.error(f"  ❌  Command Failed  : /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}", exc_info=original_error)
                 elif hasattr(error, "__traceback__") and error.__traceback__:
-                    log.error(f"❌ [FAILED] /{cmd_name} by @{ctx.author} in #{channel_name} — {error}", exc_info=error)
+                    log.error(f"  ❌  Command Failed  : /{cmd_name} by @{ctx.author} in #{channel_name} — {error}", exc_info=error)
                 else:
-                    log.error(f"❌ [FAILED] /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}")
+                    log.error(f"  ❌  Command Failed  : /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}")
                 embed = discord.Embed(
                     title="Something Went Wrong",
                     description="An unexpected error occurred.",
@@ -802,9 +802,9 @@ class ArchitectBot(discord.Bot):
                 else:
                     await ctx.respond(embed=embed, ephemeral=True)
         except discord.NotFound:
-            log.warning(f"⚠️ [EXPIRED] Interaction expired or not found handling error for command /{cmd_name}")
+            log.warning(f"  ⚠️  Command Expired : Interaction expired or not found handling error for command /{cmd_name}")
         except Exception as e:
-            log.error(f"❌ [FAILED] Failed to handle error for command /{cmd_name}: {e}", exc_info=e)
+            log.error(f"  ❌  Command Failed  : Failed to handle error for command /{cmd_name}: {e}", exc_info=e)
 
 
 
@@ -1066,9 +1066,9 @@ async def main() -> None:
         else:
             log.error(f"  ❌  Discord HTTP Exception: {http_err}")
     except (KeyboardInterrupt, asyncio.CancelledError):
-        log.info("  🛑  Shutdown signal received")
+        log.info("  🛑  Estate Shutdown : Graceful shutdown signal received (SIGINT/SIGTERM)")
     finally:
-        log.info("  🛑  Beginning graceful shutdown sequence...")
+        log.info("  🛑  Estate Shutdown : Beginning graceful cleanup sequence...")
 
         # Step 1: Stop watchdog loops and player workers on every radio bot FIRST,
         # so they do not race to reconnect voice while the gateway is closing.
