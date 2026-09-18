@@ -37,9 +37,12 @@ def _patched_remove_ssrc(self, *, user_id: int) -> None:
 
 try:
     import discord.voice
-    discord.VoiceClient._remove_ssrc = _patched_remove_ssrc
+    discord.voice.VoiceClient._remove_ssrc = _patched_remove_ssrc
 except (AttributeError, ImportError):
-    discord.VoiceClient._remove_ssrc = _patched_remove_ssrc
+    try:
+        discord.VoiceClient._remove_ssrc = _patched_remove_ssrc
+    except AttributeError:
+        pass
 
 # ── Monkey-patch: fix py-cord bug in HTTPClient session recreation ───────────
 # If the underlying aiohttp.ClientSession is closed during network reconnects or startup,
