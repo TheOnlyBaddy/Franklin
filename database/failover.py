@@ -335,10 +335,47 @@ async def suspend_render_service(instance_name: str) -> bool:
     return False
 
 
-async def resume_render_service(instance_name: str) -> bool:
+async def deploy_render_service(instance_name: str) -> bool:
     """
-    Resumes a suspended Render service for the given instance via the Render API.
-    Called by the active leader at month rollover to wake up higher-priority nodes.
+    Triggers a deploy of the latest Git commit for a Render service via the Render API.
+    POST https://api.render.com/v1/services/{service_id}/deploys
+    """
+    service_id = await get_render_service_id(instance_name)
+    if not service_id:
+        log.warning(f"⚠️  Cannot deploy '{instance_name}': Render service ID not found.")
+        return False
+
+    api_key = get_render_api_key(instance_name)
+    try:
+        import aiohttp
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        }
+        async with aiohttp.ClientSession() as http_session:
+            async with http_session.post(
+                f"https://api.render.com/v1/services/{service_id}/deploys",
+                headers=headers,
+                json={"clearCache": "do_not_clear"},
+                timeout=aiohttp.ClientTimeout(total=10)
+            ) as resp:
+                if resp.status in (200, 201, 202):
+                    log.info(f"🚀 [Render Deploy] '{instance_name}' latest commit deployment triggered via API.")
+                    return True
+                else:
+                    body = await resp.text()
+                    log.error(f"Render deploy failed for '{instance_name}': HTTP {resp.status} — {body[:200]}")
+    except Exception as e:
+        log.error(f"Render deploy error for '{instance_name}': {e}")
+
+    return False
+
+
+async def resume_render_service(instance_name: str, trigger_deploy: bool = True) -> bool:
+    """
+    Resumes a suspended Render service and triggers a deploy of the latest Git commit via the Render API.
+    Called by the active leader at month rollover to wake up higher-priority nodes or via /start command.
     Returns True if the resume call succeeded.
     """
     service_id = await get_render_service_id(instance_name)
@@ -347,6 +384,7 @@ async def resume_render_service(instance_name: str) -> bool:
         return False
 
     api_key = get_render_api_key(instance_name)
+    resumed = False
     try:
         import aiohttp
         headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
@@ -357,15 +395,18 @@ async def resume_render_service(instance_name: str) -> bool:
                 timeout=aiohttp.ClientTimeout(total=10)
             ) as resp:
                 if resp.status in (200, 202):
-                    log.info(f"🟢 [Render Resume] '{instance_name}' service resumed via API (new month / quota reset).")
-                    return True
+                    log.info(f"🟢 [Render Resume] '{instance_name}' service resumed via API.")
+                    resumed = True
                 else:
                     body = await resp.text()
                     log.error(f"Render resume failed for '{instance_name}': HTTP {resp.status} — {body[:200]}")
     except Exception as e:
         log.error(f"Render resume error for '{instance_name}': {e}")
 
-    return False
+    if trigger_deploy:
+        await deploy_render_service(instance_name)
+
+    return resumed
 
 
 async def record_host_telemetry(status: str) -> None:
