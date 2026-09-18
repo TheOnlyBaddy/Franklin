@@ -225,10 +225,10 @@ class RadioStationBot(discord.Bot):
                     try:
                         await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
                     except Exception as deaf_err:
-                        log.warning(f"[{self.station_name}] Could not self-deafen: {deaf_err}")
+                        log.warning(f"  📻  Radio Network  : [{self.station_name}] Could not self-deafen — {deaf_err}")
                 log.info(f"  📻  Radio Network  : {self.station_name} ({self.freq}) ── Joined #{channel.name}")
             except (asyncio.TimeoutError, discord.errors.ConnectionClosed) as e:
-                log.info(f"[{self.station_name}] Voice connection momentarily paused ({type(e).__name__}); reconnecting...")
+                log.info(f"  📻  Radio Network  : [{self.station_name}] Voice connection paused ({type(e).__name__}); reconnecting...")
             except discord.ClientException as e:
                 if "already connected" in str(e).lower():
                     self.voice_client = channel.guild.voice_client
@@ -238,15 +238,15 @@ class RadioStationBot(discord.Bot):
                         except Exception:
                             pass
                 else:
-                    log.warning(f"[{self.station_name}] Voice client notice: {e}")
+                    log.warning(f"  📻  Radio Network  : [{self.station_name}] Voice client notice — {e}")
             except Exception as e:
                 if self.is_closed():
                     return
                 err_str = str(e)
                 if any(term in err_str for term in ("closing transport", "1232", "1231", "1236", "11004", "getaddrinfo", "Connection reset")):
-                    log.info(f"[{self.station_name}] Voice connection paused (network blip); auto-reconnecting...")
+                    log.info(f"  📻  Radio Network  : [{self.station_name}] Voice connection paused (network blip); auto-reconnecting...")
                 else:
-                    log.warning(f"[{self.station_name}] Voice connection retry notice: {e}")
+                    log.warning(f"  📻  Radio Network  : [{self.station_name}] Voice connection retry notice — {e}")
 
     def count_human_listeners(self, leaving_member_id: int | None = None) -> int:
         """Count human (non-bot) members currently inside the radio's assigned Voice Channel."""
@@ -325,7 +325,7 @@ class RadioStationBot(discord.Bot):
             humans_left = self.count_human_listeners(leaving_member_id=member.id)
             if humans_left == 0:
                 if self.current_song or len(self.queue) > 0 or (self.voice_client and (self.voice_client.is_playing() or self.voice_client.is_paused())):
-                    log.info(f"[{self.station_name}] VC is empty (except bots). Stopping playback immediately.")
+                    log.info(f"  📻  Radio Network  : [{self.station_name}] VC is empty — stopping playback")
                     await self.stop_playback(reason="empty_vc")
 
     @tasks.loop(seconds=20)
@@ -367,7 +367,7 @@ class RadioStationBot(discord.Bot):
             # Failsafe: If playing but VC is empty of humans, stop playback to conserve resources
             if self.voice_client.is_playing() or self.voice_client.is_paused():
                 if self.count_human_listeners() == 0:
-                    log.info(f"[{self.station_name}] Watchdog detected empty VC while playing. Stopping playback.")
+                    log.info(f"  📻  Radio Network  : [{self.station_name}] Watchdog detected empty VC while playing — stopping playback")
                     await self.stop_playback()
 
     async def _player_worker(self):
@@ -410,7 +410,7 @@ class RadioStationBot(discord.Bot):
                     self.current_song = song
 
                     if not song.stream_url:
-                        log.warning(f"[{self.station_name}] No stream URL for '{song.title}', skipping.")
+                        log.warning(f"  📻  Radio Network  : [{self.station_name}] No stream URL for '{song.title}', skipping")
                         continue
 
                     source = create_audio_source(song.stream_url, duration=song.duration)
@@ -418,15 +418,15 @@ class RadioStationBot(discord.Bot):
                     def after_playback(err, _pe=playback_error):
                         if err:
                             _pe[0] = err
-                            log.warning(f"[{self.station_name}] Playback error: {err}")
+                            log.warning(f"  📻  Radio Network  : [{self.station_name}] Playback error: {err}")
                         self.loop.call_soon_threadsafe(self.next_song_event.set)
 
                     self.voice_client.play(source, after=after_playback)
-                    log.info(f"[{self.station_name}] Now playing: '{song.title}'")
+                    log.info(f"  📻  Radio Network  : [{self.station_name}] Now playing: '{song.title}'")
                     await self._broadcast_now_playing(song)
 
                 except Exception as play_err:
-                    log.error(f"[{self.station_name}] Stream error for '{song.title}': {play_err}")
+                    log.error(f"  📻  Radio Network  : [{self.station_name}] Stream error for '{song.title}' — {play_err}")
                     playback_error[0] = play_err
                     self.next_song_event.set()
 
@@ -438,7 +438,7 @@ class RadioStationBot(discord.Bot):
                 if err and not self.loop_mode:
                     import discord as _discord
                     if not isinstance(err, _discord.ClientException) and song.retry_count < 1:
-                        log.info(f"[{self.station_name}] Retrying '{song.title}' (attempt {song.retry_count + 1})...")
+                        log.info(f"  📻  Radio Network  : [{self.station_name}] Retrying '{song.title}' (attempt {song.retry_count + 1})...")
                         song.stream_url = ""
                         song.retry_count += 1
                         self.queue.appendleft(song)
@@ -454,7 +454,7 @@ class RadioStationBot(discord.Bot):
             view = RadioControlView(self)
             await channel.send(embed=embed, view=view)
         except Exception as e:
-            log.warning(f"[{self.station_name}] Could not send now playing card: {e}")
+            log.warning(f"  📻  Radio Network  : [{self.station_name}] Could not send now playing card — {e}")
 
     def get_player_embed(self, song: Song) -> discord.Embed:
         """Create a styled Los Santos radio dial player embed."""

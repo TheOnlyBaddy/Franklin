@@ -71,11 +71,11 @@ async def post_incident(guild: discord.Guild, embed: discord.Embed) -> None:
     if channel:
         try:
             await channel.send(embed=embed)
-            log.info(f"📋 [INCIDENT LOG] Audit record successfully posted to #{channel.name}")
+            log.info(f"  📋  Audit Logs      : Audit record successfully posted to #{channel.name}")
         except discord.HTTPException as e:
-            log.error(f"❌ [INCIDENT LOG] Failed to post audit record to #{channel.name}: {e}")
+            log.error(f"  ❌  Audit Logs      : Failed to post audit record to #{channel.name} — {e}")
     else:
-        log.warning("⚠️ [INCIDENT LOG] Could not locate incident logs channel to post audit record.")
+        log.warning("  ⚠️  Audit Logs      : Could not locate incident logs channel to post audit record")
 
 
 class AdminCog(commands.Cog):
@@ -139,17 +139,17 @@ class AdminCog(commands.Cog):
                 allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=True)
             )
             await ctx.respond(f"✅ Announcement posted to {target.mention}.", ephemeral=True)
-            log.info(f"✅ [ACTION] {ctx.author} posted announcement to #{target.name}: {title}")
+            log.info(f"  🛠️  Staff Action    : @{ctx.author.name} posted announcement to #{target.name}: '{title}'")
         except discord.Forbidden:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /announce by @{ctx.author} — Bot lacks permission to post in #{target.name}")
+            log.error(f"  ❌  Command Failed  : /announce by @{ctx.author.name} — Bot lacks permission to post in #{target.name}")
             await ctx.respond("❌ Missing permissions to post in that channel.", ephemeral=True)
 
     # ── /lock ─────────────────────────────────────────────────
 
     @discord.slash_command(
         name="lock",
-        description="Lock a channel so members cannot send messages. Soldier+ only.",
+        description="Lock a channel to prevent member messages. Soldier+ only.",
         default_member_permissions=discord.Permissions(manage_channels=True),
     )
     @is_staff()
@@ -157,7 +157,7 @@ class AdminCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         channel: discord.Option(discord.TextChannel, "Channel to lock (default: current)", required=False),
-        reason: discord.Option(str, "Reason", required=False, default="No reason provided"),
+        reason: discord.Option(str, "Reason for lock", required=False, default="No reason provided"),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -168,7 +168,7 @@ class AdminCog(commands.Cog):
             await target.set_permissions(everyone, send_messages=False, reason=reason)
         except discord.Forbidden:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /lock by @{ctx.author} — Bot lacks permission to lock #{target.name}")
+            log.error(f"  ❌  Command Failed  : /lock by @{ctx.author.name} — Bot lacks permission to lock #{target.name}")
             await ctx.respond("❌ Missing permissions to lock that channel.", ephemeral=True)
             return
 
@@ -187,7 +187,7 @@ class AdminCog(commands.Cog):
         )
         await post_incident(ctx.guild, log_embed)
         await ctx.respond(f"✅ {target.mention} locked.", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} locked #{target.name} — {reason}")
+        log.info(f"  🛠️  Staff Action    : @{ctx.author.name} locked #{target.name} — {reason}")
 
     # ── /unlock ───────────────────────────────────────────────
 
@@ -212,7 +212,7 @@ class AdminCog(commands.Cog):
             await target.set_permissions(everyone, send_messages=None, reason=reason)
         except discord.Forbidden:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /unlock by @{ctx.author} — Bot lacks permission to unlock #{target.name}")
+            log.error(f"  ❌  Command Failed  : /unlock by @{ctx.author.name} — Bot lacks permission to unlock #{target.name}")
             await ctx.respond("❌ Missing permissions to unlock that channel.", ephemeral=True)
             return
 
@@ -231,7 +231,7 @@ class AdminCog(commands.Cog):
         )
         await post_incident(ctx.guild, log_embed)
         await ctx.respond(f"✅ {target.mention} unlocked.", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} unlocked #{target.name} — {reason}")
+        log.info(f"  🛠️  Staff Action    : @{ctx.author.name} unlocked #{target.name} — {reason}")
 
     # ── /slowmode ─────────────────────────────────────────────
 
@@ -256,7 +256,7 @@ class AdminCog(commands.Cog):
             await target.edit(slowmode_delay=seconds)
         except discord.Forbidden:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /slowmode by @{ctx.author} — Bot lacks permission to set slowmode in #{target.name}")
+            log.error(f"  ❌  Command Failed  : /slowmode by @{ctx.author.name} — Bot lacks permission to set slowmode in #{target.name}")
             await ctx.respond("❌ Missing permissions.", ephemeral=True)
             return
 
@@ -264,7 +264,7 @@ class AdminCog(commands.Cog):
             await ctx.respond(f"✅ Slowmode disabled in {target.mention}.", ephemeral=True)
         else:
             await ctx.respond(f"✅ Slowmode set to **{seconds}s** in {target.mention}.", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} set slowmode to {seconds}s in #{target.name}")
+        log.info(f"  🛠️  Staff Action    : @{ctx.author.name} set slowmode to {seconds}s in #{target.name}")
 
     # ── /setnick ──────────────────────────────────────────────
 
@@ -286,16 +286,16 @@ class AdminCog(commands.Cog):
             await member.edit(nick=nickname)
         except discord.Forbidden:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /setnick by @{ctx.author} on {member} — Bot lacks permission to edit nickname")
+            log.error(f"  ❌  Command Failed  : /setnick by @{ctx.author.name} on @{member.name} — Bot lacks permission")
             await ctx.respond("❌ Cannot change nickname for this member — they may outrank the bot.", ephemeral=True)
             return
 
         if nickname:
             await ctx.respond(f"✅ **{member.display_name}**'s nickname set to **{nickname}**.", ephemeral=True)
-            log.info(f"✅ [ACTION] {ctx.author} changed {member}'s nickname to '{nickname}'")
+            log.info(f"  🛠️  Staff Action    : @{ctx.author.name} changed @{member.name}'s nickname to '{nickname}'")
         else:
             await ctx.respond(f"✅ **{member.name}**'s nickname reset.", ephemeral=True)
-            log.info(f"✅ [ACTION] {ctx.author} reset {member}'s nickname")
+            log.info(f"  🛠️  Staff Action    : @{ctx.author.name} reset @{member.name}'s nickname")
 
     # ── /memberinfo ───────────────────────────────────────────
 
@@ -538,8 +538,8 @@ class AdminCog(commands.Cog):
                 )
                 await interaction.response.edit_message(embed=init_embed, view=None)
                 
-                log.info(f"🚨 [RESET] Server reset initiated by {ctx.author} ({ctx.author.id}) in guild '{interaction.guild.name}'")
-                
+                log.info(f"  🚨  Server Reset    : Server reset initiated by @{ctx.author.name} ({ctx.author.id}) in guild '{interaction.guild.name}'")
+
                 import time
                 last_edit_time = [0.0]
 
@@ -570,8 +570,8 @@ class AdminCog(commands.Cog):
                 from utils.reboot_cleaner import perform_server_reboot
                 results = await perform_server_reboot(interaction.guild, progress_callback=progress_update)
                 
-                log.info(f"✅ [RESET] Server reset completed by {ctx.author}. Cleared {len(results)} channels.")
-                
+                log.info(f"  ✅  Server Reset    : Server reset completed by @{ctx.author.name} — cleared {len(results)} channels")
+
                 total_purged_messages = sum(count for count in results.values() if count > 0)
                 denied_count = sum(1 for count in results.values() if count == -1)
                 
@@ -657,7 +657,7 @@ class AdminCog(commands.Cog):
         """
         # Strict requirement check — Godfather, Owner, or special backend stop role required
         if not has_stop_role(ctx.author):
-            log.warning(f"Unauthorized /stop attempt by {ctx.author} ({ctx.author.id})")
+            log.warning(f"  🚫  Access Denied   : Unauthorized /stop attempt by @{ctx.author.name} ({ctx.author.id})")
             await ctx.respond(
                 "❌ **Access Denied.** You must be The Godfather, Server Owner, or authorized administrator to use this backend shutdown control.",
                 ephemeral=True
@@ -811,7 +811,7 @@ class AdminCog(commands.Cog):
         Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
         """
         if not has_stop_role(ctx.author):
-            log.warning(f"Unauthorized /start attempt by {ctx.author} ({ctx.author.id})")
+            log.warning(f"  🚫  Access Denied   : Unauthorized /start attempt by @{ctx.author.name} ({ctx.author.id})")
             await ctx.respond(
                 "❌ **Access Denied.** You must be The Godfather, Server Owner, or authorized administrator to use this backend startup control.",
                 ephemeral=True

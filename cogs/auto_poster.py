@@ -219,7 +219,7 @@ class AutoPosterCog(commands.Cog):
             messages = await channel.history(limit=1).flatten()
             return len(messages) == 0
         except Exception as e:
-            log.warning(f"Failed to check history for #{channel.name} ({channel.id}): {e}")
+            log.warning(f"  ⚠️  Auto Poster     : Failed to check history for #{channel.name} ({channel.id}) — {e}")
             return False
 
     async def check_and_post_channel(
@@ -256,13 +256,13 @@ class AutoPosterCog(commands.Cog):
                 if not empty:
                     return False
 
-            log.info(f"⚡ Auto-posting official content to empty channel #{channel.name} ({channel.id})...")
+            log.info(f"  ✨  Auto Poster     : Auto-posting official content to empty channel #{channel.name} ({channel.id})...")
             poster_fn = matched_entry["poster"]
             await poster_fn(channel, guild)
-            log.info(f"✅ Successfully auto-posted content to #{channel.name} ({channel.id})")
+            log.info(f"  ✅  Auto Poster     : Successfully auto-posted content to #{channel.name} ({channel.id})")
             return True
         except Exception as err:
-            log.error(f"❌ Failed auto-posting to #{channel.name} ({channel.id}): {err}", exc_info=True)
+            log.error(f"  ❌  Auto Poster     : Failed auto-posting to #{channel.name} ({channel.id}) — {err}", exc_info=True)
             return False
         finally:
             self._in_progress.discard(channel.id)
@@ -283,7 +283,7 @@ class AutoPosterCog(commands.Cog):
                         pass
 
                 if not channel:
-                    log.warning(f"Could not resolve managed channel for {entry['label']}")
+                    log.warning(f"  ⚠️  Auto Poster     : Could not resolve managed channel for {entry['label']}")
                     continue
 
                 posted = await self.check_and_post_channel(channel, guild, force=force)

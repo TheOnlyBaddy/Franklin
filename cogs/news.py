@@ -388,13 +388,13 @@ class NewsCog(commands.Cog):
                             if len(articles) >= 5:
                                 break
                 else:
-                    log.warning(f"Failed to fetch Minecraft news (status {resp.status})")
+                    log.warning(f"  📰  News Feed       : Failed to fetch Minecraft news (status {resp.status})")
         except asyncio.TimeoutError:
-            log.warning("Timeout fetching Minecraft news (Mojang API is slow or unresponsive).")
+            log.warning("  📰  News Feed       : Timeout fetching Minecraft news (Mojang API slow/unresponsive)")
         except aiohttp.ClientError as e:
-            log.warning(f"Network error fetching Minecraft news: {e}")
+            log.warning(f"  📰  News Feed       : Network error fetching Minecraft news — {e}")
         except Exception as e:
-            log.error(f"Failed to fetch Minecraft news: {e}", exc_info=True)
+            log.error(f"  ❌  News Feed       : Failed to fetch Minecraft news — {e}", exc_info=True)
 
         return articles
 
@@ -403,17 +403,17 @@ class NewsCog(commands.Cog):
 
     async def _seed_news_feeds(self) -> None:
         """Seed news database table on startup to prevent flood-posting on bot restart."""
-        log.info("Seeding Game News feeds database table...")
+        log.info("  📰  News Feed       : Seeding Game News feeds database table...")
         async with aiohttp.ClientSession() as session:
             # Seeding is only needed for Minecraft as GTA and Valorant use Discord channel mirroring
             if await self._is_table_empty_for_game("Minecraft"):
-                log.info("  Seeding Minecraft news feed...")
+                log.info("  📰  News Feed       : Seeding Minecraft news feed...")
                 articles = await self._fetch_minecraft_news(session)
                 if articles:
                     await self._mark_article_published("Minecraft", articles[0]["id"])
-                    log.info(f"  Minecraft news feed seeded with latest ID: {articles[0]['id']}")
+                    log.info(f"  📰  News Feed       : Minecraft news feed seeded with latest ID: {articles[0]['id']}")
         
-        log.info("Game News feeds database seeding complete.")
+        log.info("  📰  News Feed       : Game News feeds database seeding complete")
 
     async def _poll_game_news(self, force_notify_channel: discord.TextChannel | None = None) -> int:
         """Poll Minecraft news feed, post new articles via webhook, and return number of published posts."""
@@ -470,9 +470,9 @@ class NewsCog(commands.Cog):
             if char.get("avatar_url"):
                 send_kwargs["avatar_url"] = char["avatar_url"]
             await webhook.send(**send_kwargs)
-            log.info(f"📢  Automated News broadcasted: '{post['title']}' as {char['username']} ({game})")
+            log.info(f"  📰  News Feed       : Broadcasted '{post['title']}' as {char['username']} ({game})")
         except Exception as e:
-            log.error(f"Failed to send webhook update for {game}: {e}")
+            log.error(f"  ❌  News Feed       : Failed to send webhook update for {game} — {e}")
 
     @tasks.loop(minutes=30)
     async def news_poll_loop(self) -> None:
@@ -480,7 +480,7 @@ class NewsCog(commands.Cog):
         try:
             await self._poll_game_news()
         except Exception as e:
-            log.error(f"Error in automated news poll loop: {e}")
+            log.error(f"  ❌  News Feed       : Error in automated news poll loop — {e}")
 
     # ── Slash Commands ────────────────────────────────────────────
 

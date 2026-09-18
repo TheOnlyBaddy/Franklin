@@ -404,17 +404,18 @@ class ArchitectBot(discord.Bot):
                 log.info(f"  ✨  Discovery      : Auto-resolved {res['channels']} channel(s) and {res['roles']} role(s)")
 
             # Synchronize cogs with freshly resolved guild role IDs
+            # Synchronize cogs with freshly resolved guild role IDs
             try:
                 from cogs.roles import sync_role_constants
                 sync_role_constants()
             except Exception as e:
-                log.warning(f"Could not sync roles constants: {e}")
+                log.warning(f"  ⚠️  Discovery      : Could not sync roles constants — {e}")
 
             try:
                 from cogs.leveling import sync_level_roles
                 sync_level_roles()
             except Exception as e:
-                log.warning(f"Could not sync leveling roles: {e}")
+                log.warning(f"  ⚠️  Discovery      : Could not sync leveling roles — {e}")
 
         render_banner(["🟢  ESTATE MASTER CONTROLLER — ONLINE  🟢"], [
             ("🎩  Architect   ", f"Franklin ({self.user})"),
@@ -490,9 +491,9 @@ class ArchitectBot(discord.Bot):
                             overwrites=overwrites,
                             reason="Automated: Creating bot-logs channel under Records Room"
                         )
-                        log.info(f"Dynamically created bot-logs channel: {bot_logs_ch.id}")
+                        log.info(f"  📋  Records Room   : Dynamically created bot-logs channel: {bot_logs_ch.id}")
                     except Exception as e:
-                        log.error(f"Failed to dynamically create bot-logs channel: {e}")
+                        log.error(f"  ❌  Records Room   : Failed to dynamically create bot-logs channel: {e}")
 
                 if bot_logs_ch:
                     try:
@@ -514,7 +515,7 @@ class ArchitectBot(discord.Bot):
                         await bot_logs_ch.send(embed=log_embed)
                         log.info(f"  📋  Records Room   : System dispatch logged to #{bot_logs_ch.name}")
                     except Exception as e:
-                        log.error(f"Failed to send bot-logs online announcement: {e}")
+                        log.error(f"  ❌  Records Room   : Failed to send bot-logs online announcement: {e}")
 
                 # 2. Ensure BOT STATUS channel exists (Records Room category)
                 bot_status_ch = None
@@ -537,9 +538,9 @@ class ArchitectBot(discord.Bot):
                             topic="Live status of all Estate systems and cluster nodes.",
                             reason="Automated: Creating bot-status channel under Records Room"
                         )
-                        log.info(f"Dynamically created bot-status channel: {bot_status_ch.id}")
+                        log.info(f"  📋  Records Room   : Dynamically created bot-status channel: {bot_status_ch.id}")
                     except Exception as e:
-                        log.error(f"Failed to dynamically create bot-status channel: {e}")
+                        log.error(f"  ❌  Records Room   : Failed to dynamically create bot-status channel: {e}")
 
                 # 3. Synchronize live telemetry dashboard in #bot-status
                 stats_cog = self.get_cog("StatsCog")
@@ -556,7 +557,7 @@ class ArchitectBot(discord.Bot):
 
     async def on_guild_join(self, guild: discord.Guild) -> None:
         if guild.id != config.GUILD_ID:
-            log.info(f"🌐 Connected to auxiliary server '{guild.name}' ({guild.id}) — Operating Mode: Silent DM Relay Bridge.")
+            log.info(f"  🌐  Relay Bridge   : Connected to auxiliary server '{guild.name}' ({guild.id}) — Operating Mode: Silent DM Relay Bridge")
 
     async def on_application_command(self, ctx: discord.ApplicationContext) -> None:
         if ctx.guild and ctx.guild.id != config.GUILD_ID:

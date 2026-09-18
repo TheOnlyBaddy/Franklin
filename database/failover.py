@@ -578,7 +578,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     for _node in lower_nodes:
         if _node == "local":
             continue
-        log.info(f"💤 [Leader Suspend] '{instance_name}' is active — suspending lower-priority node '{_node}'...")
+        log.info(f"  💤  Cluster Suspend : '{instance_name}' is active — suspending lower-priority node '{_node}'...")
         await suspend_render_service(_node)
 
     # Track last seen month so we can detect rollover
@@ -603,8 +603,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     # ── Month rollover: resume higher-priority nodes ────────────────
                     if current_month != _last_month_seen:
                         _last_month_seen = current_month
-                        log.info(f"📅 [New Month] Detected month rollover to {current_month}. "
-                                 f"Checking for suspended higher-priority nodes to resume...")
+                        log.info(f"  📅  Cluster Rollover: Month rollover to {current_month} — checking higher-priority nodes to resume...")
                         # Only resume nodes with higher priority (lower priority number) than us
                         canon_self = canonical_instance_name(instance_name)
                         for node in FAILOVER_SEQUENCE:
@@ -620,9 +619,9 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                             )
                             tel = tel_res.scalar_one_or_none()
                             if tel and tel.month_key == current_month:
-                                log.info(f"✅ '{node}' already reset for {current_month}, skipping resume.")
+                                log.info(f"  ✅  Cluster Rollover: '{node}' already reset for {current_month}, skipping resume.")
                                 continue
-                            log.info(f"🔄 Resuming higher-priority node '{node}' for new month {current_month}...")
+                            log.info(f"  🔄  Cluster Rollover: Resuming higher-priority node '{node}' for new month {current_month}...")
                             await resume_render_service(node)
 
                     # ── Quota limit check ──────────────────────────────────────────
@@ -654,19 +653,14 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                                 )
                                 if not already_alive:
                                     log.info(
-                                        f"🔆 [Pre-warm] '{instance_name}' is at "
-                                        f"{h_rec.seconds_this_month // 3600}h "
-                                        f"(>= {RENDER_PREWARM_HOURS}h). "
-                                        f"Waking up next node '{next_node}' 1h early..."
+                                        f"  🔆  Cluster Prewarm : '{instance_name}' reached {h_rec.seconds_this_month // 3600}h — pre-warming '{next_node}'..."
                                     )
                                     await resume_render_service(next_node)
                                 break  # Only pre-warm the immediate next node
 
                         if h_rec and h_rec.seconds_this_month >= (RENDER_SAFETY_FAILOVER_HOURS * 3600):
                             log.warning(
-                                f"🚨 [Quota Limit Reached] '{instance_name}' reached {h_rec.seconds_this_month // 3600}h "
-                                f"(>= {RENDER_SAFETY_FAILOVER_HOURS}h safety limit). "
-                                f"Releasing leadership and suspending Render service..."
+                                f"  🚨  Cluster Quota   : '{instance_name}' reached {h_rec.seconds_this_month // 3600}h safety limit — yielding leadership..."
                             )
                             # 1. Release the DB lock so the next node can take over immediately
                             await release_leadership()
@@ -700,8 +694,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                 elif lock and lock.leader_name != instance_name:
                     await record_host_telemetry("STANDBY")
                     log.warning(
-                        f"  ⚠️  Cluster Failover: Host '{lock.leader_name}' claimed leadership lock. "
-                        f"Closing gateway connection for '{instance_name}' to prevent duplicate voice/message conflicts..."
+                        f"  ⚠️  Cluster Failover: Host '{lock.leader_name}' claimed leadership lock — closing connection for '{instance_name}'..."
                     )
                     if radio_bots:
                         for r_bot in radio_bots:
@@ -729,9 +722,9 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
         except Exception as e:
             err_str = str(e)
             if any(term in err_str for term in ("1236", "1231", "1232", "11004", "getaddrinfo", "network location cannot be reached", "connection was aborted", "closing transport")):
-                log.info(f"🔄 Database heartbeat momentarily paused (network blip); auto-retrying in next cycle...")
+                log.info(f"  🔄  Cluster Failover: Database heartbeat momentarily paused (network blip); auto-retrying in next cycle...")
             else:
-                log.error(f"Error updating heartbeat for '{instance_name}': {e}")
+                log.error(f"  ❌  Cluster Failover: Error updating heartbeat for '{instance_name}' — {e}")
 
 
 async def release_leadership() -> None:
@@ -748,6 +741,6 @@ async def release_leadership() -> None:
                 from datetime import timedelta
                 lock.last_heartbeat = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=60)
                 await session.commit()
-                log.info(f"Leader lock released by '{instance_name}'.")
+                log.info(f"  👑  Cluster Leader  : Leader lock released by '{instance_name}'")
     except Exception as e:
-        log.error(f"Failed to release leadership: {e}")
+        log.error(f"  ❌  Cluster Failover: Failed to release leadership — {e}")

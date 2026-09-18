@@ -77,7 +77,7 @@ async def post_victory_ledger(
     """Post an official victory ledger to #past-winners with full luxury formatting."""
     past_winners_ch = get_past_winners_channel(guild)
     if not past_winners_ch:
-        log.warning(f"Could not find #past-winners channel in guild '{guild.name}' to record victory.")
+        log.warning(f"  ⚠️  Giveaways       : Could not find #past-winners channel in guild '{guild.name}' to record victory")
         return False
 
     winner_mentions = " ".join(w.mention for w in winners)
@@ -113,85 +113,74 @@ async def post_victory_ledger(
     try:
         header = f"🔄 **New Winner Rerolled:** {winner_mentions}" if reroll else f"🏆 **New Winner Recorded:** {winner_mentions}"
         await past_winners_ch.send(content=header, embed=embed)
-        log.info(f"📋 Successfully posted victory ledger for '{prize}' to #{past_winners_ch.name}")
+        log.info(f"  🎉  Giveaways       : Successfully posted victory ledger for '{prize}' to #{past_winners_ch.name}")
         return True
     except Exception as e:
-        log.error(f"Failed to post giveaway victory ledger to #{past_winners_ch.name}: {e}")
+        log.error(f"  ❌  Giveaways       : Failed to post victory ledger to #{past_winners_ch.name} — {e}")
         return False
 
 
 def _extract_prize_from_embed(msg: discord.Message) -> str:
     """Extract the prize string from a giveaway embed."""
     if msg.embeds:
+        title = msg.embeds[0].title or ""
         desc = msg.embeds[0].description or ""
-        match = re.search(r"Prize:\s*\*\*([^\*]+)\*\*", desc, re.IGNORECASE)
-        if match:
-            return match.group(1).strip()
-    return "Imperial Giveaway Prize"
+        if "**" in desc:
+            parts = desc.split("**")
+            if len(parts) >= 2:
+                return parts[1]
+    return "Prize"
 
 
 class GiveawayCog(commands.Cog):
+    """
+    Giveaway Command Group:
+    - /giveaway start <prize> <duration> [winners] [channel]
+    - /giveaway roll [message_id] [winners]
+    - /giveaway reroll <message_id>
+    - /giveaway list
+    """
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
         self._active: dict[int, dict] = {}  # message_id: data
 
-    giveaway_group = discord.SlashCommandGroup(
-        name="giveaway",
-        description="Estate giveaway management. Staff only.",
-        default_member_permissions=discord.Permissions(manage_guild=True),
-    )
+    giveaway_group = discord.SlashCommandGroup("giveaway", "Manage server giveaways. Staff only.")
 
-    @giveaway_group.command(name="start", description="Start a giveaway in #active-giveaways. Staff only.")
+    @giveaway_group.command(
+        name="start",
+        description="Launch an official server giveaway in #active-giveaways. Staff only.",
+    )
     @is_staff()
-    async def giveaway(
+    async def start(
         self,
         ctx: discord.ApplicationContext,
-        prize: discord.Option(str, "What are you giving away?", required=True),
-        duration: discord.Option(str, "Duration: 10m, 1h, 6h, 24h", required=True),
-        winners: discord.Option(int, "Number of winners", required=False, default=1),
+        prize: discord.Option(str, "Prize description", required=True),
+        duration: discord.Option(str, "Duration (e.g. 1h, 12h, 1d, 3d)", required=True),
+        winners: discord.Option(int, "Number of winners (default: 1)", required=False, default=1),
+        channel: discord.Option(discord.TextChannel, "Target channel (default: #active-giveaways)", required=False),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        unit = duration[-1].lower()
-        try:
-            amount = int(duration[:-1])
-        except ValueError:
-            await ctx.respond("❌ Invalid duration. Use: `10m`, `1h`, `6h`, `24h`", ephemeral=True)
+        target = channel or get_active_giveaways_channel(ctx.guild) or ctx.channel
+        delta = parse_duration(duration)
+        if not delta:
+            await ctx.respond("❌ Invalid duration format. Use e.g. `1h`, `12h`, `1d`, `3d`.", ephemeral=True)
             return
 
-        if unit == "m":
-            delta = timedelta(minutes=amount)
-        elif unit == "h":
-            delta = timedelta(hours=amount)
-        elif unit == "d":
-            delta = timedelta(days=amount)
-        else:
-            await ctx.respond("❌ Use `m`, `h`, or `d`.", ephemeral=True)
-            return
-
-        # Target is strictly #active-giveaways in The Prize Room
-        target = get_active_giveaways_channel(ctx.guild) or ctx.channel
-        ends_at = datetime.now(timezone.utc) + delta
-        ends_ts = int(ends_at.timestamp())
-
-        rules_ch = get_giveaway_rules_channel(ctx.guild)
-        rules_mention = rules_ch.mention if rules_ch else "#giveaway-rules"
+        end_ts = int((datetime.now(timezone.utc) + delta).timestamp())
 
         embed = discord.Embed(
-            title="🎁  THE RICHMEN'S ESTATE — IMPERIAL GIVEAWAY  🎁",
+            title="🎁  IMPERIAL GIVEAWAY ANNOUNCEMENT  🎁",
             description=(
                 f"### 🏆 Prize: **{prize}**\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "React with 🎉 below to enter this official Estate giveaway!\n\n"
-                f"• **Winners:** `{winners}`\n"
-                f"• **Time Remaining:** <t:{ends_ts}:R> (<t:{ends_ts}:f>)\n"
+                f"• **Victor(s):** {winners}\n"
                 f"• **Executive Host:** {ctx.author.mention}\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                f"📜 *Please review the official giveaway bylaws in {rules_mention}. Fair play enforced.*"
+                f"• **Duration:** Ends <t:{end_ts}:F> (<t:{end_ts}:R>)\n\n"
+                "👉 **How to Enter:** Click the 🎉 reaction below to participate!"
             ),
             colour=0xC9A84C,
-            timestamp=ends_at,
+            timestamp=datetime.now(timezone.utc),
         )
         if ctx.guild.icon:
             embed.set_thumbnail(url=ctx.guild.icon.url)
@@ -203,9 +192,9 @@ class GiveawayCog(commands.Cog):
         self._active[msg.id] = {
             "prize": prize,
             "winners": winners,
+            "host": ctx.author,
+            "end_time": end_ts,
             "channel_id": target.id,
-            "host_id": ctx.author.id,
-            "ends_at": ends_at,
         }
 
         await ctx.respond(f"✅ Giveaway started in {target.mention}!", ephemeral=True)
@@ -214,7 +203,7 @@ class GiveawayCog(commands.Cog):
         self.bot.loop.create_task(
             self._end_giveaway(msg, prize, winners, ctx.author, delta)
         )
-        log.info(f"✅ [ACTION] Giveaway started: '{prize}' ({duration}) by @{ctx.author} in #{target.name}")
+        log.info(f"  🎉  Giveaways       : @{ctx.author.name} started giveaway '{prize}' ({duration}) in #{target.name}")
 
     async def _end_giveaway(
         self,
@@ -295,7 +284,7 @@ class GiveawayCog(commands.Cog):
             await post_victory_ledger(host.guild, prize, winners, host, giveaway_msg=msg)
 
         self._active.pop(msg.id, None)
-        log.info(f"🏆 [ACTION] Giveaway ended: '{prize}' — Winner(s): {[str(w) for w in winners]}")
+        log.info(f"  🎉  Giveaways       : Giveaway concluded — '{prize}' won by {[w.name for w in winners]}")
 
     # ── /giveaway roll ────────────────────────────────────────
 
@@ -410,7 +399,7 @@ class GiveawayCog(commands.Cog):
 
         self._active.pop(msg.id, None)
         await ctx.respond(f"✅ Successfully rolled **{prize}**! Victor(s): {winner_mentions} announced in {target_ch.mention} {ledger_note}.", ephemeral=True)
-        log.info(f"🎲 [ACTION] /giveaway roll executed by @{ctx.author}: '{prize}' — Winner(s): {[str(w) for w in selected_winners]}")
+        log.info(f"  🎉  Giveaways       : @{ctx.author.name} rolled giveaway '{prize}' — won by {[w.name for w in selected_winners]}")
 
     # ── /giveaway reroll ──────────────────────────────────────
 
@@ -437,7 +426,7 @@ class GiveawayCog(commands.Cog):
 
         if not msg:
             ctx.action_denied = True
-            log.warning(f"🚫 [REJECTED] /giveaway reroll by @{ctx.author} — Message ID {message_id} not found in #{target_ch.name}")
+            log.warning(f"  ⚠️  Giveaways       : /giveaway reroll by @{ctx.author.name} — Message ID {message_id} not found in #{target_ch.name}")
             await ctx.respond(f"❌ Could not find message `{message_id}` in {target_ch.mention}.", ephemeral=True)
             return
 
@@ -450,7 +439,7 @@ class GiveawayCog(commands.Cog):
 
         if not entrants:
             ctx.action_denied = True
-            log.warning(f"🚫 [REJECTED] /giveaway reroll by @{ctx.author} — No valid entrants found")
+            log.warning(f"  ⚠️  Giveaways       : /giveaway reroll by @{ctx.author.name} — No valid entrants found")
             await ctx.respond("❌ No valid entrants found on that giveaway.", ephemeral=True)
             return
 
@@ -479,7 +468,7 @@ class GiveawayCog(commands.Cog):
         await post_victory_ledger(ctx.guild, prize, [winner], ctx.author, giveaway_msg=msg, reroll=True)
 
         await ctx.respond(f"✅ Rerolled! New winner {winner.mention} announced in {target_ch.mention} and logged to #past-winners.", ephemeral=True)
-        log.info(f"🎲 [ACTION] Giveaway rerolled by @{ctx.author} in #{target_ch.name} — New winner: {winner}")
+        log.info(f"  🎉  Giveaways       : @{ctx.author.name} rerolled giveaway in #{target_ch.name} — new winner @{winner.name}")
 
     # ── /giveaway list ────────────────────────────────────────
 

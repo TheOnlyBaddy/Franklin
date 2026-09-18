@@ -104,7 +104,7 @@ class AnnouncementsCog(commands.Cog):
             f"✅ Announcement scheduled for <t:{fire_ts}:R> in {target.mention}.",
             ephemeral=True,
         )
-        log.info(f"{ctx.author} scheduled announcement '{title}' in {delay}")
+        log.info(f"  📢  Announcements   : @{ctx.author.name} scheduled announcement '{title}' in {delay}")
 
     async def _fire_announcement(
         self,
@@ -125,9 +125,9 @@ class AnnouncementsCog(commands.Cog):
                 embed=embed,
                 allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=True)
             )
-            log.info(f"Scheduled announcement fired in #{channel.name}")
+            log.info(f"  📢  Announcements   : Scheduled announcement fired in #{channel.name}")
         except discord.HTTPException as e:
-            log.error(f"Failed to fire scheduled announcement: {e}")
+            log.error(f"  ❌  Announcements   : Failed to fire scheduled announcement — {e}")
 
     @schedule_group.command(name="list", description="View all pending scheduled announcements. Staff only.")
     @is_staff()
