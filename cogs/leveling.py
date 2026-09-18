@@ -740,10 +740,6 @@ class LevelingCog(commands.Cog):
             channel_types=[
                 discord.ChannelType.text,
                 discord.ChannelType.voice,
-                discord.ChannelType.stage_voice,
-                discord.ChannelType.forum,
-                discord.ChannelType.public_thread,
-                discord.ChannelType.private_thread,
             ],
             required=True,
         ),
@@ -769,10 +765,6 @@ class LevelingCog(commands.Cog):
             channel_types=[
                 discord.ChannelType.text,
                 discord.ChannelType.voice,
-                discord.ChannelType.stage_voice,
-                discord.ChannelType.forum,
-                discord.ChannelType.public_thread,
-                discord.ChannelType.private_thread,
             ],
             required=True,
         ),
