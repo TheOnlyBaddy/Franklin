@@ -62,6 +62,7 @@ class NewsCog(commands.Cog):
     def __init__(self, bot: discord.Bot):
         self.bot = bot
         self._seeded: bool = False
+        self._processing_messages: set[int] = set()
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -650,6 +651,15 @@ class NewsCog(commands.Cog):
 
         if not (is_gamer_feed or is_game_feed):
             return
+
+        # Deduplication check: skip if message ID was already processed in memory or database
+        msg_id_key = f"mirror_msg_{message.id}"
+        if message.id in self._processing_messages or await self._is_article_published("mirroring", msg_id_key):
+            log.info(f"Skipping already mirrored raw news message {message.id}.")
+            return
+
+        self._processing_messages.add(message.id)
+        await self._mark_article_published("mirroring", msg_id_key)
 
         # Sleep briefly to allow embeds and attachments to fully load, then refetch the message
         await asyncio.sleep(2)
