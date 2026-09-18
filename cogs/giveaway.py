@@ -430,22 +430,20 @@ class GiveawayModal(discord.ui.Modal):
 
 class GiveawayCog(commands.Cog):
     """
-    Giveaway Command Group:
-    - /giveaway start
+    Giveaway Subsystem:
+    - /giveaway (Launches interactive giveaway modal form)
     """
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
         self._active: dict[int, dict] = {}  # message_id: data
 
-    giveaway_group = discord.SlashCommandGroup("giveaway", "Manage server giveaways. Moderator+ only.")
-
-    @giveaway_group.command(
-        name="start",
+    @discord.slash_command(
+        name="giveaway",
         description="Launch an official server giveaway via interactive modal form. Moderator+ only.",
     )
     @is_moderator()
-    async def start(
+    async def giveaway(
         self,
         ctx: discord.ApplicationContext,
         image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
