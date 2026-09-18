@@ -527,12 +527,12 @@ async def wait_for_leadership() -> tuple[bool, bool]:
 
                 if time_diff >= 15:
                     log.warning(
-                        f"⚡ [Failover Triggered] Previous leader '{old_leader}' went offline "
-                        f"(idle for {int(time_diff)}s). '{instance_name}' (Priority {priority}) taking over!"
+                        f"  ⚡  Cluster Failover: Previous leader '{old_leader}' went offline "
+                        f"({int(time_diff)}s idle). '{instance_name}' (Priority {priority}) taking over!"
                     )
                 else:
                     log.info(
-                        f"👑 [Priority Preemption] '{instance_name}' (Priority {priority}) took over from "
+                        f"  👑  Cluster Leader  : '{instance_name}' (Priority {priority}) took over from "
                         f"lower-priority leader '{old_leader}' (Priority {old_priority})."
                     )
                 await record_host_telemetry("ACTIVE")
@@ -700,8 +700,8 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                 elif lock and lock.leader_name != instance_name:
                     await record_host_telemetry("STANDBY")
                     log.warning(
-                        f"⚠️ [Leadership Lost] Host '{lock.leader_name}' claimed leadership. "
-                        f"Closing Discord connection for '{instance_name}' to prevent duplicate voice/message conflicts..."
+                        f"  ⚠️  Cluster Failover: Host '{lock.leader_name}' claimed leadership lock. "
+                        f"Closing gateway connection for '{instance_name}' to prevent duplicate voice/message conflicts..."
                     )
                     if radio_bots:
                         for r_bot in radio_bots:

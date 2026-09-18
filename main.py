@@ -447,8 +447,6 @@ class ArchitectBot(discord.Bot):
         except Exception as e:
             log.warning(f"  ⚠️  Command sync notice: {e}")
 
-        log.info("  ✨  Estate Status  : All Estate Systems Synchronized — Franklin Ready")
-
         # Coordinated boot completion sequence:
         # 1. Allow audio network (GTA V stations & Franklin Records) to complete handshake and log
         # 2. Synchronize Records Room (#bot-logs announcement and #bot-status telemetry dashboard)
@@ -587,28 +585,28 @@ class ArchitectBot(discord.Bot):
 
         args = extract_options(getattr(ctx, "selected_options", None))
         args_str = f" | {', '.join(args)}" if args else ""
-        log.info(f"⚡ [EXEC] /{cmd_name} by @{ctx.author.name} in #{channel_name}{args_str}")
+        log.info(f"  ⚡  Command Dispatch: /{cmd_name} by @{ctx.author.name} in #{channel_name}{args_str}")
 
     async def on_application_command_completion(self, ctx: discord.ApplicationContext) -> None:
         if getattr(ctx, "action_denied", False):
             return
         cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
-        log.info(f"✅ [DONE] /{cmd_name} completed")
+        log.info(f"  ✅  Command Executed: /{cmd_name} completed successfully")
 
     async def on_command(self, ctx: commands.Context) -> None:
         if ctx.guild and ctx.guild.id != config.GUILD_ID:
             return
         channel_name = getattr(ctx.channel, "name", "DM")
-        log.info(f"⚡ [COMMAND] {ctx.message.content} by @{ctx.author} ({ctx.author.id}) in #{channel_name}")
+        log.info(f"  ⚡  Prefix Command   : {ctx.message.content} by @{ctx.author} in #{channel_name}")
 
     async def on_command_completion(self, ctx: commands.Context) -> None:
         channel_name = getattr(ctx.channel, "name", "DM")
-        log.info(f"✅ [EXECUTED] {ctx.command} by @{ctx.author} in #{channel_name}")
+        log.info(f"  ✅  Prefix Executed  : {ctx.command} by @{ctx.author} in #{channel_name}")
 
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError) -> None:
         cmd_name = getattr(ctx.command, "qualified_name", ctx.message.content.split()[0] if ctx.message.content else "unknown")
         channel_name = getattr(ctx.channel, "name", "DM")
-        log.error(f"❌ [FAILED] {cmd_name} by @{ctx.author} in #{channel_name} — {error}")
+        log.error(f"  ❌  Command Failed  : {cmd_name} by @{ctx.author} in #{channel_name} — {error}")
 
     async def on_application_command_error(
         self,
@@ -628,7 +626,7 @@ class ArchitectBot(discord.Bot):
                     break
 
         if is_expired_or_ack:
-            log.warning(f"⚠️ [EXPIRED] /{cmd_name} by @{ctx.author} in #{channel_name} — Interaction expired or already acknowledged")
+            log.warning(f"  ⚠️  Command Expired : /{cmd_name} by @{ctx.author} in #{channel_name} (handled by active leader node)")
             return
 
         from utils.checks import (

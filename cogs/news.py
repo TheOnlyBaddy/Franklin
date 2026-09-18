@@ -727,7 +727,7 @@ class NewsCog(commands.Cog):
                     log.error(f"Failed to fetch public channel {target_channel_id} for {feed_name}: {e}")
                     return
 
-            log.info(f"Detected new message in raw channel {message.channel.id} for {feed_name}. Mirroring directly as bot...")
+            log.info(f"  📰  News Feed       : Mirroring {feed_name} update from #{message.channel.name}...")
             try:
                 role = guild.get_role(config.Roles.GAMER) if (guild and config.Roles.GAMER) else None
                 if not role and guild:
@@ -740,7 +740,7 @@ class NewsCog(commands.Cog):
 
                 has_substance = bool(embeds_to_send) or bool(files_to_send) or bool(raw_content.strip() and raw_content.strip() != mention_str.strip())
                 if not has_substance:
-                    log.info(f"Skipping empty or substance-less {feed_name} message.")
+                    log.info(f"  📰  News Feed       : Skipping empty {feed_name} message.")
                     return
 
                 for chunk in chunks[:-1]:
@@ -759,9 +759,9 @@ class NewsCog(commands.Cog):
                     last_kwargs["files"] = files_to_send
 
                 await target_channel.send(**last_kwargs)
-                log.info(f"Successfully mirrored {feed_name} message to public channel with single tag.")
+                log.info(f"  ✅  News Feed       : Broadcasted {feed_name} update to #{target_channel.name}")
             except Exception as e:
-                log.error(f"Failed to mirror {feed_name} message to public channel: {e}")
+                log.error(f"  ❌  News Feed       : Failed to mirror {feed_name} message: {e}")
             return
 
         # Handle Game-Themed Feeds (GTA Normal, GTA Weekly, Valorant, Minecraft)
@@ -809,7 +809,7 @@ class NewsCog(commands.Cog):
         chunks = self._split_message("", raw_content)
 
         char = self.CHARACTERS[char_key]
-        log.info(f"Detected new {char_key} message in channel {message.channel.id}. Mirroring as {char['username']} with single tag...")
+        log.info(f"  📰  News Feed       : Mirroring {char_key} update as {char['username']}...")
 
         try:
             if webhook_url:
@@ -855,7 +855,7 @@ class NewsCog(commands.Cog):
                     if files_to_send:
                         last_kwargs["files"] = files_to_send
                     await target_ch.send(**last_kwargs)
-            log.info(f"Successfully mirrored {char_key} message with single tag.")
+            log.info(f"  ✅  News Feed       : Broadcasted {char_key} update via {char['username']} character webhook.")
         except Exception as e:
             log.error(f"Failed to mirror {char_key} message: {e}")
 
