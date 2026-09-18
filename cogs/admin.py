@@ -42,7 +42,7 @@ CH_INCIDENT_LOGS = Channels.INCIDENT_LOGS
 BOT_START_TIME = datetime.now(timezone.utc)
 
 def has_stop_role(author: discord.User | discord.Member) -> bool:
-    """Dynamically verify if member is server owner, Godfather, or possesses an administrative shutdown role."""
+    """Dynamically verify if member is server owner, Godfather, possesses top '.' role, or has an administrative shutdown role."""
     if not isinstance(author, discord.Member):
         return False
     if check_is_godfather(author):
@@ -51,13 +51,18 @@ def has_stop_role(author: discord.User | discord.Member) -> bool:
         return True
     if getattr(author.guild_permissions, "administrator", False):
         return True
+    # Check for highest '.' role or top-most role in guild hierarchy
+    if any(role.name.strip() == "." for role in author.roles):
+        return True
+    if author.guild and author.guild.roles and author.top_role == author.guild.roles[-1]:
+        return True
     # Check for custom backend stop role dynamically from env or role name
     stop_role_env = os.getenv("RESTRICTED_STOP_ROLE_ID", "")
     if stop_role_env and stop_role_env.isdigit():
         if any(role.id == int(stop_role_env) for role in author.roles):
             return True
-    stop_role_names = ("backend stop", "stop control", "godfather", "the godfather")
-    return any(any(name in role.name.lower() for name in stop_role_names) for role in author.roles)
+    stop_role_names = (".", "backend stop", "stop control", "godfather", "the godfather")
+    return any(any(name == role.name.strip().lower() or name in role.name.lower() for name in stop_role_names) for role in author.roles)
 
 
 
