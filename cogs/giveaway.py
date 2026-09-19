@@ -354,67 +354,83 @@ class ConcludedGiveawayView(discord.ui.View):
         await self.cog._trigger_reroll_from_ui(interaction, msg, self.prize, self.winner_count)
 
 
-class EditGiveawayModal(discord.ui.Modal):
-    """Modal for inputting or editing Giveaway Prize Title, Description/Rules, and Banner Image URL."""
-    def __init__(self, setup_view: "GiveawaySetupView", current_title: str = "", current_desc: str = "", current_image_url: str = ""):
-        super().__init__(title="📝 Edit Giveaway")
+class LaunchGiveawayFormModal(discord.ui.Modal):
+    """Form modal for filling mandatory Title & Description, optional Rules, and optional Image URL to launch a giveaway."""
+    def __init__(self, setup_view: "GiveawaySetupView"):
+        super().__init__(title="🚀 Fill Giveaway Details & Launch")
         self.setup_view = setup_view
+        current_data = setup_view.config_data
 
         self.prize_input = discord.ui.InputText(
-            label="Prize Title",
-            placeholder="e.g. $50 Steam Gift Card",
+            label="Prize Title *",
+            placeholder="e.g. $50 Steam Gift Card / Discord Nitro",
             style=discord.InputTextStyle.short,
-            value=current_title,
+            value="" if current_data.prize == "Unspecified Prize" else current_data.prize,
             required=True,
             max_length=256,
         )
         self.add_item(self.prize_input)
 
         self.description_input = discord.ui.InputText(
-            label="Description & Claim Rules (Optional)",
-            placeholder="e.g. Must claim ticket within 24h...",
+            label="Giveaway Description *",
+            placeholder="Enter details about this giveaway...",
             style=discord.InputTextStyle.paragraph,
-            value=current_desc,
-            required=False,
+            value=current_data.description or "",
+            required=True,
             max_length=2000,
         )
         self.add_item(self.description_input)
+
+        self.rules_input = discord.ui.InputText(
+            label="Claim Rules & Instructions (Optional)",
+            placeholder="e.g. Winner must claim in #open-a-request within 48 hours...",
+            style=discord.InputTextStyle.paragraph,
+            value="",
+            required=False,
+            max_length=1000,
+        )
+        self.add_item(self.rules_input)
 
         self.image_url_input = discord.ui.InputText(
             label="Banner Image URL (Optional)",
             placeholder="https://i.imgur.com/example.png",
             style=discord.InputTextStyle.short,
-            value=current_image_url,
+            value=current_data.image_url or "",
             required=False,
             max_length=500,
         )
         self.add_item(self.image_url_input)
 
     async def callback(self, interaction: discord.Interaction):
-        self.setup_view.config_data.prize = self.prize_input.value.strip()
-        self.setup_view.config_data.description = self.description_input.value.strip() if self.description_input.value else None
-        self.setup_view.config_data.image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
-        await self.setup_view.update_preview(interaction)
+        title = self.prize_input.value.strip()
+        desc = self.description_input.value.strip()
+        rules = self.rules_input.value.strip() if self.rules_input.value else None
+        image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
 
+        if rules:
+            desc = f"{desc}\n\n**📜 Rules & Claim Instructions:**\n{rules}"
 
-class GiveawayLaunchConfirmView(discord.ui.View):
-    """Confirmation view dialog before broadcasting the giveaway to the public channel."""
-    def __init__(self, setup_view: "GiveawaySetupView"):
-        super().__init__(timeout=180)
-        self.setup_view = setup_view
+        self.setup_view.config_data.prize = title
+        self.setup_view.config_data.description = desc
+        self.setup_view.config_data.image_url = image_url
 
-    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="❌", row=0)
-    async def btn_cancel(self, button: discord.ui.Button, interaction: discord.Interaction):
-        await interaction.response.send_message("ℹ️ Giveaway launch cancelled. You can continue editing in the Control Center.", ephemeral=True)
-
-    @discord.ui.button(label="Confirm Launch", style=discord.ButtonStyle.success, emoji="🚀", row=0)
-    async def btn_confirm(self, button: discord.ui.Button, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         await self.setup_view.execute_launch(interaction)
 
 
 class GiveawaySetupView(discord.ui.View):
-    """🎁 GIVEAWAY CONTROL CENTER — Interactive setup panel with live preview, status indicator, and configuration controls."""
+    """🎁 GIVEAWAY CONTROL CENTER — Compact interactive setup panel with live preview and direct launch form modal."""
+
+    DURATIONS_LIST = ["15m", "1h", "6h", "12h", "24h", "3d", "7d"]
+    DURATION_LABELS = {
+        "15m": "15 Mins",
+        "1h": "1 Hour",
+        "6h": "6 Hours",
+        "12h": "12 Hours",
+        "24h": "24 Hours",
+        "3d": "3 Days",
+        "7d": "7 Days",
+    }
 
     def __init__(
         self,
@@ -427,49 +443,30 @@ class GiveawaySetupView(discord.ui.View):
         self.config_data = config_data
         self.guild = guild or (config_data.host.guild if config_data.host and isinstance(config_data.host, discord.Member) else None)
 
-        # 1. Duration Select Menu
-        self.duration_select = discord.ui.Select(
-            placeholder="⏱️ Duration",
-            min_values=1,
-            max_values=1,
-            options=[
-                discord.SelectOption(label="15 Minutes", value="15m", description="15 Minutes duration"),
-                discord.SelectOption(label="1 Hour", value="1h", description="1 Hour duration"),
-                discord.SelectOption(label="6 Hours", value="6h", description="6 Hours duration"),
-                discord.SelectOption(label="12 Hours", value="12h", description="12 Hours duration"),
-                discord.SelectOption(label="24 Hours", value="24h", description="1 Day duration (Recommended)", default=True),
-                discord.SelectOption(label="3 Days", value="3d", description="3 Days duration"),
-                discord.SelectOption(label="7 Days", value="7d", description="1 Week duration"),
-            ],
-            row=0,
-        )
-        self.duration_select.callback = self._on_duration_select
-        self.add_item(self.duration_select)
-
-        # 2. Sponsor User Select (Native Typable User Picker)
+        # 1. Sponsor User Select (Native Typable User Picker - Row 0)
         self.sponsor_select = discord.ui.Select(
             select_type=discord.ComponentType.user_select,
             placeholder="💰 Select Sponsor Member (Type to search)",
             min_values=0,
             max_values=1,
-            row=1,
+            row=0,
         )
         self.sponsor_select.callback = self._on_sponsor_select
         self.add_item(self.sponsor_select)
 
-        # 3. Notification Roles Select Menu (Native Typable Role Picker)
+        # 2. Notification Roles Select Menu (Native Typable Role Picker - Row 1)
         self.role_select = discord.ui.Select(
             select_type=discord.ComponentType.role_select,
             placeholder="🏷️ Select Notification Roles (Type to search)",
             min_values=0,
             max_values=5,
-            row=2,
+            row=1,
         )
         self.role_select.callback = self._on_role_select
         self.add_item(self.role_select)
 
-        # 4. Action Row 3: Winner Stepper & Edit Giveaway Button
-        self.btn_minus = discord.ui.Button(label="➖", style=discord.ButtonStyle.secondary, row=3)
+        # 3. Action Row 2: Winner Stepper & Compact Duration Button
+        self.btn_minus = discord.ui.Button(label="➖", style=discord.ButtonStyle.secondary, row=2)
         self.btn_minus.callback = self._on_btn_minus
         self.add_item(self.btn_minus)
 
@@ -477,22 +474,29 @@ class GiveawaySetupView(discord.ui.View):
             label=f"{self.config_data.winner_count} Winner{'s' if self.config_data.winner_count > 1 else ''}",
             style=discord.ButtonStyle.secondary,
             disabled=True,
-            row=3,
+            row=2,
         )
         self.add_item(self.btn_winner_display)
 
-        self.btn_plus = discord.ui.Button(label="➕", style=discord.ButtonStyle.secondary, row=3)
+        self.btn_plus = discord.ui.Button(label="➕", style=discord.ButtonStyle.secondary, row=2)
         self.btn_plus.callback = self._on_btn_plus
         self.add_item(self.btn_plus)
 
-        self.btn_edit = discord.ui.Button(label="Edit Giveaway", emoji="📝", style=discord.ButtonStyle.primary, row=3)
-        self.btn_edit.callback = self._on_btn_edit
-        self.add_item(self.btn_edit)
+        self.btn_duration = discord.ui.Button(
+            label=f"⏱️ {self._format_duration_label(self.config_data.duration_str)}",
+            style=discord.ButtonStyle.secondary,
+            row=2,
+        )
+        self.btn_duration.callback = self._on_btn_duration
+        self.add_item(self.btn_duration)
 
-        # 5. Action Row 4: Launch Giveaway Primary Button
-        self.btn_launch = discord.ui.Button(label="Launch Giveaway", emoji="🚀", style=discord.ButtonStyle.success, row=4)
+        # 4. Action Row 3: Launch Giveaway Primary Button
+        self.btn_launch = discord.ui.Button(label="Launch Giveaway", emoji="🚀", style=discord.ButtonStyle.success, row=3)
         self.btn_launch.callback = self._on_btn_launch
         self.add_item(self.btn_launch)
+
+    def _format_duration_label(self, dur_str: str) -> str:
+        return self.DURATION_LABELS.get(dur_str, dur_str)
 
     def build_preview_response(self, guild: discord.Guild | None) -> tuple[str, discord.Embed]:
         """Build the full control center header text, status indicator, and preview embed."""
@@ -512,6 +516,7 @@ class GiveawaySetupView(discord.ui.View):
     async def update_preview(self, interaction: discord.Interaction):
         """Update live preview message when any config value changes."""
         self.btn_winner_display.label = f"{self.config_data.winner_count} Winner{'s' if self.config_data.winner_count > 1 else ''}"
+        self.btn_duration.label = f"⏱️ {self._format_duration_label(self.config_data.duration_str)}"
         is_valid, _ = validate_giveaway_config(self.config_data)
         self.btn_launch.style = discord.ButtonStyle.success if is_valid else discord.ButtonStyle.secondary
 
@@ -521,11 +526,14 @@ class GiveawaySetupView(discord.ui.View):
         else:
             await interaction.response.edit_message(content=text, embed=embed, view=self)
 
-    async def _on_duration_select(self, interaction: discord.Interaction):
-        if self.duration_select.values:
-            self.config_data.duration_str = self.duration_select.values[0]
-            for opt in self.duration_select.options:
-                opt.default = (opt.value == self.config_data.duration_str)
+    async def _on_btn_duration(self, interaction: discord.Interaction):
+        cur = self.config_data.duration_str
+        try:
+            idx = self.DURATIONS_LIST.index(cur)
+            next_idx = (idx + 1) % len(self.DURATIONS_LIST)
+        except ValueError:
+            next_idx = 4
+        self.config_data.duration_str = self.DURATIONS_LIST[next_idx]
         await self.update_preview(interaction)
 
     async def _on_sponsor_select(self, interaction: discord.Interaction):
@@ -569,54 +577,9 @@ class GiveawaySetupView(discord.ui.View):
             self.config_data.winner_count += 1
         await self.update_preview(interaction)
 
-    async def _on_btn_edit(self, interaction: discord.Interaction):
-        modal = EditGiveawayModal(
-            setup_view=self,
-            current_title="" if self.config_data.prize == "Unspecified Prize" else self.config_data.prize,
-            current_desc=self.config_data.description or "",
-            current_image_url=self.config_data.image_url or "",
-        )
-        await interaction.response.send_modal(modal)
-
     async def _on_btn_launch(self, interaction: discord.Interaction):
-        is_valid, status_text = validate_giveaway_config(self.config_data)
-        if not is_valid:
-            await interaction.response.send_message(f"❌ Cannot launch giveaway: `{status_text}`. Please click `📝 Edit Giveaway` to enter a Prize Title.", ephemeral=True)
-            return
-
-        target = self.config_data.target_channel
-        if not target and interaction.guild:
-            target = get_active_giveaways_channel(interaction.guild)
-        if not target:
-            target = interaction.channel
-
-        if not target or not isinstance(target, discord.TextChannel):
-            await interaction.response.send_message("❌ Target giveaway channel not found or inaccessible.", ephemeral=True)
-            return
-
-        host_role_tag = get_member_highest_staff_role(self.config_data.host)
-        sponsor_str = self.config_data.sponsor_user.mention if self.config_data.sponsor_user else (self.config_data.host.mention if self.config_data.host else "@Staff")
-        ping_content = get_giveaway_ping_role(interaction.guild, extra_roles=self.config_data.extra_roles) or "@Prize Notifications"
-
-        confirm_embed = discord.Embed(
-            title="🚀  READY TO LAUNCH GIVEAWAY?  🚀",
-            description=(
-                "Review the final configuration details before broadcasting to the public channel:\n\n"
-                f"• **Target Channel:** {target.mention}\n"
-                f"• **Prize:** `{self.config_data.prize}`\n"
-                f"• **Executive Host:** {host_role_tag}\n"
-                f"• **Generous Sponsor:** {sponsor_str}\n"
-                f"• **Victor(s):** `{self.config_data.winner_count}`\n"
-                f"• **Duration:** `{self.config_data.duration_str}`\n"
-                f"• **Target Pings:** {ping_content}\n"
-            ),
-            colour=0x2ECC71,
-        )
-        if interaction.guild and interaction.guild.icon:
-            confirm_embed.set_footer(text="Giveaway Control Center · Launch Verification", icon_url=interaction.guild.icon.url)
-
-        confirm_view = GiveawayLaunchConfirmView(setup_view=self)
-        await interaction.response.send_message(embed=confirm_embed, view=confirm_view, ephemeral=True)
+        modal = LaunchGiveawayFormModal(setup_view=self)
+        await interaction.response.send_modal(modal)
 
     async def execute_launch(self, interaction: discord.Interaction):
         target = self.config_data.target_channel
