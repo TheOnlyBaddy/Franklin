@@ -515,7 +515,11 @@ class ArchitectBot(discord.Bot):
                         await bot_logs_ch.send(embed=log_embed)
                         log.info(f"  📋  Records Room   : System dispatch logged to #{bot_logs_ch.name}")
                     except Exception as e:
-                        log.error(f"  ❌  Records Room   : Failed to send bot-logs online announcement: {e}")
+                        err_s = str(e).lower()
+                        if any(term in err_s for term in ("getaddrinfo", "cannot connect", "network blip", "connection")):
+                            log.info("  🔄  Records Room   : Online announcement paused (network blip); auto-retrying on reconnection...")
+                        else:
+                            log.warning(f"  ⚠️  Records Room   : Notice on bot-logs online announcement: {e}")
 
                 # 2. Ensure BOT STATUS channel exists (Records Room category)
                 bot_status_ch = None

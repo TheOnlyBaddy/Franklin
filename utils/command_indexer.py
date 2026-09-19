@@ -193,5 +193,9 @@ async def sync_commands_to_db(bot: discord.Bot) -> int:
             await session.commit()
             return upserted_count
     except Exception as e:
-        log.error(f"❌ Failed to index commands to database: {e}", exc_info=e)
+        err_str = str(e).lower()
+        if any(term in err_str for term in ("connection", "closed", "aborted", "socket", "blip", "dbapi", "getaddrinfo")):
+            log.info("  🔄  Command Indexer: Database connection temporarily paused (network blip); skipping indexing cycle...")
+        else:
+            log.warning(f"  ⚠️  Command Indexer: Could not index commands into database — {e}")
         return 0
