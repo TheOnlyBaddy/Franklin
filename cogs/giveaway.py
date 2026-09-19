@@ -374,6 +374,7 @@ class GiveawaySetupView(discord.ui.View):
         self,
         cog: "GiveawayCog",
         host: discord.Member,
+        guild: discord.Guild | None = None,
         target_channel: discord.TextChannel | None = None,
         sponsor_user: discord.Member | None = None,
         image_file: discord.Attachment | None = None,
@@ -381,6 +382,7 @@ class GiveawaySetupView(discord.ui.View):
         super().__init__(timeout=900)
         self.cog = cog
         self.host = host
+        self.guild = guild or (host.guild if isinstance(host, discord.Member) else None)
         self.target_channel = target_channel
         self.sponsor_user = sponsor_user or host
         self.image_file = image_file
@@ -410,21 +412,60 @@ class GiveawaySetupView(discord.ui.View):
         self.duration_select.callback = self._on_duration_select
         self.add_item(self.duration_select)
 
-        # 2. Sponsor User Select
-        self.sponsor_select = discord.ui.UserSelect(
+        # 2. Sponsor User Select (Humans Only — Filter out bots!)
+        human_members = [m for m in self.guild.members if not m.bot] if self.guild else []
+        human_members.sort(key=lambda m: m.display_name.lower())
+        sponsor_options = [
+            discord.SelectOption(
+                label=m.display_name[:100],
+                value=str(m.id),
+                description=f"@{m.name}"[:100],
+                default=(m.id == self.sponsor_user.id)
+            )
+            for m in human_members[:25]
+        ]
+        if not sponsor_options:
+            sponsor_options = [discord.SelectOption(label="No members found", value="none")]
+
+        self.sponsor_select = discord.ui.Select(
             placeholder="👤 Tag Giveaway Sponsor Member (Optional)",
-            min_values=0,
+            min_values=1,
             max_values=1,
+            options=sponsor_options,
             row=1,
         )
         self.sponsor_select.callback = self._on_sponsor_select
         self.add_item(self.sponsor_select)
 
-        # 3. Additional Roles Select Menu
-        self.role_select = discord.ui.RoleSelect(
+        # 3. Additional Roles Select Menu (Regular Server Roles Only — Filter out bot roles & managed roles!)
+        server_roles = []
+        if self.guild:
+            for r in self.guild.roles:
+                if r.is_default() or r.managed:
+                    continue
+                clean_name = r.name.lower()
+                if "bot" in clean_name or "franklin" in clean_name or "carl-bot" in clean_name or "dyno" in clean_name or "mee6" in clean_name:
+                    continue
+                server_roles.append(r)
+
+        server_roles.sort(key=lambda r: r.position, reverse=True)
+
+        role_options = [
+            discord.SelectOption(
+                label=r.name[:100],
+                value=str(r.id),
+                description=f"{len(r.members)} member(s)"[:100],
+            )
+            for r in server_roles[:25]
+        ]
+        if not role_options:
+            role_options = [discord.SelectOption(label="No extra roles available", value="none")]
+
+        self.role_select = discord.ui.Select(
             placeholder="🏷️ Tag Additional Roles (Default: @Prize Notifications)",
             min_values=0,
-            max_values=3,
+            max_values=min(3, len(role_options)),
+            options=role_options,
             row=2,
         )
         self.role_select.callback = self._on_role_select
@@ -467,7 +508,7 @@ class GiveawaySetupView(discord.ui.View):
         return preview_text, embed
 
     async def update_preview(self, interaction: discord.Interaction):
-        self.btn_winner_display.label = f"Winners: {self.winner_count}"
+        self.btn_winner_display.label = f"{self.winner_count} Winner{'s' if self.winner_count > 1 else ''}"
         text, embed = self.build_preview(interaction.guild)
         if interaction.response.is_done():
             await interaction.followup.edit_message(message_id=interaction.message.id, content=text, embed=embed, view=self)
@@ -482,29 +523,39 @@ class GiveawaySetupView(discord.ui.View):
         await self.update_preview(interaction)
 
     async def _on_sponsor_select(self, interaction: discord.Interaction):
-        if self.sponsor_select.values:
-            val = self.sponsor_select.values[0]
-            if isinstance(val, discord.Member):
-                self.sponsor_user = val
-            elif interaction.guild:
-                self.sponsor_user = interaction.guild.get_member(val.id) or val
+        if self.sponsor_select.values and self.sponsor_select.values[0] != "none":
+            user_id = int(self.sponsor_select.values[0])
+            self.sponsor_user = interaction.guild.get_member(user_id) if interaction.guild else None
+            for opt in self.sponsor_select.options:
+                opt.default = (opt.value == str(user_id))
+        else:
+            self.sponsor_user = self.host
         await self.update_preview(interaction)
 
     async def _on_role_select(self, interaction: discord.Interaction):
-        self.extra_roles = list(self.role_select.values)
+        self.extra_roles = []
+        if interaction.guild:
+            selected_ids = set(self.role_select.values)
+            for val in selected_ids:
+                if val != "none" and val.isdigit():
+                    r = interaction.guild.get_role(int(val))
+                    if r:
+                        self.extra_roles.append(r)
+            for opt in self.role_select.options:
+                opt.default = (opt.value in selected_ids)
         await self.update_preview(interaction)
 
-    @discord.ui.button(label="Winners -", style=discord.ButtonStyle.secondary, emoji="➖", row=3)
+    @discord.ui.button(label="➖", style=discord.ButtonStyle.secondary, row=3)
     async def btn_minus_winner(self, button: discord.ui.Button, interaction: discord.Interaction):
         if self.winner_count > 1:
             self.winner_count -= 1
         await self.update_preview(interaction)
 
-    @discord.ui.button(label="Winners: 1", style=discord.ButtonStyle.secondary, disabled=True, row=3)
+    @discord.ui.button(label="1 Winner", style=discord.ButtonStyle.secondary, disabled=True, row=3)
     async def btn_winner_display(self, button: discord.ui.Button, interaction: discord.Interaction):
         pass
 
-    @discord.ui.button(label="Winners +", style=discord.ButtonStyle.secondary, emoji="➕", row=3)
+    @discord.ui.button(label="➕", style=discord.ButtonStyle.secondary, row=3)
     async def btn_plus_winner(self, button: discord.ui.Button, interaction: discord.Interaction):
         if self.winner_count < 50:
             self.winner_count += 1
@@ -649,6 +700,7 @@ class GiveawayCog(commands.Cog):
         setup_view = GiveawaySetupView(
             cog=self,
             host=member,
+            guild=ctx.guild,
             target_channel=channel,
             sponsor_user=sponsor,
             image_file=image,
