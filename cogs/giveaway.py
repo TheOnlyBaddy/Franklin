@@ -544,12 +544,29 @@ class GiveawaySetupView(discord.ui.View):
         self.config_data = config_data
         self.guild = guild or (config_data.host.guild if config_data.host and isinstance(config_data.host, discord.Member) else None)
 
-        # 1. Sponsor User Select (Native Typable User Picker - Row 0)
+        # 1. Sponsor User Select (Pre-filtered String Select Menu - Row 0)
+        sponsor_options = []
+        if self.guild:
+            human_members = sorted([m for m in self.guild.members if not m.bot], key=lambda m: m.display_name.lower())
+            for m in human_members:
+                sponsor_options.append(discord.SelectOption(
+                    label=m.display_name,
+                    value=str(m.id),
+                    description=f"@{m.name}",
+                    emoji="💰",
+                    default=(self.config_data.sponsor_user and self.config_data.sponsor_user.id == m.id),
+                ))
+                if len(sponsor_options) >= 25:
+                    break
+
+        if not sponsor_options:
+            sponsor_options = [discord.SelectOption(label="No Human Members Available", value="none")]
+
         self.sponsor_select = discord.ui.Select(
-            select_type=discord.ComponentType.user_select,
-            placeholder="💰 Select Sponsor Member (Type to search)",
+            placeholder="💰 Select Sponsor Member",
             min_values=0,
             max_values=1,
+            options=sponsor_options,
             row=0,
         )
         self.sponsor_select.callback = self._on_sponsor_select
@@ -669,30 +686,26 @@ class GiveawaySetupView(discord.ui.View):
     async def _on_sponsor_select(self, interaction: discord.Interaction):
         if self.sponsor_select.values:
             val = self.sponsor_select.values[0]
-            member = None
-            if isinstance(val, discord.Member):
-                member = val
-            elif isinstance(val, discord.User) and interaction.guild:
-                member = interaction.guild.get_member(val.id) or val
-            elif hasattr(val, "id") and interaction.guild:
-                member = interaction.guild.get_member(val.id)
-            elif isinstance(val, str) and val.isdigit() and interaction.guild:
-                member = interaction.guild.get_member(int(val))
-
-            if member and getattr(member, "bot", False):
+            if val == "none":
                 self.config_data.sponsor_user = self.config_data.host
-                if not interaction.response.is_done():
-                    await interaction.response.send_message("❌ Bot accounts cannot be selected as sponsors.", ephemeral=True)
+            elif val.isdigit() and interaction.guild:
+                m = interaction.guild.get_member(int(val))
+                if m and not m.bot:
+                    self.config_data.sponsor_user = m
                 else:
-                    await interaction.followup.send("❌ Bot accounts cannot be selected as sponsors.", ephemeral=True)
-                await self.update_preview(interaction)
-                return
-            elif member:
-                self.config_data.sponsor_user = member
-            else:
-                self.config_data.sponsor_user = self.config_data.host
+                    self.config_data.sponsor_user = self.config_data.host
+            elif isinstance(val, (discord.Member, discord.User)):
+                if not getattr(val, "bot", False):
+                    self.config_data.sponsor_user = val
+                else:
+                    self.config_data.sponsor_user = self.config_data.host
         else:
             self.config_data.sponsor_user = self.config_data.host
+
+        for opt in self.sponsor_select.options:
+            if self.config_data.sponsor_user:
+                opt.default = (opt.value == str(self.config_data.sponsor_user.id))
+
         await self.update_preview(interaction)
 
     async def _on_role_select(self, interaction: discord.Interaction):
