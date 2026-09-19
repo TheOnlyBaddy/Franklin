@@ -644,14 +644,28 @@ class GiveawaySetupView(discord.ui.View):
     async def _on_sponsor_select(self, interaction: discord.Interaction):
         if self.sponsor_select.values:
             val = self.sponsor_select.values[0]
+            member = None
             if isinstance(val, discord.Member):
-                self.config_data.sponsor_user = val
+                member = val
             elif isinstance(val, discord.User) and interaction.guild:
-                self.config_data.sponsor_user = interaction.guild.get_member(val.id) or val
+                member = interaction.guild.get_member(val.id) or val
             elif hasattr(val, "id") and interaction.guild:
-                self.config_data.sponsor_user = interaction.guild.get_member(val.id)
+                member = interaction.guild.get_member(val.id)
             elif isinstance(val, str) and val.isdigit() and interaction.guild:
-                self.config_data.sponsor_user = interaction.guild.get_member(int(val))
+                member = interaction.guild.get_member(int(val))
+
+            if member and getattr(member, "bot", False):
+                self.config_data.sponsor_user = self.config_data.host
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("❌ Bot accounts cannot be selected as sponsors.", ephemeral=True)
+                else:
+                    await interaction.followup.send("❌ Bot accounts cannot be selected as sponsors.", ephemeral=True)
+                await self.update_preview(interaction)
+                return
+            elif member:
+                self.config_data.sponsor_user = member
+            else:
+                self.config_data.sponsor_user = self.config_data.host
         else:
             self.config_data.sponsor_user = self.config_data.host
         await self.update_preview(interaction)
