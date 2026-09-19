@@ -175,6 +175,47 @@ def get_giveaway_ping_role(guild: discord.Guild | None, target_role: discord.Rol
     return None
 
 
+def resolve_member_mention(guild: discord.Guild | None, text: str | None) -> str | None:
+    """Resolve a raw username, display name, nickname, or mention string to a formatted Discord member mention (<@id>)."""
+    if not text or not text.strip():
+        return None
+    raw = text.strip()
+    clean = raw.lstrip("@").strip()
+
+    # If it's already in mention format <@123456> or <@!123456>
+    if (raw.startswith("<@") and raw.endswith(">")) or (raw.startswith("<@!") and raw.endswith(">")):
+        return raw
+
+    # If it's raw user ID digits
+    if clean.isdigit() and guild:
+        m = guild.get_member(int(clean))
+        if m:
+            return m.mention
+
+    if guild:
+        clean_lower = clean.lower()
+        # 1. Exact match by name, display_name, or nick
+        for m in guild.members:
+            if (
+                m.name.lower() == clean_lower
+                or m.display_name.lower() == clean_lower
+                or (m.nick and m.nick.lower() == clean_lower)
+            ):
+                return m.mention
+
+        # 2. Substring match
+        for m in guild.members:
+            if (
+                clean_lower in m.name.lower()
+                or clean_lower in m.display_name.lower()
+                or (m.nick and clean_lower in m.nick.lower())
+            ):
+                return m.mention
+
+    # Fallback if no server member match found
+    return f"**@{clean}**" if not raw.startswith("@") else f"**{raw}**"
+
+
 class GiveawayView(discord.ui.View):
     """Interactive control view for active giveaways with Enter, Roll, and Entrants buttons."""
     def __init__(self, cog: "GiveawayCog", prize: str, winner_count: int, host_id: int):
@@ -315,7 +356,12 @@ class GiveawayModal(discord.ui.Modal):
         sponsor_text = self.sponsor_input.value.strip() if self.sponsor_input.value else None
         duration_str = self.duration_input.value.strip()
 
-        sponsor_str = self.sponsor_user.mention if self.sponsor_user else (sponsor_text or interaction.user.mention)
+        if self.sponsor_user:
+            sponsor_str = self.sponsor_user.mention
+        elif sponsor_text:
+            sponsor_str = resolve_member_mention(interaction.guild, sponsor_text) or interaction.user.mention
+        else:
+            sponsor_str = interaction.user.mention
 
         delta = parse_duration(duration_str)
         if not delta:
