@@ -196,6 +196,20 @@ class TicketsCog(commands.Cog):
         self.bot.add_view(TicketControlView())
         log.info("Ticket views registered.")
 
+    @discord.slash_command(name="new", description="Open a new concierge support ticket request.")
+    async def new_ticket(self, ctx: discord.ApplicationContext):
+        """Slash command shortcut to open a new support ticket."""
+        btn_view = OpenTicketButton()
+        btn = btn_view.children[0]
+        await btn_view.open_ticket(btn, ctx.interaction)
+
+    @discord.slash_command(name="ticket", description="Open a new concierge support ticket request.")
+    async def ticket_cmd(self, ctx: discord.ApplicationContext):
+        """Slash command shortcut to open a new support ticket."""
+        btn_view = OpenTicketButton()
+        btn = btn_view.children[0]
+        await btn_view.open_ticket(btn, ctx.interaction)
+
 
 def setup(bot: discord.Bot):
     bot.add_cog(TicketsCog(bot))

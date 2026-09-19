@@ -138,11 +138,21 @@ class ServerToolsCog(commands.Cog):
         await ctx.respond(f"✅ Lockdown lifted. {unlocked} channels unlocked.", ephemeral=True)
         log.info(f"{ctx.author} lifted server lockdown")
 
-    # ── /unban-list ───────────────────────────────────────────
+    # ── /banlist ──────────────────────────────────────────────
+
+    @discord.slash_command(
+        name="banlist",
+        description="View all banned members and their user IDs. Staff only.",
+        default_member_permissions=discord.Permissions(ban_members=True),
+    )
+    @is_staff()
+    async def banlist(self, ctx: discord.ApplicationContext) -> None:
+        """View list of all banned members with IDs and reasons."""
+        await self.unbanlist(ctx)
 
     @discord.slash_command(
         name="unbanlist",
-        description="View all banned members. Staff only.",
+        description="View all banned members and their user IDs. Staff only.",
         default_member_permissions=discord.Permissions(ban_members=True),
     )
     @is_staff()
@@ -158,17 +168,18 @@ class ServerToolsCog(commands.Cog):
         lines = []
         for entry in bans[:20]:
             reason = entry.reason or "No reason provided"
-            lines.append(f"**{entry.user}** (`{entry.user.id}`) — {reason[:50]}")
+            lines.append(f"• **{entry.user.name}** (`{entry.user.id}`) — *{reason[:50]}*")
 
         embed = discord.Embed(
-            title=f"🔨  Ban List ({len(bans)} total)",
+            title=f"🔨  ESTATE BAN LIST — {len(bans)} Banned User{'s' if len(bans) > 1 else ''}",
             description="\n".join(lines),
             colour=0xE74C3C,
+            timestamp=datetime.utcnow(),
         )
         if len(bans) > 20:
             embed.set_footer(text=f"Showing 20 of {len(bans)} banned members · The Richmen's")
         else:
-            embed.set_footer(text="The Richmen's · Est. 2024")
+            embed.set_footer(text="The Richmen's Estate · Security Audit")
         await ctx.respond(embed=embed, ephemeral=True)
 
     # ── /slowmode-all ─────────────────────────────────────────
@@ -198,31 +209,6 @@ class ServerToolsCog(commands.Cog):
         action = f"set to {seconds}s" if seconds > 0 else "removed"
         await ctx.respond(f"✅ Slowmode {action} on {updated} channels.", ephemeral=True)
         log.info(f"{ctx.author} set slowmode to {seconds}s on all channels")
-
-    # ── /pin ──────────────────────────────────────────────────
-
-    @discord.slash_command(
-        name="pin",
-        description="Pin a message by ID. Staff only.",
-        default_member_permissions=discord.Permissions(manage_messages=True),
-    )
-    @is_staff()
-    async def pin(
-        self,
-        ctx: discord.ApplicationContext,
-        message_id: discord.Option(str, "Message ID to pin", required=True),
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-        try:
-            msg = await ctx.channel.fetch_message(int(message_id))
-            await msg.pin(reason=f"Pinned by {ctx.author}")
-            await ctx.respond("✅ Message pinned.", ephemeral=True)
-        except ValueError:
-            await ctx.respond("❌ Invalid message ID — please enter a valid numeric message ID.", ephemeral=True)
-        except discord.NotFound:
-            await ctx.respond("❌ Message not found.", ephemeral=True)
-        except discord.Forbidden:
-            await ctx.respond("❌ Missing permissions to pin.", ephemeral=True)
 
     # ── /move ─────────────────────────────────────────────────
 

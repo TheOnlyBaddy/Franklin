@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 import discord
 from config import Channels, Roles
 from discord.ext import commands
-from utils.checks import is_staff
+from utils.checks import is_staff, is_moderator
 
 log = logging.getLogger("architect.utility")
 
@@ -27,12 +27,10 @@ class UtilityCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
-        # Active reminders: {(user_id, time): message}
-        self._reminders: list = []
 
     # ── /suggest ──────────────────────────────────────────────
 
-    @discord.slash_command(name="suggest", description="Submit a suggestion to the staff team.")
+    @discord.slash_command(name="suggest", description="Submit a suggestion to the server staff.")
     async def suggest(
         self,
         ctx: discord.ApplicationContext,
@@ -40,43 +38,31 @@ class UtilityCog(commands.Cog):
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        channel = ctx.guild.get_channel(CHANNEL_SUGGESTIONS)
-        if not channel:
-            await ctx.respond("❌ Suggestions channel not found. Contact staff.", ephemeral=True)
-            return
-
         embed = discord.Embed(
             title="💡  New Suggestion",
             description=suggestion,
             colour=0xC9A84C,
             timestamp=datetime.utcnow(),
         )
-        embed.add_field(name="Submitted by", value=f"{ctx.author.mention} (`{ctx.author.id}`)", inline=False)
-        embed.set_footer(text="The Richmen's · Est. 2024")
-        if ctx.author.display_avatar:
-            embed.set_thumbnail(url=ctx.author.display_avatar.url)
+        embed.set_footer(text=f"Submitted by {ctx.author.display_name} ({ctx.author.id})")
 
-        msg = await channel.send(embed=embed)
+        channel = ctx.guild.get_channel(CHANNEL_SUGGESTIONS)
+        if channel:
+            msg = await channel.send(embed=embed)
+            await msg.add_reaction("👍")
+            await msg.add_reaction("👎")
 
-        # Add vote reactions
-        await msg.add_reaction("✅")
-        await msg.add_reaction("❌")
-        await msg.add_reaction("🤷")
-
-        await ctx.respond(
-            "✅ Your suggestion has been submitted. Staff will review it shortly.",
-            ephemeral=True,
-        )
+        await ctx.respond("✅ Your suggestion has been submitted. Thank you!", ephemeral=True)
         log.info(f"{ctx.author} submitted a suggestion: {suggestion[:50]}")
 
     # ── /poll ─────────────────────────────────────────────────
 
     @discord.slash_command(
         name="poll",
-        description="Create a poll with reactions. Staff only.",
+        description="Create a poll with reactions. Moderator only.",
         default_member_permissions=discord.Permissions(manage_messages=True),
     )
-    @is_staff()
+    @is_moderator()
     async def poll(
         self,
         ctx: discord.ApplicationContext,

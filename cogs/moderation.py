@@ -1023,12 +1023,11 @@ class ModerationCog(commands.Cog):
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        channel = ctx.guild.get_channel(CH_REPORTS_INBOX)
+        channel = config.get_log_channel(ctx.guild, "REPORTS_INBOX", "reports-inbox", "mod-notes", "incident-logs")
         if not channel:
             ctx.action_denied = True
             log.warning(f"🚫 [REJECTED] /report by @{ctx.author} — Reports inbox channel not configured")
             await ctx.respond("❌ Reports channel not found. Contact staff directly.", ephemeral=True)
-            return
             return
 
         embed = discord.Embed(

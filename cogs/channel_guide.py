@@ -1016,12 +1016,12 @@ class ChannelGuideCog(commands.Cog):
         self.bot = bot
 
     @discord.slash_command(
-        name="new",
-        description="Post official channel introduction guides across all public channels or a specific channel.",
+        name="guide-post",
+        description="Post official channel introduction guides for a channel or server-wide. Executive only.",
         default_member_permissions=discord.Permissions(manage_channels=True),
     )
     @is_dot_role()
-    async def new(
+    async def guide_post(
         self,
         ctx: discord.ApplicationContext,
         channel: discord.Option(
@@ -1039,7 +1039,7 @@ class ChannelGuideCog(commands.Cog):
         ),
     ) -> None:
         if not check_is_dot_role(ctx.author):
-            await ctx.respond("❌ Command restricted: Only members with the '.' role can execute /new channel guide operations.", ephemeral=True)
+            await ctx.respond("❌ Command restricted: Only members with the '.' role can execute /guide-post operations.", ephemeral=True)
             return
 
         guild = ctx.guild

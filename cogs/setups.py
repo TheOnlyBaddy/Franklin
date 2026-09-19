@@ -1465,27 +1465,32 @@ class SetupsCog(commands.Cog):
 
     # ── Slash Commands ────────────────────────────────────────
 
-    @discord.slash_command(
-        name="recommend-gear",
+    gear_group = discord.SlashCommandGroup(
+        name="gear",
+        description="The Estate Gear Store — recommend, edit, and browse hardware picks.",
+    )
+
+    @gear_group.command(
+        name="recommend",
         description="Recommend a hardware product or gear pick to The Estate Store.",
     )
-    async def recommend_gear(self, ctx: discord.ApplicationContext):
+    async def gear_recommend(self, ctx: discord.ApplicationContext):
         """Opens interactive modal to submit a gear recommendation."""
         await ctx.send_modal(SubmitGearModal(cog=self))
 
     @discord.slash_command(
-        name="gear",
-        description="Quick shortcut to recommend gear to The Estate Store.",
+        name="submit-gear",
+        description="Shortcut to submit a gear recommendation to The Estate Store.",
     )
-    async def gear(self, ctx: discord.ApplicationContext):
+    async def submit_gear_shortcut(self, ctx: discord.ApplicationContext):
         """Shortcut to submit a gear recommendation."""
         await ctx.send_modal(SubmitGearModal(cog=self))
 
-    @discord.slash_command(
-        name="edit-gear",
+    @gear_group.command(
+        name="edit",
         description="Edit product name, category, or review of your posted gear recommendation.",
     )
-    async def edit_gear_cmd(
+    async def gear_edit(
         self,
         ctx: discord.ApplicationContext,
         message_id: discord.Option(str, "Message ID of the gear showcase card", required=True),

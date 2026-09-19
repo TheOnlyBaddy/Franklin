@@ -69,7 +69,7 @@ class CasesCog(commands.Cog):
             f"**Note:** {note}",
             Colours.GOLD
         )
-        ch = config.get_incident_log_channel(ctx.guild)
+        ch = config.get_log_channel(ctx.guild, "MOD_NOTES", "mod-notes", "incident-logs")
         if ch:
             try:
                 await ch.send(embed=log_embed)
