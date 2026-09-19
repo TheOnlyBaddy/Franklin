@@ -114,7 +114,7 @@ class AnnouncementModal(discord.ui.Modal):
 
         self.title_input = discord.ui.InputText(
             label="Announcement Title",
-            placeholder="Enter announcement title...",
+            placeholder="e.g. Server Maintenance / Community Update",
             style=discord.InputTextStyle.short,
             required=True,
             max_length=256,
@@ -123,7 +123,7 @@ class AnnouncementModal(discord.ui.Modal):
 
         self.message_input = discord.ui.InputText(
             label="Announcement Content",
-            placeholder="Enter full announcement details & markdown...",
+            placeholder="Enter announcement text or markdown...",
             style=discord.InputTextStyle.paragraph,
             required=True,
             max_length=4000,
@@ -131,8 +131,8 @@ class AnnouncementModal(discord.ui.Modal):
         self.add_item(self.message_input)
 
         self.image_url_input = discord.ui.InputText(
-            label="Image / Banner URL (Optional)",
-            placeholder="https://... (Optional image link if no attachment specified)",
+            label="Banner Image URL (Optional)",
+            placeholder="https://i.imgur.com/example.png",
             style=discord.InputTextStyle.short,
             required=False,
         )

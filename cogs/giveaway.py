@@ -343,7 +343,7 @@ class GiveawayDetailsModal(discord.ui.Modal):
 
         self.prize_input = discord.ui.InputText(
             label="Prize Title",
-            placeholder="e.g. $50 Steam Gift Card / 1 Month Discord Nitro",
+            placeholder="e.g. $50 Steam Gift Card",
             style=discord.InputTextStyle.short,
             value=current_title,
             required=True,
@@ -353,7 +353,7 @@ class GiveawayDetailsModal(discord.ui.Modal):
 
         self.description_input = discord.ui.InputText(
             label="Description & Claim Rules (Optional)",
-            placeholder="e.g. Must be active in voice chat to claim within 24h...",
+            placeholder="e.g. Must claim ticket within 24h...",
             style=discord.InputTextStyle.paragraph,
             value=current_desc,
             required=False,
