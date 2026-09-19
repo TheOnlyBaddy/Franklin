@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord.ext import commands
 import config
-from utils.checks import is_staff, check_is_staff, is_moderator
+from utils.checks import is_staff, check_is_staff, is_moderator, is_bot_role
 
 log = logging.getLogger("architect.giveaway")
 
@@ -34,7 +34,7 @@ def auto_resolve_mentions(
 
     roles_by_name = {}
     for role in sorted(guild.roles, key=lambda r: len(r.name), reverse=True):
-        if role.is_default() or role.managed:
+        if is_bot_role(role):
             continue
         clean_key = role.name.lower().strip()
         if clean_key and clean_key not in roles_by_name:
@@ -682,7 +682,7 @@ class GiveawaySetupView(discord.ui.View):
                 elif isinstance(item, str) and item.isdigit() and interaction.guild:
                     r_obj = interaction.guild.get_role(int(item))
 
-                if r_obj and not r_obj.managed and not r_obj.is_default():
+                if r_obj and not is_bot_role(r_obj):
                     self.config_data.extra_roles.append(r_obj)
         await self.update_preview(interaction)
 

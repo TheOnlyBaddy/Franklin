@@ -29,6 +29,9 @@ import discord
 import config
 
 
+from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather, is_bot_role
+
+
 def auto_resolve_mentions(
     text: str | None,
     guild: discord.Guild | None,
@@ -46,7 +49,7 @@ def auto_resolve_mentions(
 
     roles_by_name = {}
     for role in sorted(guild.roles, key=lambda r: len(r.name), reverse=True):
-        if role.is_default() or role.managed:
+        if is_bot_role(role):
             continue
         clean_key = role.name.lower().strip()
         if clean_key and clean_key not in roles_by_name:
@@ -350,7 +353,7 @@ class AnnouncementRoleSelect(discord.ui.Select):
             roles = []
             for item in self.values:
                 r_obj = item if isinstance(item, discord.Role) else interaction.guild.get_role(item.id if hasattr(item, "id") else int(item))
-                if r_obj and not r_obj.is_default() and not r_obj.managed:
+                if r_obj and not is_bot_role(r_obj):
                     roles.append(r_obj)
             self.config_data.extra_roles = roles
         else:
