@@ -87,10 +87,14 @@ def is_godfather():
 
 
 def is_bot_role(role: discord.Role | None) -> bool:
-    """Helper to detect if a role is @everyone, managed by an integration, or owned solely by bot accounts."""
+    """Helper to detect if a role is @everyone, '.', managed by an integration, or owned solely by bot accounts."""
     if not role:
         return True
     if role.is_default() or role.managed:
+        return True
+
+    clean = role.name.lower().strip()
+    if clean in (".", "•", "hidden"):
         return True
 
     # Check Pycord role tags
@@ -109,8 +113,7 @@ def is_bot_role(role: discord.Role | None) -> bool:
             return True
 
     # Fallback name check for bot roles
-    clean = role.name.lower().strip()
-    if clean in ("bot", "bots", "architect bot"):
+    if clean in ("bot", "bots", "architect bot", "architect"):
         return True
 
     return False

@@ -555,12 +555,28 @@ class GiveawaySetupView(discord.ui.View):
         self.sponsor_select.callback = self._on_sponsor_select
         self.add_item(self.sponsor_select)
 
-        # 2. Notification Roles Select Menu (Native Typable Role Picker - Row 1)
+        # 2. Notification Roles Select Menu (Row 1)
+        role_options = []
+        if self.guild:
+            for role in self.guild.roles:
+                if not is_bot_role(role):
+                    role_options.append(discord.SelectOption(
+                        label=role.name,
+                        value=str(role.id),
+                        emoji="🏷️",
+                        default=role in self.config_data.extra_roles,
+                    ))
+                    if len(role_options) >= 25:
+                        break
+
+        if not role_options:
+            role_options = [discord.SelectOption(label="No Member Roles Available", value="none")]
+
         self.role_select = discord.ui.Select(
-            select_type=discord.ComponentType.role_select,
-            placeholder="🏷️ Select Notification Roles (Type to search)",
+            placeholder="🏷️ Select Notification Roles",
             min_values=0,
-            max_values=5,
+            max_values=min(5, len(role_options)),
+            options=role_options,
             row=1,
         )
         self.role_select.callback = self._on_role_select
@@ -683,6 +699,8 @@ class GiveawaySetupView(discord.ui.View):
         self.config_data.extra_roles = []
         if self.role_select.values:
             for item in self.role_select.values:
+                if item == "none":
+                    continue
                 r_obj = None
                 if isinstance(item, discord.Role):
                     r_obj = item
