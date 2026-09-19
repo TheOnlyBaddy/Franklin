@@ -29,7 +29,7 @@ import discord
 import config
 
 
-from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather, is_bot_role
+from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather, is_bot_role, is_dot_role, check_is_dot_role
 
 
 def auto_resolve_mentions(
@@ -126,26 +126,7 @@ BOT_START_TIME = datetime.now(timezone.utc)
 
 def has_stop_role(author: discord.User | discord.Member) -> bool:
     """Dynamically verify if member is server owner, Godfather, possesses top '.' role, or has an administrative shutdown role."""
-    if not isinstance(author, discord.Member):
-        return False
-    if check_is_godfather(author):
-        return True
-    if author.guild and author.guild.owner_id == author.id:
-        return True
-    if getattr(author.guild_permissions, "administrator", False):
-        return True
-    # Check for highest '.' role or top-most role in guild hierarchy
-    if any(role.name.strip() == "." for role in author.roles):
-        return True
-    if author.guild and author.guild.roles and author.top_role == author.guild.roles[-1]:
-        return True
-    # Check for custom backend stop role dynamically from env or role name
-    stop_role_env = os.getenv("RESTRICTED_STOP_ROLE_ID", "")
-    if stop_role_env and stop_role_env.isdigit():
-        if any(role.id == int(stop_role_env) for role in author.roles):
-            return True
-    stop_role_names = (".", "backend stop", "stop control", "godfather", "the godfather")
-    return any(any(name == role.name.strip().lower() or name in role.name.lower() for name in stop_role_names) for role in author.roles)
+    return check_is_dot_role(author)
 
 
 
@@ -908,10 +889,10 @@ class AdminCog(commands.Cog):
 
     @discord.slash_command(
         name="reset",
-        description="Reset server by clearing all message contents. Godfather only.",
+        description="Reset server by clearing all message contents. Executive Dot Role only.",
         default_member_permissions=discord.Permissions(administrator=True),
     )
-    @is_godfather()
+    @is_dot_role()
     async def reset(self, ctx: discord.ApplicationContext) -> None:
         """
         Securely reset the server by purging all channel messages.
@@ -1047,6 +1028,7 @@ class AdminCog(commands.Cog):
         description="Backend platform shutdown control. Restricted role required.",
         default_member_permissions=discord.Permissions(administrator=True),
     )
+    @is_dot_role()
     async def stop(self, ctx: discord.ApplicationContext) -> None:
         """
         Backend platform shutdown control.
@@ -1202,6 +1184,7 @@ class AdminCog(commands.Cog):
         description="Backend platform startup and cloud node resume control. Restricted role required.",
         default_member_permissions=discord.Permissions(administrator=True),
     )
+    @is_dot_role()
     async def start(self, ctx: discord.ApplicationContext) -> None:
         """
         Backend platform startup & resume control.

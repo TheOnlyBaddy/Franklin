@@ -11,7 +11,7 @@ import discord
 from discord.ext import commands
 import config
 from config import Channels, Roles, Colours
-from utils.checks import is_staff, check_is_staff
+from utils.checks import is_staff, check_is_staff, check_is_dot_role, is_dot_role
 from cogs.auto_poster import MANAGED_CHANNELS
 
 log = logging.getLogger("architect.channel_guide")
@@ -1023,6 +1023,7 @@ class ChannelGuideCog(commands.Cog):
         description="Post official channel introduction guides across all public channels or a specific channel.",
         default_member_permissions=discord.Permissions(manage_channels=True),
     )
+    @is_dot_role()
     async def new(
         self,
         ctx: discord.ApplicationContext,
@@ -1040,10 +1041,9 @@ class ChannelGuideCog(commands.Cog):
             default=False,
         ),
     ) -> None:
-        if refresh or channel is None:
-            if not check_is_staff(ctx.author):
-                await ctx.respond("❌ Only Estate Staff members can execute channel guide deployments.", ephemeral=True)
-                return
+        if not check_is_dot_role(ctx.author):
+            await ctx.respond("❌ Command restricted: Only members with the '.' role can execute /new channel guide operations.", ephemeral=True)
+            return
 
         guild = ctx.guild
 

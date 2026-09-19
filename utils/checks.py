@@ -3,6 +3,7 @@
 #  Permission check decorators for slash commands.
 # ============================================================
 
+import os
 import discord
 from discord.ext import commands
 import config
@@ -36,6 +37,10 @@ class ModeratorRestrictionError(commands.CheckFailure):
 
 
 class GodfatherRestrictionError(commands.CheckFailure):
+    pass
+
+
+class DotRoleRestrictionError(commands.CheckFailure):
     pass
 
 
@@ -84,6 +89,39 @@ def is_godfather():
             return True
         raise GodfatherRestrictionError()
     return commands.check(predicate)
+
+
+def check_is_dot_role(member: discord.Member | discord.User) -> bool:
+    """
+    Check if member has top '.' role, Godfather, server owner, or administrator.
+    Restricts administrative control commands strictly to '.' role holders / executive admins.
+    """
+    if not isinstance(member, discord.Member):
+        return False
+    if member.guild_permissions.administrator:
+        return True
+    if member.guild and member.guild.owner_id == member.id:
+        return True
+    if any(r.id == config.Roles.GODFATHER for r in member.roles):
+        return True
+    if any(r.name.strip() == "." for r in member.roles):
+        return True
+    if member.guild and member.guild.roles and member.top_role == member.guild.roles[-1]:
+        return True
+    stop_role_env = os.getenv("RESTRICTED_STOP_ROLE_ID", "")
+    if stop_role_env and stop_role_env.isdigit():
+        if any(r.id == int(stop_role_env) for r in member.roles):
+            return True
+    return False
+
+
+def is_dot_role():
+    async def predicate(ctx: discord.ApplicationContext) -> bool:
+        if check_is_dot_role(ctx.author):
+            return True
+        raise DotRoleRestrictionError()
+    return commands.check(predicate)
+
 
 
 def is_bot_role(role: discord.Role | None) -> bool:

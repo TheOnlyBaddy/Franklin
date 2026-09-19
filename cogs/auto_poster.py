@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 import config
-from utils.checks import is_staff, check_is_staff
+from utils.checks import is_staff, check_is_staff, check_is_dot_role, is_dot_role
 from utils.estate_posters import (
     post_grand_entrance_embeds,
     post_constitution_embeds,
@@ -299,6 +299,7 @@ class AutoPosterCog(commands.Cog):
         description="Populate or refresh official estate embeds across all channels or a specific channel.",
         default_member_permissions=discord.Permissions(administrator=True),
     )
+    @is_dot_role()
     async def autopost(
         self,
         ctx: discord.ApplicationContext,
@@ -315,8 +316,8 @@ class AutoPosterCog(commands.Cog):
             default=False,
         ),
     ) -> None:
-        if not check_is_staff(ctx.author):
-            await ctx.respond("❌ Only Estate Staff members can execute autopost operations.", ephemeral=True)
+        if not check_is_dot_role(ctx.author):
+            await ctx.respond("❌ Command restricted: Only members with the '.' role can execute /autopost operations.", ephemeral=True)
             return
 
         guild = ctx.guild

@@ -638,6 +638,7 @@ class ArchitectBot(discord.Bot):
             StaffRestrictionError,
             ModeratorRestrictionError,
             GodfatherRestrictionError,
+            DotRoleRestrictionError,
         )
         from utils.embeds import permission_denied_embed
 
@@ -779,6 +780,14 @@ class ArchitectBot(discord.Bot):
                     eligible_ranks=["The Godfather"],
                 )
                 log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to The Godfather only")
+            elif isinstance(original_error, DotRoleRestrictionError):
+                embed = permission_denied_embed(
+                    command_name=cmd_name,
+                    required_rank="The '.' Role (Executive Administrator)",
+                    member=ctx.author,
+                    eligible_ranks=["The '.' Role", "The Godfather"],
+                )
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to '.' role holders only")
             elif isinstance(error, discord.errors.CheckFailure) or isinstance(original_error, discord.errors.CheckFailure):
                 err_msg = str(original_error) if str(original_error) else "Required rank not met"
                 embed = permission_denied_embed(
