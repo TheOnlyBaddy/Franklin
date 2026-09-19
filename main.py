@@ -974,9 +974,17 @@ async def main() -> None:
         if isinstance(ctx.channel, discord.VoiceChannel):
             return True
 
-        # 10. Standard Franklin commands: Restricted to #bot-commands / #butler-commands
-        butler_ch_id = config.Channels.BUTLER_COMMANDS
-        if (butler_ch_id and ctx.channel.id == butler_ch_id) or any(kw in ch_name for kw in ("butler-commands", "bot-commands", "botcommands", "bot_commands")):
+        # 10. Standard Franklin commands (/afk, /stats, /myroles, /coinflip, /8ball, /roast, /topic, etc.):
+        # Allowed in main chat channels (#lounge, #general, #off-the-record), #rich-memes, and #butler-commands
+        standard_ch_ids = {
+            getattr(config.Channels, "LOUNGE", 0),
+            getattr(config.Channels, "OFF_THE_RECORD", 0),
+            getattr(config.Channels, "RICH_MEMES", 0),
+            getattr(config.Channels, "BUTLER_COMMANDS", 0),
+        }
+        if ctx.channel.id in standard_ch_ids or any(kw in ch_name for kw in (
+            "lounge", "general", "off-the-record", "rich-memes", "memes", "butler-commands", "bot-commands", "botcommands", "bot_commands"
+        )):
             return True
 
         # If it doesn't match, raise the restriction error
