@@ -23,6 +23,89 @@ STAFF_ROLES = {
 }
 
 
+async def create_support_ticket(interaction: discord.Interaction) -> None:
+    """Core logic to create a private concierge support ticket thread."""
+    try:
+        await interaction.response.defer(ephemeral=True)
+    except Exception:
+        pass
+
+    guild  = interaction.guild
+    member = interaction.user
+    if not guild or not isinstance(member, discord.Member):
+        await interaction.followup.send("❌ This action must be performed inside the server.", ephemeral=True)
+        return
+
+    # Check if member already has an open ticket
+    for thread in guild.threads:
+        if thread.name == f"ticket-{member.name}" and not thread.archived:
+            await interaction.followup.send(
+                f"✅ You already have an open ticket: {thread.mention}",
+                ephemeral=True,
+            )
+            return
+
+    # Create private thread
+    channel = guild.get_channel(CHANNEL_SUPPORT) or interaction.channel
+    try:
+        thread = await channel.create_thread(
+            name=f"ticket-{member.name}",
+            type=discord.ChannelType.private_thread,
+            reason=f"Support ticket opened by {member}",
+        )
+    except discord.Forbidden:
+        await interaction.followup.send(
+            "❌ Could not create ticket. Contact staff directly.",
+            ephemeral=True,
+        )
+        return
+
+    # Add member to thread
+    await thread.add_user(member)
+
+    # Opening embed
+    embed = discord.Embed(
+        title="🎫  Support Ticket Opened",
+        description=(
+            f"Welcome {member.mention}.\n\n"
+            "Please describe your issue in detail and a staff member will assist you shortly.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "Use the buttons below to manage this ticket."
+        ),
+        colour=0xC9A84C,
+        timestamp=datetime.utcnow(),
+    )
+    embed.set_footer(text="The Richmen's · Est. 2024")
+
+    await thread.send(
+        content=f"{member.mention}",
+        embed=embed,
+        view=TicketControlView(),
+    )
+
+    # Log to concierge-logs
+    log_channel = config.get_log_channel(guild, "CONCIERGE_LOGS", "concierge-logs", "ticket-logs")
+    if log_channel:
+        log_embed = discord.Embed(
+            title="🎫  Ticket Opened",
+            description=(
+                f"**Member:** {member.mention} (`{member.id}`)\n"
+                f"**Thread:** {thread.mention}\n"
+                f"**Time:** <t:{int(datetime.utcnow().timestamp())}:R>"
+            ),
+            colour=0x2ECC71,
+            timestamp=datetime.utcnow(),
+        )
+        log_embed.set_footer(text="The Richmen's · Est. 2024")
+        await log_channel.send(embed=log_embed)
+
+    await interaction.followup.send(
+        f"✅ Your ticket has been opened: {thread.mention}",
+        ephemeral=True,
+    )
+    log.info(f"✅ [ACTION] Ticket #{thread.name} opened by @{member}")
+
+
 class OpenTicketButton(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -33,79 +116,8 @@ class OpenTicketButton(discord.ui.View):
         style=discord.ButtonStyle.primary,
         custom_id="open_ticket",
     )
-    async def open_ticket(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
-        guild  = interaction.guild
-        member = interaction.user
-
-        # Check if member already has an open ticket
-        for thread in guild.threads:
-            if thread.name == f"ticket-{member.name}" and not thread.archived:
-                await interaction.followup.send(
-                    f"✅ You already have an open ticket: {thread.mention}",
-                    ephemeral=True,
-                )
-                return
-
-        # Create private thread
-        channel = guild.get_channel(CHANNEL_SUPPORT) or interaction.channel
-        try:
-            thread = await channel.create_thread(
-                name=f"ticket-{member.name}",
-                type=discord.ChannelType.private_thread,
-                reason=f"Support ticket opened by {member}",
-            )
-        except discord.Forbidden:
-            await interaction.followup.send(
-                "❌ Could not create ticket. Contact staff directly.",
-                ephemeral=True,
-            )
-            return
-
-        # Add member to thread
-        await thread.add_user(member)
-
-        # Opening embed
-        embed = discord.Embed(
-            title="🎫  Support Ticket Opened",
-            description=(
-                f"Welcome {member.mention}.\n\n"
-                "Please describe your issue in detail and a staff member will assist you shortly.\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "Use the buttons below to manage this ticket."
-            ),
-            colour=0xC9A84C,
-            timestamp=datetime.utcnow(),
-        )
-        embed.set_footer(text="The Richmen's · Est. 2024")
-
-        await thread.send(
-            content=f"{member.mention}",
-            embed=embed,
-            view=TicketControlView(),
-        )
-
-        # Log to concierge-logs
-        log_channel = config.get_log_channel(guild, "CONCIERGE_LOGS", "concierge-logs", "ticket-logs")
-        if log_channel:
-            log_embed = discord.Embed(
-                title="🎫  Ticket Opened",
-                description=(
-                    f"**Member:** {member.mention} (`{member.id}`)\n"
-                    f"**Thread:** {thread.mention}\n"
-                    f"**Time:** <t:{int(datetime.utcnow().timestamp())}:R>"
-                ),
-                colour=0x2ECC71,
-                timestamp=datetime.utcnow(),
-            )
-            log_embed.set_footer(text="The Richmen's · Est. 2024")
-            await log_channel.send(embed=log_embed)
-
-        await interaction.followup.send(
-            f"✅ Your ticket has been opened: {thread.mention}",
-            ephemeral=True,
-        )
-        log.info(f"✅ [ACTION] Ticket #{thread.name} opened by @{member}")
+    async def open_ticket_callback(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
+        await create_support_ticket(interaction)
 
 
 class TicketControlView(discord.ui.View):
@@ -199,16 +211,12 @@ class TicketsCog(commands.Cog):
     @discord.slash_command(name="new", description="Open a new concierge support ticket request.")
     async def new_ticket(self, ctx: discord.ApplicationContext):
         """Slash command shortcut to open a new support ticket."""
-        btn_view = OpenTicketButton()
-        btn = btn_view.children[0]
-        await btn_view.open_ticket(btn, ctx.interaction)
+        await create_support_ticket(ctx.interaction)
 
     @discord.slash_command(name="ticket", description="Open a new concierge support ticket request.")
     async def ticket_cmd(self, ctx: discord.ApplicationContext):
         """Slash command shortcut to open a new support ticket."""
-        btn_view = OpenTicketButton()
-        btn = btn_view.children[0]
-        await btn_view.open_ticket(btn, ctx.interaction)
+        await create_support_ticket(ctx.interaction)
 
 
 def setup(bot: discord.Bot):
