@@ -336,8 +336,8 @@ class ConcludedGiveawayView(discord.ui.View):
 
 
 class GiveawayDetailsModal(discord.ui.Modal):
-    """Modal for inputting or editing Giveaway Prize Title and Description/Rules."""
-    def __init__(self, setup_view: "GiveawaySetupView", current_title: str = "", current_desc: str = ""):
+    """Modal for inputting or editing Giveaway Prize Title, Description/Rules, and Banner Image URL."""
+    def __init__(self, setup_view: "GiveawaySetupView", current_title: str = "", current_desc: str = "", current_image_url: str = ""):
         super().__init__(title="Giveaway Prize & Rules")
         self.setup_view = setup_view
 
@@ -361,9 +361,20 @@ class GiveawayDetailsModal(discord.ui.Modal):
         )
         self.add_item(self.description_input)
 
+        self.image_url_input = discord.ui.InputText(
+            label="Banner Image URL (Optional)",
+            placeholder="https://i.imgur.com/example.png",
+            style=discord.InputTextStyle.short,
+            value=current_image_url,
+            required=False,
+            max_length=500,
+        )
+        self.add_item(self.image_url_input)
+
     async def callback(self, interaction: discord.Interaction):
         self.setup_view.prize = self.prize_input.value.strip()
         self.setup_view.description = self.description_input.value.strip() if self.description_input.value else None
+        self.setup_view.image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
         await self.setup_view.update_preview(interaction)
 
 
@@ -389,6 +400,7 @@ class GiveawaySetupView(discord.ui.View):
 
         self.prize: str = "Unspecified Prize"
         self.description: str | None = None
+        self.image_url: str | None = None
         self.duration_str: str = "24h"
         self.winner_count: int = 1
         self.extra_roles: list[discord.Role] = []
@@ -502,6 +514,8 @@ class GiveawaySetupView(discord.ui.View):
             text="The Richmen's Estate · The Prize Room (Live Setup Preview)",
             icon_url=guild.icon.url if guild and guild.icon else None,
         )
+        if self.image_url:
+            embed.set_image(url=self.image_url)
 
         ping_content = get_giveaway_ping_role(guild, extra_roles=self.extra_roles)
         preview_text = f"⚙️ **GIVEAWAY SETUP PANEL** — Review & Launch\n**Target Pings:** {ping_content or '@Prize Notifications'}"
@@ -567,6 +581,7 @@ class GiveawaySetupView(discord.ui.View):
             setup_view=self,
             current_title="" if self.prize == "Unspecified Prize" else self.prize,
             current_desc=self.description or "",
+            current_image_url=self.image_url or "",
         )
         await interaction.response.send_modal(modal)
 
@@ -625,6 +640,8 @@ class GiveawaySetupView(discord.ui.View):
                 embed.set_image(url=f"attachment://{file.filename}")
             except Exception as e:
                 log.warning(f"  ⚠️  Giveaways       : Could not convert image attachment — {e}")
+        elif self.image_url:
+            embed.set_image(url=self.image_url)
 
         ping_content = get_giveaway_ping_role(interaction.guild, extra_roles=self.extra_roles)
         view = GiveawayView(cog=self.cog, prize=self.prize, winner_count=self.winner_count, host_id=self.host.id)
