@@ -23,7 +23,7 @@ def _format_channel_mention(guild: discord.Guild, ch_id: int | None, fallback_na
     if ch_id:
         ch = guild.get_channel(ch_id)
         if ch:
-            return f"{ch.mention} (`#{ch.name}`)"
+            return ch.mention
         return f"<#{ch_id}>"
     return f"`#{fallback_name}`"
 
@@ -176,12 +176,7 @@ async def post_grand_entrance_embeds(target: discord.abc.Messageable, guild: dis
         embed.set_thumbnail(url=guild.icon.url)
     embed.set_footer(text="The Richmen's Estate · Formal Reception", icon_url=guild.icon.url if guild.icon else None)
 
-    try:
-        from cogs.welcome import WelcomeEntranceView
-        view = WelcomeEntranceView()
-        await target.send(embed=embed, view=view)
-    except Exception:
-        await target.send(embed=embed)
+    await target.send(embed=embed)
 
 
 async def post_announcements_bulletin(target: discord.abc.Messageable, guild: discord.Guild) -> None:
