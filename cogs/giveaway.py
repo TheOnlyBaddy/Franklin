@@ -1,6 +1,6 @@
 # ============================================================
 #  THE ARCHITECT BOT — cogs/giveaway.py
-#  /giveaway — staff starts timed giveaway, bot picks winner
+#  /giveaway — staff starts timed giveaway with setup panel UI
 # ============================================================
 
 import logging
@@ -66,6 +66,54 @@ def get_giveaway_rules_channel(guild: discord.Guild) -> discord.TextChannel | No
     return None
 
 
+def get_member_highest_staff_role(member: discord.Member | discord.User | None) -> str:
+    """Returns the mention of the member's highest staff role tag, falling back to member mention."""
+    if not member:
+        return "@Staff"
+    if not isinstance(member, discord.Member):
+        return member.mention
+
+    staff_hierarchy_ids = [
+        getattr(config.Roles, "GODFATHER", None),
+        getattr(config.Roles, "UNDERBOSS", None),
+        getattr(config.Roles, "CONSIGLIERE", None),
+        getattr(config.Roles, "LAWYER", None),
+        getattr(config.Roles, "ENFORCER", None),
+        getattr(config.Roles, "SOLDIER", None),
+        getattr(config.Roles, "ASSOCIATE", None),
+        getattr(config.Roles, "PROSPECT", None),
+    ]
+    staff_hierarchy_names = [
+        "the godfather",
+        "the underboss",
+        "the consigliere",
+        "the lawyer",
+        "the enforcer",
+        "the soldier",
+        "the associate",
+        "the prospect",
+    ]
+
+    # First try matching by ID priority
+    member_role_ids = {r.id: r for r in member.roles}
+    for role_id in staff_hierarchy_ids:
+        if role_id and role_id in member_role_ids:
+            return member_role_ids[role_id].mention
+
+    # Second try matching by name priority
+    member_role_names = {r.name.lower(): r for r in member.roles}
+    for name in staff_hierarchy_names:
+        if name in member_role_names:
+            return member_role_names[name].mention
+
+    # Fall back to highest non-@everyone role if present
+    top_roles = [r for r in member.roles if not r.is_default()]
+    if top_roles:
+        return top_roles[-1].mention
+
+    return member.mention
+
+
 async def post_victory_ledger(
     guild: discord.Guild,
     prize: str,
@@ -85,8 +133,8 @@ async def post_victory_ledger(
     now_ts = int(datetime.now(timezone.utc).timestamp())
     support_ch = guild.get_channel(config.Channels.SUPPORT)
     ticket_mention = support_ch.mention if support_ch else "#open-a-request"
-    host_mention = host.mention if host else "@Staff"
-    sponsor_str = sponsor if sponsor else host_mention
+    host_tag = get_member_highest_staff_role(host) if host else "@Staff"
+    sponsor_str = sponsor if sponsor else (host.mention if host else "@Staff")
     jump_str = f"[Jump to Announcement]({giveaway_msg.jump_url})" if giveaway_msg else "Archived Distribution"
 
     title = "🔄  Hall of Fortune — Giveaway Winner Rerolled  🔄" if reroll else "🏆  Hall of Fortune — Victory Ledger  🏆"
@@ -95,10 +143,10 @@ async def post_victory_ledger(
     embed = discord.Embed(
         title=title,
         description=(
-            f"### 🎁 Prize: **{prize}**\n\n"
+            f"### 🏆 Prize: **{prize}**\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
             f"• **Victor(s):** {winner_mentions}\n"
-            f"• **Executive Host:** {host_mention}\n"
+            f"• **Executive Host:** {host_tag}\n"
             f"• **Generous Sponsor:** {sponsor_str}\n"
             f"• **Concluded:** <t:{now_ts}:F> (<t:{now_ts}:R>)\n"
             f"• **Giveaway Bulletin:** {jump_str}\n\n"
@@ -126,7 +174,6 @@ async def post_victory_ledger(
 def _extract_prize_from_embed(msg: discord.Message) -> str:
     """Extract the prize string from a giveaway embed."""
     if msg.embeds:
-        title = msg.embeds[0].title or ""
         desc = msg.embeds[0].description or ""
         if "**" in desc:
             parts = desc.split("**")
@@ -154,25 +201,34 @@ def parse_duration(duration_str: str) -> timedelta | None:
     return None
 
 
-def get_giveaway_ping_role(guild: discord.Guild | None, target_role: discord.Role | None = None) -> str | None:
-    """Find the giveaway notification role ping or default to Prize Notifications / Gentlemen."""
-    if target_role:
-        return target_role.mention
+def get_giveaway_ping_role(guild: discord.Guild | None, extra_roles: list[discord.Role] | discord.Role | None = None) -> str | None:
+    """Find the giveaway notification role ping (PING_PRIZES) and append any extra requested roles."""
+    pings = []
 
+    # Mandatory default ping: Prize Notifications
     ping_role_id = getattr(config.Roles, "PING_PRIZES", None) or getattr(config.Roles, "GENTLEMEN", None)
     if ping_role_id and guild:
         role = guild.get_role(ping_role_id)
         if role:
-            return role.mention
-        return f"<@&{ping_role_id}>"
-
-    if guild:
+            pings.append(role.mention)
+        else:
+            pings.append(f"<@&{ping_role_id}>")
+    elif guild:
         for role in guild.roles:
             clean = role.name.lower()
             if "prize" in clean or "giveaway" in clean:
-                return role.mention
+                pings.append(role.mention)
+                break
 
-    return None
+    # Add extra roles requested via UI
+    if extra_roles:
+        if isinstance(extra_roles, discord.Role):
+            extra_roles = [extra_roles]
+        for r in extra_roles:
+            if r and r.mention not in pings:
+                pings.append(r.mention)
+
+    return " ".join(pings) if pings else None
 
 
 def resolve_member_mention(guild: discord.Guild | None, text: str | None) -> str | None:
@@ -182,11 +238,9 @@ def resolve_member_mention(guild: discord.Guild | None, text: str | None) -> str
     raw = text.strip()
     clean = raw.lstrip("@").strip()
 
-    # If it's already in mention format <@123456> or <@!123456>
     if (raw.startswith("<@") and raw.endswith(">")) or (raw.startswith("<@!") and raw.endswith(">")):
         return raw
 
-    # If it's raw user ID digits
     if clean.isdigit() and guild:
         m = guild.get_member(int(clean))
         if m:
@@ -194,7 +248,6 @@ def resolve_member_mention(guild: discord.Guild | None, text: str | None) -> str
 
     if guild:
         clean_lower = clean.lower()
-        # 1. Exact match by name, display_name, or nick
         for m in guild.members:
             if (
                 m.name.lower() == clean_lower
@@ -203,7 +256,6 @@ def resolve_member_mention(guild: discord.Guild | None, text: str | None) -> str
             ):
                 return m.mention
 
-        # 2. Substring match
         for m in guild.members:
             if (
                 clean_lower in m.name.lower()
@@ -212,7 +264,6 @@ def resolve_member_mention(guild: discord.Guild | None, text: str | None) -> str
             ):
                 return m.mention
 
-    # Fallback if no server member match found
     return f"**@{clean}**" if not raw.startswith("@") else f"**{raw}**"
 
 
@@ -284,27 +335,17 @@ class ConcludedGiveawayView(discord.ui.View):
         await self.cog._trigger_reroll_from_ui(interaction, msg, self.prize, self.winner_count)
 
 
-class GiveawayModal(discord.ui.Modal):
-    """Interactive modal form for configuring and launching a giveaway."""
-    def __init__(
-        self,
-        cog: "GiveawayCog",
-        target_channel: discord.TextChannel | None = None,
-        target_role: discord.Role | None = None,
-        image_file: discord.Attachment | None = None,
-        sponsor_user: discord.Member | None = None,
-    ):
-        super().__init__(title="Launch Server Giveaway")
-        self.cog = cog
-        self.target_channel = target_channel
-        self.target_role = target_role
-        self.image_file = image_file
-        self.sponsor_user = sponsor_user
+class GiveawayDetailsModal(discord.ui.Modal):
+    """Modal for inputting or editing Giveaway Prize Title and Description/Rules."""
+    def __init__(self, setup_view: "GiveawaySetupView", current_title: str = "", current_desc: str = ""):
+        super().__init__(title="Giveaway Prize & Rules")
+        self.setup_view = setup_view
 
         self.prize_input = discord.ui.InputText(
             label="Prize Title",
             placeholder="e.g. $50 Steam Gift Card / 1 Month Discord Nitro",
             style=discord.InputTextStyle.short,
+            value=current_title,
             required=True,
             max_length=256,
         )
@@ -314,71 +355,178 @@ class GiveawayModal(discord.ui.Modal):
             label="Description & Claim Rules (Optional)",
             placeholder="e.g. Must be active in voice chat to claim within 24h...",
             style=discord.InputTextStyle.paragraph,
+            value=current_desc,
             required=False,
             max_length=2000,
         )
         self.add_item(self.description_input)
 
-        self.sponsor_input = discord.ui.InputText(
-            label="Sponsor Mention / Name (Optional)",
-            placeholder="e.g. @DK or DK (Leave blank if selected in command option)",
-            style=discord.InputTextStyle.short,
-            required=False,
-            max_length=100,
-        )
-        self.add_item(self.sponsor_input)
-
-        self.duration_input = discord.ui.InputText(
-            label="Duration (e.g. 1h, 12h, 1d, 3d)",
-            placeholder="24h",
-            value="24h",
-            style=discord.InputTextStyle.short,
-            required=True,
-            max_length=20,
-        )
-        self.add_item(self.duration_input)
-
-        self.winners_input = discord.ui.InputText(
-            label="Number of Winners",
-            placeholder="1",
-            value="1",
-            style=discord.InputTextStyle.short,
-            required=True,
-            max_length=5,
-        )
-        self.add_item(self.winners_input)
-
     async def callback(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        self.setup_view.prize = self.prize_input.value.strip()
+        self.setup_view.description = self.description_input.value.strip() if self.description_input.value else None
+        await self.setup_view.update_preview(interaction)
 
-        prize = self.prize_input.value.strip()
-        description = self.description_input.value.strip() if self.description_input.value else None
-        sponsor_text = self.sponsor_input.value.strip() if self.sponsor_input.value else None
-        duration_str = self.duration_input.value.strip()
 
-        if self.sponsor_user:
-            sponsor_str = self.sponsor_user.mention
-        elif sponsor_text:
-            sponsor_str = resolve_member_mention(interaction.guild, sponsor_text) or interaction.user.mention
+class GiveawaySetupView(discord.ui.View):
+    """Interactive Setup Panel with Live Embed Preview for configuring giveaways."""
+
+    def __init__(
+        self,
+        cog: "GiveawayCog",
+        host: discord.Member,
+        target_channel: discord.TextChannel | None = None,
+        sponsor_user: discord.Member | None = None,
+        image_file: discord.Attachment | None = None,
+    ):
+        super().__init__(timeout=900)
+        self.cog = cog
+        self.host = host
+        self.target_channel = target_channel
+        self.sponsor_user = sponsor_user or host
+        self.image_file = image_file
+
+        self.prize: str = "Unspecified Prize"
+        self.description: str | None = None
+        self.duration_str: str = "24h"
+        self.winner_count: int = 1
+        self.extra_roles: list[discord.Role] = []
+
+        # 1. Duration Dropdown Select Menu
+        self.duration_select = discord.ui.Select(
+            placeholder="⏱️ Select Giveaway Duration (Default: 24h)",
+            min_values=1,
+            max_values=1,
+            options=[
+                discord.SelectOption(label="15 Minutes", value="15m", description="15 Minutes duration"),
+                discord.SelectOption(label="1 Hour", value="1h", description="1 Hour duration"),
+                discord.SelectOption(label="6 Hours", value="6h", description="6 Hours duration"),
+                discord.SelectOption(label="12 Hours", value="12h", description="12 Hours duration"),
+                discord.SelectOption(label="24 Hours", value="24h", description="1 Day duration (Recommended)", default=True),
+                discord.SelectOption(label="3 Days", value="3d", description="3 Days duration"),
+                discord.SelectOption(label="7 Days", value="7d", description="1 Week duration"),
+            ],
+            row=0,
+        )
+        self.duration_select.callback = self._on_duration_select
+        self.add_item(self.duration_select)
+
+        # 2. Sponsor User Select
+        self.sponsor_select = discord.ui.UserSelect(
+            placeholder="👤 Tag Giveaway Sponsor Member (Optional)",
+            min_values=0,
+            max_values=1,
+            row=1,
+        )
+        self.sponsor_select.callback = self._on_sponsor_select
+        self.add_item(self.sponsor_select)
+
+        # 3. Additional Roles Select Menu
+        self.role_select = discord.ui.RoleSelect(
+            placeholder="🏷️ Tag Additional Roles (Default: @Prize Notifications)",
+            min_values=0,
+            max_values=3,
+            row=2,
+        )
+        self.role_select.callback = self._on_role_select
+        self.add_item(self.role_select)
+
+    def build_preview(self, guild: discord.Guild | None) -> tuple[str, discord.Embed]:
+        delta = parse_duration(self.duration_str) or timedelta(hours=24)
+        end_ts = int((datetime.now(timezone.utc) + delta).timestamp())
+
+        host_role_tag = get_member_highest_staff_role(self.host)
+        sponsor_str = self.sponsor_user.mention if self.sponsor_user else self.host.mention
+
+        desc_body = f"### 🏆 Prize: **{self.prize}**\n\n"
+        if self.description:
+            desc_body += f"{self.description}\n\n"
+        desc_body += (
+            f"• **Executive Host:** {host_role_tag}\n"
+            f"• **Generous Sponsor:** {sponsor_str}\n"
+            f"• **Victor(s):** {self.winner_count}\n"
+            f"• **Duration:** Ends <t:{end_ts}:F> (<t:{end_ts}:R>)\n\n"
+            "👉 **How to Enter:** Click the 🎉 reaction or button below to participate!"
+        )
+
+        embed = discord.Embed(
+            title="🎁  IMPERIAL GIVEAWAY ANNOUNCEMENT  🎁",
+            description=desc_body,
+            colour=0xC9A84C,
+            timestamp=datetime.now(timezone.utc),
+        )
+
+        if guild and guild.icon:
+            embed.set_thumbnail(url=guild.icon.url)
+        embed.set_footer(
+            text="The Richmen's Estate · The Prize Room (Live Setup Preview)",
+            icon_url=guild.icon.url if guild and guild.icon else None,
+        )
+
+        ping_content = get_giveaway_ping_role(guild, extra_roles=self.extra_roles)
+        preview_text = f"⚙️ **GIVEAWAY SETUP PANEL** — Review & Launch\n**Target Pings:** {ping_content or '@Prize Notifications'}"
+        return preview_text, embed
+
+    async def update_preview(self, interaction: discord.Interaction):
+        self.btn_winner_display.label = f"Winners: {self.winner_count}"
+        text, embed = self.build_preview(interaction.guild)
+        if interaction.response.is_done():
+            await interaction.followup.edit_message(message_id=interaction.message.id, content=text, embed=embed, view=self)
         else:
-            sponsor_str = interaction.user.mention
+            await interaction.response.edit_message(content=text, embed=embed, view=self)
 
-        delta = parse_duration(duration_str)
-        if not delta:
-            await interaction.followup.send(
-                "❌ Invalid duration format. Please use formats like `30m`, `1h`, `12h`, `1d`, or `3d`.",
-                ephemeral=True,
-            )
+    async def _on_duration_select(self, interaction: discord.Interaction):
+        if self.duration_select.values:
+            self.duration_str = self.duration_select.values[0]
+            for opt in self.duration_select.options:
+                opt.default = (opt.value == self.duration_str)
+        await self.update_preview(interaction)
+
+    async def _on_sponsor_select(self, interaction: discord.Interaction):
+        if self.sponsor_select.values:
+            val = self.sponsor_select.values[0]
+            if isinstance(val, discord.Member):
+                self.sponsor_user = val
+            elif interaction.guild:
+                self.sponsor_user = interaction.guild.get_member(val.id) or val
+        await self.update_preview(interaction)
+
+    async def _on_role_select(self, interaction: discord.Interaction):
+        self.extra_roles = list(self.role_select.values)
+        await self.update_preview(interaction)
+
+    @discord.ui.button(label="Winners -", style=discord.ButtonStyle.secondary, emoji="➖", row=3)
+    async def btn_minus_winner(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if self.winner_count > 1:
+            self.winner_count -= 1
+        await self.update_preview(interaction)
+
+    @discord.ui.button(label="Winners: 1", style=discord.ButtonStyle.secondary, disabled=True, row=3)
+    async def btn_winner_display(self, button: discord.ui.Button, interaction: discord.Interaction):
+        pass
+
+    @discord.ui.button(label="Winners +", style=discord.ButtonStyle.secondary, emoji="➕", row=3)
+    async def btn_plus_winner(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if self.winner_count < 50:
+            self.winner_count += 1
+        await self.update_preview(interaction)
+
+    @discord.ui.button(label="Set Title & Rules", style=discord.ButtonStyle.primary, emoji="📝", row=3)
+    async def btn_set_details(self, button: discord.ui.Button, interaction: discord.Interaction):
+        modal = GiveawayDetailsModal(
+            setup_view=self,
+            current_title="" if self.prize == "Unspecified Prize" else self.prize,
+            current_desc=self.description or "",
+        )
+        await interaction.response.send_modal(modal)
+
+    @discord.ui.button(label="Launch Giveaway", style=discord.ButtonStyle.success, emoji="🚀", row=3)
+    async def btn_launch(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if not self.prize or self.prize == "Unspecified Prize":
+            await interaction.response.send_message("❌ Please set a Prize Title first using the `📝 Set Title & Rules` button.", ephemeral=True)
             return
 
-        try:
-            winner_count = int(self.winners_input.value.strip())
-            if winner_count < 1:
-                winner_count = 1
-        except ValueError:
-            winner_count = 1
+        await interaction.response.defer(ephemeral=True)
 
-        # Resolve target channel
         target = self.target_channel
         if not target and interaction.guild:
             target = get_active_giveaways_channel(interaction.guild)
@@ -389,15 +537,18 @@ class GiveawayModal(discord.ui.Modal):
             await interaction.followup.send("❌ Target giveaway channel not found or inaccessible.", ephemeral=True)
             return
 
+        delta = parse_duration(self.duration_str) or timedelta(hours=24)
         end_ts = int((datetime.now(timezone.utc) + delta).timestamp())
+        host_role_tag = get_member_highest_staff_role(self.host)
+        sponsor_str = self.sponsor_user.mention if self.sponsor_user else self.host.mention
 
-        desc_body = f"### 🏆 Prize: **{prize}**\n\n"
-        if description:
-            desc_body += f"{description}\n\n"
+        desc_body = f"### 🏆 Prize: **{self.prize}**\n\n"
+        if self.description:
+            desc_body += f"{self.description}\n\n"
         desc_body += (
-            f"• **Executive Host:** {interaction.user.mention}\n"
+            f"• **Executive Host:** {host_role_tag}\n"
             f"• **Generous Sponsor:** {sponsor_str}\n"
-            f"• **Victor(s):** {winner_count}\n"
+            f"• **Victor(s):** {self.winner_count}\n"
             f"• **Duration:** Ends <t:{end_ts}:F> (<t:{end_ts}:R>)\n\n"
             "👉 **How to Enter:** Click the 🎉 reaction or button below to participate!"
         )
@@ -424,12 +575,12 @@ class GiveawayModal(discord.ui.Modal):
             except Exception as e:
                 log.warning(f"  ⚠️  Giveaways       : Could not convert image attachment — {e}")
 
-        content = get_giveaway_ping_role(interaction.guild, self.target_role)
-        view = GiveawayView(cog=self.cog, prize=prize, winner_count=winner_count, host_id=interaction.user.id)
+        ping_content = get_giveaway_ping_role(interaction.guild, extra_roles=self.extra_roles)
+        view = GiveawayView(cog=self.cog, prize=self.prize, winner_count=self.winner_count, host_id=self.host.id)
 
         try:
             kwargs = {
-                "content": content,
+                "content": ping_content,
                 "embed": embed,
                 "view": view,
                 "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=True),
@@ -441,32 +592,37 @@ class GiveawayModal(discord.ui.Modal):
             await msg.add_reaction("🎉")
 
             self.cog._active[msg.id] = {
-                "prize": prize,
-                "winners": winner_count,
-                "host": interaction.user,
+                "prize": self.prize,
+                "winners": self.winner_count,
+                "host": self.host,
                 "sponsor": sponsor_str,
                 "end_time": end_ts,
                 "channel_id": target.id,
             }
 
-            await interaction.followup.send(f"✅ Giveaway started in {target.mention}!", ephemeral=True)
+            await interaction.followup.edit_message(
+                message_id=interaction.message.id,
+                content=f"✅ **Giveaway Successfully Launched in {target.mention}!**",
+                embed=None,
+                view=None,
+            )
 
             self.cog.bot.loop.create_task(
-                self.cog._end_giveaway(msg, prize, winner_count, interaction.user, delta)
+                self.cog._end_giveaway(msg, self.prize, self.winner_count, self.host, delta)
             )
-            log.info(f"  🎉  Giveaways       : @{interaction.user.name} started giveaway '{prize}' ({duration_str}) in #{target.name}")
+            log.info(f"  🎉  Giveaways       : @{self.host.name} launched giveaway '{self.prize}' ({self.duration_str}) in #{target.name}")
         except discord.Forbidden:
-            log.error(f"  ❌  Command Failed  : /giveaway start by @{interaction.user.name} — Bot lacks permission to post in #{target.name}")
+            log.error(f"  ❌  Command Failed  : /giveaway by @{self.host.name} — Bot lacks permission to post in #{target.name}")
             await interaction.followup.send("❌ Missing permissions to post in target channel.", ephemeral=True)
         except Exception as e:
-            log.error(f"  ❌  Command Failed  : /giveaway start by @{interaction.user.name} — {e}")
-            await interaction.followup.send(f"❌ Failed to start giveaway: {e}", ephemeral=True)
+            log.error(f"  ❌  Command Failed  : /giveaway by @{self.host.name} — {e}")
+            await interaction.followup.send(f"❌ Failed to launch giveaway: {e}", ephemeral=True)
 
 
 class GiveawayCog(commands.Cog):
     """
     Giveaway Subsystem:
-    - /giveaway (Launches interactive giveaway modal form)
+    - /giveaway (Launches interactive giveaway setup panel)
     """
 
     def __init__(self, bot: discord.Bot):
@@ -475,19 +631,30 @@ class GiveawayCog(commands.Cog):
 
     @discord.slash_command(
         name="giveaway",
-        description="Launch an official server giveaway via interactive modal form. Moderator+ only.",
+        description="Launch an official server giveaway setup panel. Moderator+ only.",
     )
     @is_moderator()
     async def giveaway(
         self,
         ctx: discord.ApplicationContext,
-        image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
-        sponsor: discord.Option(discord.Member, "Sponsor / Donator of the giveaway (optional)", required=False, default=None),
-        role_to_ping: discord.Option(discord.Role, "Role to ping (optional)", required=False, default=None),
         channel: discord.Option(discord.TextChannel, "Target channel (default: #active-giveaways)", required=False, default=None),
+        sponsor: discord.Option(discord.Member, "Sponsor / Donator member (optional)", required=False, default=None),
+        image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
     ) -> None:
-        modal = GiveawayModal(cog=self, target_channel=channel, target_role=role_to_ping, image_file=image, sponsor_user=sponsor)
-        await ctx.send_modal(modal)
+        member = ctx.author if isinstance(ctx.author, discord.Member) else (ctx.guild.get_member(ctx.author.id) if ctx.guild else None)
+        if not member or not isinstance(member, discord.Member):
+            await ctx.respond("❌ Server member context required to run this command.", ephemeral=True)
+            return
+
+        setup_view = GiveawaySetupView(
+            cog=self,
+            host=member,
+            target_channel=channel,
+            sponsor_user=sponsor,
+            image_file=image,
+        )
+        text, embed = setup_view.build_preview(ctx.guild)
+        await ctx.respond(content=text, embed=embed, view=setup_view, ephemeral=True)
 
     async def _end_giveaway(
         self,
@@ -505,12 +672,10 @@ class GiveawayCog(commands.Cog):
             self._active.pop(msg.id, None)
             return
 
-        # Check if already ended
         if msg.embeds and "CONCLUDED" in (msg.embeds[0].title or "").upper():
             self._active.pop(msg.id, None)
             return
 
-        # Get entrants
         entrants = []
         for reaction in msg.reactions:
             if str(reaction.emoji) == "🎉":
@@ -530,14 +695,14 @@ class GiveawayCog(commands.Cog):
 
         winners = random.sample(entrants, min(winner_count, len(entrants)))
         winner_mentions = " ".join(w.mention for w in winners)
+        host_tag = get_member_highest_staff_role(host)
 
-        # Update original embed
         ended_embed = discord.Embed(
             title="🎁  GIVEAWAY CONCLUDED  🎁",
             description=(
                 f"### 🏆 Prize: **{prize}**\n\n"
                 f"• **Victor(s):** {winner_mentions}\n"
-                f"• **Executive Host:** {host.mention}\n"
+                f"• **Executive Host:** {host_tag}\n"
                 f"• **Status:** Concluded\n"
             ),
             colour=0x555555,
@@ -546,7 +711,6 @@ class GiveawayCog(commands.Cog):
         concluded_view = ConcludedGiveawayView(cog=self, prize=prize, winner_count=winner_count)
         await msg.edit(embed=ended_embed, view=concluded_view)
 
-        # Support ticket mention for prize claiming
         support_ch = host.guild.get_channel(config.Channels.SUPPORT) if getattr(host, "guild", None) else None
         ticket_mention = support_ch.mention if support_ch else "#open-a-request"
 
@@ -564,7 +728,6 @@ class GiveawayCog(commands.Cog):
             ),
         )
 
-        # Post permanent victory ledger to #past-winners
         data = self._active.get(msg.id, {})
         sponsor_str = data.get("sponsor") or host.mention
         if getattr(host, "guild", None):
@@ -606,13 +769,14 @@ class GiveawayCog(commands.Cog):
 
         selected_winners = random.sample(entrants, min(winner_count, len(entrants)))
         winner_mentions = " ".join(w.mention for w in selected_winners)
+        host_tag = get_member_highest_staff_role(interaction.user)
 
         ended_embed = discord.Embed(
             title="🎁  GIVEAWAY CONCLUDED  🎁",
             description=(
                 f"### 🏆 Prize: **{prize}**\n\n"
                 f"• **Victor(s):** {winner_mentions}\n"
-                f"• **Executive Host:** {interaction.user.mention}\n"
+                f"• **Executive Host:** {host_tag}\n"
                 f"• **Generous Sponsor:** {sponsor_str}\n"
                 f"• **Status:** Concluded via Button Roll\n"
             ),
@@ -696,6 +860,7 @@ class GiveawayCog(commands.Cog):
 
         await interaction.followup.send(f"✅ Successfully rerolled **{prize}**! New victor(s): {winner_mentions}.", ephemeral=True)
         log.info(f"  🎉  Giveaways       : @{interaction.user.name} rerolled giveaway '{prize}' via UI — won by {[w.name for w in selected_winners]}")
+
 
 def setup(bot: discord.Bot):
     bot.add_cog(GiveawayCog(bot))
