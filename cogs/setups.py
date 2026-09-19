@@ -195,7 +195,13 @@ class SetupAdviceSolvedView(discord.ui.View):
             colour=0x2ECC71,
             timestamp=datetime.now(timezone.utc),
         )
-        await interaction.response.edit_message(view=self)
+        try:
+            if not interaction.response.is_done():
+                await interaction.response.edit_message(view=self)
+            elif interaction.message:
+                await interaction.message.edit(view=self)
+        except Exception as e:
+            log.debug(f"Notice updating mark_solved view: {e}")
         await thread.send(embed=embed)
 
 
@@ -214,6 +220,11 @@ class SetupShoppingRecommendButton(discord.ui.Button):
         )
 
     async def callback(self, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+
         msg_id = interaction.message.id if interaction.message else 0
         user_id = interaction.user.id
 
@@ -234,7 +245,11 @@ class SetupShoppingRecommendButton(discord.ui.Button):
             self.label = f"Recommend ({current})" if current > 0 else "Recommend"
             if current == 0:
                 self.style = discord.ButtonStyle.secondary
-            await interaction.response.edit_message(view=self.view)
+            try:
+                if interaction.message:
+                    await interaction.message.edit(view=self.view)
+            except Exception as e:
+                log.debug(f"Notice updating recommend button view: {e}")
             await interaction.followup.send("❌ Removed from your recommendations.", ephemeral=True)
         else:
             # Toggle ON — Add recommendation
@@ -242,7 +257,11 @@ class SetupShoppingRecommendButton(discord.ui.Button):
             current += 1
             self.label = f"Recommend ({current})"
             self.style = discord.ButtonStyle.primary
-            await interaction.response.edit_message(view=self.view)
+            try:
+                if interaction.message:
+                    await interaction.message.edit(view=self.view)
+            except Exception as e:
+                log.debug(f"Notice updating recommend button view: {e}")
             await interaction.followup.send("👍 You recommended this gear item!", ephemeral=True)
 
 
@@ -256,6 +275,11 @@ class SetupShoppingWantButton(discord.ui.Button):
         )
 
     async def callback(self, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+
         msg_id = interaction.message.id if interaction.message else 0
         user_id = interaction.user.id
 
@@ -284,45 +308,60 @@ class SetupShoppingWantButton(discord.ui.Button):
                 if m:
                     product_url = m.group(1)
 
-        async with await db.get_session() as session:
-            stmt = select(GearWishlist).where(
-                GearWishlist.user_id == user_id,
-                GearWishlist.message_id == msg_id,
-            )
-            res = await session.execute(stmt)
-            existing = res.scalar_one_or_none()
+        try:
+            async with await db.get_session() as session:
+                stmt = select(GearWishlist).where(
+                    GearWishlist.user_id == user_id,
+                    GearWishlist.message_id == msg_id,
+                )
+                res = await session.execute(stmt)
+                existing = res.scalar_one_or_none()
 
-            if existing or (user_id in user_set):
-                if existing:
-                    await session.delete(existing)
+                if existing or (user_id in user_set):
+                    if existing:
+                        await session.delete(existing)
+                        await session.commit()
+                    user_set.discard(user_id)
+                    current = max(0, current - 1)
+                    self.label = f"Want This ({current})" if current > 0 else "Want This"
+                    if current == 0:
+                        self.style = discord.ButtonStyle.secondary
+                    try:
+                        if interaction.message:
+                            await interaction.message.edit(view=self.view)
+                    except Exception as e:
+                        log.debug(f"Notice updating want button view: {e}")
+                    await interaction.followup.send("🗑️ Removed from your hardware wishlist!", ephemeral=True)
+                else:
+                    new_item = GearWishlist(
+                        guild_id=interaction.guild_id or config.GUILD_ID,
+                        user_id=user_id,
+                        item_name=item_title,
+                        product_url=product_url,
+                        message_id=msg_id,
+                        added_at=datetime.utcnow(),
+                    )
+                    session.add(new_item)
                     await session.commit()
-                user_set.discard(user_id)
-                current = max(0, current - 1)
-                self.label = f"Want This ({current})" if current > 0 else "Want This"
-                if current == 0:
-                    self.style = discord.ButtonStyle.secondary
-                await interaction.response.edit_message(view=self.view)
-                await interaction.followup.send("🗑️ Removed from your hardware wishlist!", ephemeral=True)
-            else:
-                new_item = GearWishlist(
-                    guild_id=interaction.guild_id or config.GUILD_ID,
-                    user_id=user_id,
-                    item_name=item_title,
-                    product_url=product_url,
-                    message_id=msg_id,
-                    added_at=datetime.utcnow(),
-                )
-                session.add(new_item)
-                await session.commit()
-                user_set.add(user_id)
-                current += 1
-                self.label = f"Want This ({current})"
-                self.style = discord.ButtonStyle.primary
-                await interaction.response.edit_message(view=self.view)
-                await interaction.followup.send(
-                    "🔥 Added to your hardware wishlist!\n💡 *Tip: Type `/wishlist` anytime to view all your saved items.*",
-                    ephemeral=True,
-                )
+                    user_set.add(user_id)
+                    current += 1
+                    self.label = f"Want This ({current})"
+                    self.style = discord.ButtonStyle.primary
+                    try:
+                        if interaction.message:
+                            await interaction.message.edit(view=self.view)
+                    except Exception as e:
+                        log.debug(f"Notice updating want button view: {e}")
+                    await interaction.followup.send(
+                        "🔥 Added to your hardware wishlist!\n💡 *Tip: Type `/wishlist` anytime to view all your saved items.*",
+                        ephemeral=True,
+                    )
+        except Exception as e:
+            log.error(f"Error handling want button callback: {e}", exc_info=e)
+            try:
+                await interaction.followup.send(f"❌ Could not update wishlist: {e}", ephemeral=True)
+            except Exception:
+                pass
 
 
 class SetupShoppingView(discord.ui.View):
@@ -379,6 +418,11 @@ class WishlistRemoveSelect(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+
         item_id = int(self.values[0])
         user_id = interaction.user.id
 
@@ -391,7 +435,7 @@ class WishlistRemoveSelect(discord.ui.Select):
             item = res.scalar_one_or_none()
 
             if not item:
-                await interaction.response.send_message("❌ Item not found in your wishlist.", ephemeral=True)
+                await interaction.followup.send("❌ Item not found in your wishlist.", ephemeral=True)
                 return
 
             removed_name = item.item_name
@@ -406,19 +450,21 @@ class WishlistRemoveSelect(discord.ui.Select):
             res = await session.execute(stmt)
             updated_items = res.scalars().all()
 
-        if not updated_items:
-            embed = discord.Embed(
-                title=f"🔥 Hardware Wishlist — {interaction.user.display_name}",
-                description="Your hardware wishlist is currently empty!\n\n💡 *Tip: Click 🔥 Want This on gear cards in `#setup-shopping-list` or use `/wishlist add` to save items.*",
-                colour=ESTATE_GOLD,
-            )
-            await interaction.response.edit_message(embed=embed, view=None)
+        try:
+            if not updated_items:
+                embed = discord.Embed(
+                    title=f"🔥 Hardware Wishlist — {interaction.user.display_name}",
+                    description="Your hardware wishlist is currently empty!\n\n💡 *Tip: Click 🔥 Want This on gear cards in `#setup-shopping-list` or use `/wishlist add` to save items.*",
+                    colour=ESTATE_GOLD,
+                )
+                await interaction.edit_original_response(embed=embed, view=None)
+            else:
+                embed = render_wishlist_embed(interaction.user, updated_items)
+                view = WishlistRemoveView(updated_items)
+                await interaction.edit_original_response(embed=embed, view=view)
             await interaction.followup.send(f"🗑️ Removed **{removed_name}** from your wishlist!", ephemeral=True)
-        else:
-            embed = render_wishlist_embed(interaction.user, updated_items)
-            view = WishlistRemoveView(updated_items)
-            await interaction.response.edit_message(embed=embed, view=view)
-            await interaction.followup.send(f"🗑️ Removed **{removed_name}** from your wishlist!", ephemeral=True)
+        except Exception as e:
+            log.debug(f"Notice updating wishlist remove selection response: {e}")
 
 
 class WishlistRemoveView(discord.ui.View):
