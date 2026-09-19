@@ -306,3 +306,44 @@ class GearWishlist(Base):
 
     def __repr__(self) -> str:
         return f"<GearWishlist user={self.user_id} item='{self.item_name}'>"
+
+
+class GearProduct(Base):
+    __tablename__ = "gear_products"
+
+    id: Mapped[int]                   = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]             = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]           = mapped_column(BigInteger, nullable=False, index=True)
+    message_id: Mapped[int]           = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    user_id: Mapped[int]              = mapped_column(BigInteger, nullable=False, index=True)
+    product_name: Mapped[str]         = mapped_column(String(256), nullable=False)
+    category: Mapped[str]             = mapped_column(String(64), nullable=False, default="Hardware / Gear")
+    store: Mapped[str]                = mapped_column(String(64), nullable=False, default="Store")
+    product_url: Mapped[str]          = mapped_column(Text, nullable=False)
+    image_url: Mapped[str | None]     = mapped_column(Text, nullable=True)
+    member_review: Mapped[str | None]  = mapped_column(Text, nullable=True)
+    scraped_desc: Mapped[str | None]   = mapped_column(Text, nullable=True)
+    recommend_count: Mapped[int]      = mapped_column(Integer, default=0, nullable=False)
+    want_count: Mapped[int]           = mapped_column(Integer, default=0, nullable=False)
+    thread_id: Mapped[int | None]     = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime]      = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<GearProduct msg={self.message_id} name='{self.product_name}'>"
+
+
+class GearReaction(Base):
+    __tablename__ = "gear_reactions"
+
+    id: Mapped[int]                 = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_message_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]            = mapped_column(BigInteger, nullable=False, index=True)
+    reaction_type: Mapped[str]      = mapped_column(String(32), nullable=False)  # "RECOMMEND" | "WANT_THIS"
+    created_at: Mapped[datetime]    = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("product_message_id", "user_id", "reaction_type", name="uq_gear_reaction_user"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<GearReaction msg={self.product_message_id} user={self.user_id} type={self.reaction_type}>"
