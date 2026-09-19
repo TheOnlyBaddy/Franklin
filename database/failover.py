@@ -720,8 +720,8 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     await bot.close()
                     break
         except Exception as e:
-            err_str = str(e)
-            if any(term in err_str for term in ("1236", "1231", "1232", "11004", "getaddrinfo", "network location cannot be reached", "connection was aborted", "closing transport")):
+            err_str = str(e).lower()
+            if any(term in err_str for term in ("1236", "1231", "1232", "11004", "getaddrinfo", "network location cannot be reached", "connection was aborted", "closing transport", "connection was closed", "connectiondoesnotexist", "closed in the middle", "dbapi")):
                 log.info(f"  🔄  Cluster Failover: Database heartbeat momentarily paused (network blip); auto-retrying in next cycle...")
             else:
                 log.error(f"  ❌  Cluster Failover: Error updating heartbeat for '{instance_name}' — {e}")
