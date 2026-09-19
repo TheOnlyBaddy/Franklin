@@ -1478,12 +1478,12 @@ class SetupsCog(commands.Cog):
         """Opens interactive modal to submit a gear recommendation."""
         await ctx.send_modal(SubmitGearModal(cog=self))
 
-    @discord.slash_command(
-        name="submit-gear",
-        description="Shortcut to submit a gear recommendation to The Estate Store.",
+    @gear_group.command(
+        name="submit",
+        description="Submit a hardware product or gear pick to The Estate Store.",
     )
-    async def submit_gear_shortcut(self, ctx: discord.ApplicationContext):
-        """Shortcut to submit a gear recommendation."""
+    async def gear_submit(self, ctx: discord.ApplicationContext):
+        """Opens interactive modal to submit a gear recommendation."""
         await ctx.send_modal(SubmitGearModal(cog=self))
 
     @gear_group.command(
