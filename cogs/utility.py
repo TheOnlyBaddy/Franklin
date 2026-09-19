@@ -297,6 +297,233 @@ class UtilityCog(commands.Cog):
         """Alias for /pfp command."""
         await self.pfp(ctx, member)
 
+    # ── /squad ────────────────────────────────────────────────
+
+    @discord.slash_command(
+        name="squad",
+        description="Post a Squad Finder LFG invitation for multiplayer games.",
+    )
+    async def squad_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        game: discord.Option(str, "Game title (e.g. GTA V, Valorant, COD, Apex)", required=True),
+        party_size: discord.Option(int, "Total party size needed (default: 4)", required=False, default=4),
+        note: discord.Option(str, "Squad note or activity description", required=False, default="Looking for squad members!"),
+    ) -> None:
+        """Create an interactive LFG Squad invitation card."""
+        await ctx.defer(ephemeral=False)
+
+        embed = discord.Embed(
+            title=f"🎮  Squad Request — {game}",
+            description=(
+                f"**Host:** {ctx.author.mention}\n"
+                f"**Game:** `{game}`\n"
+                f"**Party Size:** `1 / {party_size}` Players\n\n"
+                f"📝 **Details:** {note}\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                "Click the button below to join the squad!"
+            ),
+            colour=0x3498DB,
+            timestamp=datetime.utcnow(),
+        )
+        embed.set_footer(text="The Richmen's Estate · Squad Finder")
+        if ctx.author.display_avatar:
+            embed.set_thumbnail(url=ctx.author.display_avatar.url)
+
+        class JoinSquadView(discord.ui.View):
+            def __init__(self, host_id: int):
+                super().__init__(timeout=86400)
+                self.host_id = host_id
+                self.members = [host_id]
+
+            @discord.ui.button(label="Join Squad", style=discord.ButtonStyle.success, emoji="🎮")
+            async def join_callback(self, button: discord.ui.Button, interaction: discord.Interaction):
+                if interaction.user.id in self.members:
+                    await interaction.response.send_message("✅ You are already in this squad!", ephemeral=True)
+                    return
+                if len(self.members) >= party_size:
+                    await interaction.response.send_message("❌ Squad is already full!", ephemeral=True)
+                    return
+
+                self.members.append(interaction.user.id)
+                member_mentions = ", ".join([f"<@{uid}>" for uid in self.members])
+                embed.description = (
+                    f"**Host:** <@{self.host_id}>\n"
+                    f"**Game:** `{game}`\n"
+                    f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
+                    f"👥 **Squad Members:** {member_mentions}\n\n"
+                    f"📝 **Details:** {note}\n\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━\n"
+                    "Click the button below to join the squad!"
+                )
+                await interaction.message.edit(embed=embed, view=self)
+                await interaction.response.send_message(f"🎉 You joined {ctx.author.mention}'s `{game}` squad!", ephemeral=True)
+
+        view = JoinSquadView(host_id=ctx.author.id)
+        await ctx.respond(content=f"🎮 {ctx.author.mention} is forming a **{game}** squad!", embed=embed, view=view)
+
+    # ── /stage & /qna ─────────────────────────────────────────
+
+    @discord.slash_command(
+        name="stage",
+        description="Announce or host a Live Stage broadcast event.",
+    )
+    async def stage_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        topic: discord.Option(str, "Live Stage event topic or title", required=True),
+        details: discord.Option(str, "Event description or schedule info", required=False, default="Join our live stage session!"),
+    ) -> None:
+        """Post a Live Stage Announcement card."""
+        await ctx.defer(ephemeral=False)
+
+        embed = discord.Embed(
+            title=f"🎙️  Live Stage — {topic}",
+            description=(
+                f"**Host:** {ctx.author.mention}\n"
+                f"**Topic:** {topic}\n\n"
+                f"📢 **Details:** {details}\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                "Tune into the stage channel or raise your hand to participate!"
+            ),
+            colour=0xE74C3C,
+            timestamp=datetime.utcnow(),
+        )
+        embed.set_footer(text="The Richmen's Estate · Stage Center")
+        if ctx.guild and ctx.guild.icon:
+            embed.set_thumbnail(url=ctx.guild.icon.url)
+
+        await ctx.respond(embed=embed)
+
+    @discord.slash_command(
+        name="qna",
+        description="Submit a question for Live Stage Q&A sessions.",
+    )
+    async def qna_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        question: discord.Option(str, "Your question for the speaker/host", required=True),
+    ) -> None:
+        """Submit a Q&A question card."""
+        await ctx.defer(ephemeral=False)
+
+        embed = discord.Embed(
+            title="❓  Stage Q&A Question",
+            description=f"**Speaker/Host Question from {ctx.author.mention}:**\n\n> {question}",
+            colour=0x9B59B6,
+            timestamp=datetime.utcnow(),
+        )
+        embed.set_footer(text="The Richmen's Estate · Live Q&A")
+        await ctx.respond(embed=embed)
+
+    # ── /heist, /quests, /claim ────────────────────────────────
+
+    @discord.slash_command(
+        name="heist",
+        description="Initiate a Syndicate Heist minigame event with fellow members!",
+    )
+    async def heist_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        target: discord.Option(str, "Heist target location", required=False, default="Estate High Vault"),
+    ) -> None:
+        """Start a Syndicate Heist minigame event."""
+        await ctx.defer(ephemeral=False)
+
+        embed = discord.Embed(
+            title=f"🕵️  Syndicate Heist — {target}",
+            description=(
+                f"**Mastermind:** {ctx.author.mention}\n"
+                f"**Target:** `{target}`\n"
+                "**Estimated Payout:** `10,000 - 50,000 XP`\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                "Click **💰 Join Crew** to participate in the raid!"
+            ),
+            colour=0xF1C40F,
+            timestamp=datetime.utcnow(),
+        )
+        embed.set_footer(text="The Richmen's Estate · Syndicate Operations")
+
+        class HeistCrewView(discord.ui.View):
+            def __init__(self, leader_id: int):
+                super().__init__(timeout=300)
+                self.leader_id = leader_id
+                self.crew = [leader_id]
+
+            @discord.ui.button(label="Join Crew 💰", style=discord.ButtonStyle.primary)
+            async def join_heist(self, button: discord.ui.Button, interaction: discord.Interaction):
+                if interaction.user.id in self.crew:
+                    await interaction.response.send_message("✅ You are already in the heist crew!", ephemeral=True)
+                    return
+                self.crew.append(interaction.user.id)
+                mentions = ", ".join([f"<@{uid}>" for uid in self.crew])
+                embed.description = (
+                    f"**Mastermind:** <@{self.leader_id}>\n"
+                    f"**Target:** `{target}`\n"
+                    f"**Crew Size:** `{len(self.crew)} Members`\n\n"
+                    f"👥 **Heist Crew:** {mentions}\n\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━\n"
+                    "Raid initiating..."
+                )
+                await interaction.message.edit(embed=embed, view=self)
+                await interaction.response.send_message(f"💰 Joined the heist crew for `{target}`!", ephemeral=True)
+
+        view = HeistCrewView(leader_id=ctx.author.id)
+        await ctx.respond(content="🚨 **HEIST ALERT** 🚨", embed=embed, view=view)
+
+    @discord.slash_command(
+        name="quests",
+        description="View active daily & weekly Syndicate Quests & bounties.",
+    )
+    async def quests_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+    ) -> None:
+        """Display active Syndicate Quests."""
+        await ctx.defer(ephemeral=True)
+
+        embed = discord.Embed(
+            title="📜  Active Syndicate Quests & Bounties",
+            description=(
+                "Complete daily and weekly quests to earn XP and rank up in The Richmen's Estate!\n\n"
+                "**1. 💬 Estate Talker** — Send 25 chat messages in `#lounge` (`+250 XP`)\n"
+                "**2. 🛒 Gear Connoisseur** — Post or recommend a gear pick using `/gear` (`+500 XP`)\n"
+                "**3. 🎵 High Fidelity** — Listen to Franklin Records radio station for 15 minutes (`+350 XP`)\n"
+                "**4. 🎮 Squad Leader** — Form a squad using `/squad` (`+400 XP`)\n\n"
+                "💡 *Tip: Use `/claim` daily to collect your activity bonus!*"
+            ),
+            colour=0x2ECC71,
+            timestamp=datetime.utcnow(),
+        )
+        embed.set_footer(text="The Richmen's Estate · Quest Board")
+        await ctx.respond(embed=embed, ephemeral=True)
+
+    @discord.slash_command(
+        name="claim",
+        description="Claim your daily Syndicate quest activity reward.",
+    )
+    async def claim_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+    ) -> None:
+        """Claim daily activity reward."""
+        await ctx.defer(ephemeral=True)
+
+        embed = discord.Embed(
+            title="🎁  Daily Syndicate Reward Claimed",
+            description=(
+                f"Congratulations {ctx.author.mention}!\n\n"
+                "You have claimed your daily Estate Activity Reward:\n"
+                "✨ **+500 XP**\n"
+                "🔥 **Streak Maintained!**\n\n"
+                "Check back tomorrow for your next claim!"
+            ),
+            colour=0xC9A84C,
+            timestamp=datetime.utcnow(),
+        )
+        embed.set_footer(text="The Richmen's Estate · Rewards Center")
+        await ctx.respond(embed=embed, ephemeral=True)
+
 
 def setup(bot: discord.Bot):
     bot.add_cog(UtilityCog(bot))
