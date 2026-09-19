@@ -29,10 +29,20 @@ import discord
 import config
 
 
-def auto_resolve_mentions(text: str | None, guild: discord.Guild | None) -> str | None:
-    """Auto-detect @Role and @Member plain text handles in modal text inputs and convert them to live Discord mentions."""
+def auto_resolve_mentions(
+    text: str | None,
+    guild: discord.Guild | None,
+    is_title: bool = False,
+) -> tuple[str | None, list[discord.Role | discord.Member]]:
+    """Auto-detect @Role and @Member plain text handles in modal text inputs.
+
+    Returns (resolved_text, list_of_extracted_targets).
+    If is_title is True, replaces handle with @DisplayName or @RoleName for clean embed title rendering,
+    and returns extracted objects so they can be appended to message content pings.
+    If is_title is False, replaces handle with <@id> or <@&id> for live blue mention pills in embed description.
+    """
     if not text or not guild:
-        return text
+        return text, []
 
     roles_by_name = {}
     for role in sorted(guild.roles, key=lambda r: len(r.name), reverse=True):
@@ -53,6 +63,8 @@ def auto_resolve_mentions(text: str | None, guild: discord.Guild | None) -> str 
         if user_key and user_key not in members_by_name:
             members_by_name[user_key] = member
 
+    extracted = []
+
     def replace_handle(match: re.Match) -> str:
         full_match = match.group(0)
         handle = match.group(1).strip()
@@ -61,24 +73,38 @@ def auto_resolve_mentions(text: str | None, guild: discord.Guild | None) -> str 
         if clean_handle in ("everyone", "here"):
             return full_match
 
+        target_obj = None
         if clean_handle in roles_by_name:
-            return roles_by_name[clean_handle].mention
+            target_obj = roles_by_name[clean_handle]
+        elif clean_handle in members_by_name:
+            target_obj = members_by_name[clean_handle]
+        else:
+            for r_name, r_obj in roles_by_name.items():
+                if clean_handle == r_name or (len(clean_handle) >= 3 and r_name.startswith(clean_handle)):
+                    target_obj = r_obj
+                    break
+            if not target_obj:
+                for m_name, m_obj in members_by_name.items():
+                    if clean_handle == m_name or (len(clean_handle) >= 3 and m_name.startswith(clean_handle)):
+                        target_obj = m_obj
+                        break
 
-        if clean_handle in members_by_name:
-            return members_by_name[clean_handle].mention
-
-        for r_name, r_obj in roles_by_name.items():
-            if clean_handle == r_name or (len(clean_handle) >= 3 and r_name.startswith(clean_handle)):
-                return r_obj.mention
-
-        for m_name, m_obj in members_by_name.items():
-            if clean_handle == m_name or (len(clean_handle) >= 3 and m_name.startswith(clean_handle)):
-                return m_obj.mention
+        if target_obj:
+            if target_obj not in extracted:
+                extracted.append(target_obj)
+            if is_title:
+                if isinstance(target_obj, discord.Role):
+                    return f"@{target_obj.name}"
+                elif isinstance(target_obj, discord.Member):
+                    return f"@{target_obj.display_name}"
+            else:
+                return target_obj.mention
 
         return full_match
 
     pattern = r"(?<!<)@([A-Za-z0-9_.\- ]{2,32})(?![\w>])"
-    return re.sub(pattern, replace_handle, text)
+    resolved_text = re.sub(pattern, replace_handle, text)
+    return resolved_text, extracted
 from config import Channels, Roles
 from discord.ext import commands
 from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather
@@ -132,8 +158,12 @@ async def post_incident(guild: discord.Guild, embed: discord.Embed) -> None:
         log.warning("  ⚠️  Audit Logs      : Could not locate incident logs channel to post audit record")
 
 
-def get_announcement_ping_role(guild: discord.Guild | None, extra_roles: list[discord.Role] | discord.Role | None = None) -> str | None:
-    """Find default announcement notification role ping (PING_ANNOUNCEMENTS / GENTLEMEN) and append any extra requested roles."""
+def get_announcement_ping_role(
+    guild: discord.Guild | None,
+    extra_roles: list[discord.Role] | discord.Role | None = None,
+    extra_member_pings: list[str] | None = None,
+) -> str | None:
+    """Find default announcement notification role ping (PING_ANNOUNCEMENTS / GENTLEMEN) and append any extra requested roles or member pings."""
     pings = []
 
     # Mandatory default ping: Announcement Notifications / Gentlemen
@@ -159,6 +189,12 @@ def get_announcement_ping_role(guild: discord.Guild | None, extra_roles: list[di
             if r and r.mention not in pings:
                 pings.append(r.mention)
 
+    # Add extra member pings extracted from text mentions
+    if extra_member_pings:
+        for m_tag in extra_member_pings:
+            if m_tag and m_tag not in pings:
+                pings.append(m_tag)
+
     return " ".join(pings) if pings else None
 
 
@@ -171,6 +207,7 @@ class AnnouncementConfig:
     image_file: discord.Attachment | None = None
     target_channel: discord.TextChannel | None = None
     extra_roles: list[discord.Role] = field(default_factory=list)
+    extra_member_pings: list[str] = field(default_factory=list)
     author: discord.Member | None = None
 
 
@@ -280,12 +317,18 @@ class PublishAnnouncementFormModal(discord.ui.Modal):
         image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
 
         # Auto resolve @mentions for roles & members
-        title = auto_resolve_mentions(raw_title, interaction.guild) or raw_title
-        content = auto_resolve_mentions(raw_content, interaction.guild) or raw_content
+        title, title_pings = auto_resolve_mentions(raw_title, interaction.guild, is_title=True)
+        content, content_pings = auto_resolve_mentions(raw_content, interaction.guild, is_title=False)
 
-        self.setup_view.config_data.title = title
-        self.setup_view.config_data.content = content
+        self.setup_view.config_data.title = title or raw_title
+        self.setup_view.config_data.content = content or raw_content
         self.setup_view.config_data.image_url = image_url
+
+        for obj in title_pings + content_pings:
+            if isinstance(obj, discord.Role) and obj not in self.setup_view.config_data.extra_roles:
+                self.setup_view.config_data.extra_roles.append(obj)
+            elif isinstance(obj, discord.Member) and obj.mention not in self.setup_view.config_data.extra_member_pings:
+                self.setup_view.config_data.extra_member_pings.append(obj.mention)
 
         await interaction.response.defer(ephemeral=True)
         await self.setup_view.execute_publish(interaction)
@@ -358,7 +401,11 @@ class AnnouncementSetupView(discord.ui.View):
 
     async def update_view(self, interaction: discord.Interaction):
         embed = build_announcement_preview_embed(self.config_data, interaction.guild)
-        pings_str = get_announcement_ping_role(interaction.guild, extra_roles=self.config_data.extra_roles) or "@Announcements"
+        pings_str = get_announcement_ping_role(
+            interaction.guild,
+            extra_roles=self.config_data.extra_roles,
+            extra_member_pings=self.config_data.extra_member_pings,
+        ) or "@Announcements"
         target_ch_str = self.config_data.target_channel.mention if self.config_data.target_channel else "#announcements"
 
         header_text = (
@@ -391,7 +438,11 @@ class AnnouncementSetupView(discord.ui.View):
         elif self.config_data.image_url:
             embed.set_image(url=self.config_data.image_url)
 
-        content = get_announcement_ping_role(interaction.guild, extra_roles=self.config_data.extra_roles)
+        content = get_announcement_ping_role(
+            interaction.guild,
+            extra_roles=self.config_data.extra_roles,
+            extra_member_pings=self.config_data.extra_member_pings,
+        )
 
         try:
             kwargs = {

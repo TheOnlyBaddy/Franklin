@@ -17,10 +17,20 @@ from utils.checks import is_staff, check_is_staff, is_moderator
 log = logging.getLogger("architect.giveaway")
 
 
-def auto_resolve_mentions(text: str | None, guild: discord.Guild | None) -> str | None:
-    """Auto-detect @Role and @Member plain text handles in modal text inputs and convert them to live Discord mentions."""
+def auto_resolve_mentions(
+    text: str | None,
+    guild: discord.Guild | None,
+    is_title: bool = False,
+) -> tuple[str | None, list[discord.Role | discord.Member]]:
+    """Auto-detect @Role and @Member plain text handles in modal text inputs.
+
+    Returns (resolved_text, list_of_extracted_targets).
+    If is_title is True, replaces handle with @DisplayName or @RoleName for clean embed title rendering,
+    and returns extracted objects so they can be appended to message content pings.
+    If is_title is False, replaces handle with <@id> or <@&id> for live blue mention pills in embed description.
+    """
     if not text or not guild:
-        return text
+        return text, []
 
     roles_by_name = {}
     for role in sorted(guild.roles, key=lambda r: len(r.name), reverse=True):
@@ -41,6 +51,8 @@ def auto_resolve_mentions(text: str | None, guild: discord.Guild | None) -> str 
         if user_key and user_key not in members_by_name:
             members_by_name[user_key] = member
 
+    extracted = []
+
     def replace_handle(match: re.Match) -> str:
         full_match = match.group(0)
         handle = match.group(1).strip()
@@ -49,24 +61,38 @@ def auto_resolve_mentions(text: str | None, guild: discord.Guild | None) -> str 
         if clean_handle in ("everyone", "here"):
             return full_match
 
+        target_obj = None
         if clean_handle in roles_by_name:
-            return roles_by_name[clean_handle].mention
+            target_obj = roles_by_name[clean_handle]
+        elif clean_handle in members_by_name:
+            target_obj = members_by_name[clean_handle]
+        else:
+            for r_name, r_obj in roles_by_name.items():
+                if clean_handle == r_name or (len(clean_handle) >= 3 and r_name.startswith(clean_handle)):
+                    target_obj = r_obj
+                    break
+            if not target_obj:
+                for m_name, m_obj in members_by_name.items():
+                    if clean_handle == m_name or (len(clean_handle) >= 3 and m_name.startswith(clean_handle)):
+                        target_obj = m_obj
+                        break
 
-        if clean_handle in members_by_name:
-            return members_by_name[clean_handle].mention
-
-        for r_name, r_obj in roles_by_name.items():
-            if clean_handle == r_name or (len(clean_handle) >= 3 and r_name.startswith(clean_handle)):
-                return r_obj.mention
-
-        for m_name, m_obj in members_by_name.items():
-            if clean_handle == m_name or (len(clean_handle) >= 3 and m_name.startswith(clean_handle)):
-                return m_obj.mention
+        if target_obj:
+            if target_obj not in extracted:
+                extracted.append(target_obj)
+            if is_title:
+                if isinstance(target_obj, discord.Role):
+                    return f"@{target_obj.name}"
+                elif isinstance(target_obj, discord.Member):
+                    return f"@{target_obj.display_name}"
+            else:
+                return target_obj.mention
 
         return full_match
 
     pattern = r"(?<!<)@([A-Za-z0-9_.\- ]{2,32})(?![\w>])"
-    return re.sub(pattern, replace_handle, text)
+    resolved_text = re.sub(pattern, replace_handle, text)
+    return resolved_text, extracted
 
 
 
@@ -81,6 +107,7 @@ class GiveawayConfig:
     winner_count: int = 1
     sponsor_user: discord.Member | None = None
     extra_roles: list[discord.Role] = field(default_factory=list)
+    extra_member_pings: list[str] = field(default_factory=list)
     host: discord.Member | None = None
     target_channel: discord.TextChannel | None = None
     entry_method: str = "reaction"
@@ -260,8 +287,12 @@ def parse_duration(duration_str: str) -> timedelta | None:
     return None
 
 
-def get_giveaway_ping_role(guild: discord.Guild | None, extra_roles: list[discord.Role] | discord.Role | None = None) -> str | None:
-    """Find the giveaway notification role ping (PING_PRIZES) and append any extra requested roles."""
+def get_giveaway_ping_role(
+    guild: discord.Guild | None,
+    extra_roles: list[discord.Role] | discord.Role | None = None,
+    extra_member_pings: list[str] | None = None,
+) -> str | None:
+    """Find the giveaway notification role ping (PING_PRIZES) and append any extra requested roles or member pings."""
     pings = []
 
     # Mandatory default ping: Prize Notifications
@@ -286,6 +317,12 @@ def get_giveaway_ping_role(guild: discord.Guild | None, extra_roles: list[discor
         for r in extra_roles:
             if r and r.mention not in pings:
                 pings.append(r.mention)
+
+    # Add extra member pings extracted from text mentions
+    if extra_member_pings:
+        for m_tag in extra_member_pings:
+            if m_tag and m_tag not in pings:
+                pings.append(m_tag)
 
     return " ".join(pings) if pings else None
 
@@ -461,16 +498,22 @@ class LaunchGiveawayFormModal(discord.ui.Modal):
         raw_rules = self.rules_input.value.strip() if self.rules_input.value else None
         image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
 
-        title = auto_resolve_mentions(raw_title, guild) or raw_title
-        desc = auto_resolve_mentions(raw_desc, guild) or raw_desc
-        rules = auto_resolve_mentions(raw_rules, guild) if raw_rules else None
+        title, title_pings = auto_resolve_mentions(raw_title, guild, is_title=True)
+        desc, desc_pings = auto_resolve_mentions(raw_desc, guild, is_title=False)
+        rules, rules_pings = auto_resolve_mentions(raw_rules, guild, is_title=False) if raw_rules else (None, [])
 
         if rules:
             desc = f"{desc}\n\n**📜 Rules & Claim Instructions:**\n{rules}"
 
-        self.setup_view.config_data.prize = title
-        self.setup_view.config_data.description = desc
+        self.setup_view.config_data.prize = title or raw_title
+        self.setup_view.config_data.description = desc or raw_desc
         self.setup_view.config_data.image_url = image_url
+
+        for obj in title_pings + desc_pings + rules_pings:
+            if isinstance(obj, discord.Role) and obj not in self.setup_view.config_data.extra_roles:
+                self.setup_view.config_data.extra_roles.append(obj)
+            elif isinstance(obj, discord.Member) and obj.mention not in self.setup_view.config_data.extra_member_pings:
+                self.setup_view.config_data.extra_member_pings.append(obj.mention)
 
         await interaction.response.defer(ephemeral=True)
         await self.setup_view.execute_launch(interaction)
@@ -559,7 +602,11 @@ class GiveawaySetupView(discord.ui.View):
     def build_preview_response(self, guild: discord.Guild | None) -> tuple[str, discord.Embed]:
         """Build the full control center header text, status indicator, and preview embed."""
         is_valid, status_text = validate_giveaway_config(self.config_data)
-        ping_content = get_giveaway_ping_role(guild, extra_roles=self.config_data.extra_roles)
+        ping_content = get_giveaway_ping_role(
+            guild,
+            extra_roles=self.config_data.extra_roles,
+            extra_member_pings=self.config_data.extra_member_pings,
+        )
 
         header_text = (
             "🎁 **GIVEAWAY CONTROL CENTER**\n"
@@ -669,7 +716,11 @@ class GiveawaySetupView(discord.ui.View):
             except Exception as e:
                 log.warning(f"  ⚠️  Giveaways       : Could not convert image attachment — {e}")
 
-        ping_content = get_giveaway_ping_role(interaction.guild, extra_roles=self.config_data.extra_roles)
+        ping_content = get_giveaway_ping_role(
+            interaction.guild,
+            extra_roles=self.config_data.extra_roles,
+            extra_member_pings=self.config_data.extra_member_pings,
+        )
         view = GiveawayView(cog=self.cog, prize=self.config_data.prize, winner_count=self.config_data.winner_count, host_id=self.config_data.host.id if self.config_data.host else interaction.user.id)
 
         try:
