@@ -225,11 +225,12 @@ def render_gear_showcase_embed(
 
 class SetupStarRatingButton(discord.ui.Button):
     def __init__(self, stars: int, is_potato: bool = False):
-        label = f"{stars} {'🥔' if is_potato else '★'}"
+        emoji = "🥔" if is_potato else "★"
         super().__init__(
-            label=label,
+            label=f"{stars} {emoji}",
             style=discord.ButtonStyle.secondary if stars < 4 else discord.ButtonStyle.primary,
             custom_id=f"fr_setup_select_star_{stars}",
+            row=0,
         )
         self.stars = stars
         self.is_potato = is_potato
@@ -252,6 +253,31 @@ class SetupStarRatingButton(discord.ui.Button):
                 stmt = select(SetupPost).where(SetupPost.message_id == msg_id)
                 res = await session.execute(stmt)
                 post = res.scalar_one_or_none()
+
+                # Auto-heal: Create SetupPost if missing from database
+                if not post and interaction.message:
+                    em = interaction.message.embeds[0] if interaction.message.embeds else None
+                    cat_name = "Gaming Setup"
+                    if em and em.title:
+                        if "POTATO" in em.title.upper(): cat_name = "Potato Rig"
+                        elif "BATTLESTATION" in em.title.upper(): cat_name = "Battlestation"
+                    img_url = em.image.url if (em and em.image) else "none"
+
+                    post = SetupPost(
+                        guild_id=interaction.guild_id or config.GUILD_ID,
+                        channel_id=interaction.channel_id,
+                        message_id=msg_id,
+                        user_id=interaction.message.author.id if (interaction.message and interaction.message.author) else voter_id,
+                        category_name=cat_name,
+                        image_url=img_url,
+                        description="No description provided.",
+                        total_votes=0,
+                        sum_stars=0,
+                        avg_rating=0.0,
+                        thread_id=interaction.channel.id if isinstance(interaction.channel, discord.Thread) else None,
+                    )
+                    session.add(post)
+                    await session.commit()
 
                 if not post:
                     await interaction.followup.send("❌ Setup record not found in database.", ephemeral=True)
@@ -324,7 +350,7 @@ class SetupStarRatingButton(discord.ui.Button):
                 except Exception as e:
                     log.debug(f"Notice updating setup card embed after vote: {e}")
 
-                unit = "potato score" if self.is_potato else "stars"
+                unit = "potato score" if "potato" in post.category_name.lower() else "stars"
                 await interaction.followup.send(
                     f"✅ You rated this setup **{self.stars}/5 {unit}**!",
                     ephemeral=True,
@@ -346,59 +372,19 @@ class SetupRatingSelectorView(discord.ui.View):
 
 
 class SetupActionView(discord.ui.View):
-    def __init__(self):
+    """Persistent view attached to setup showcase cards with 1-5 star buttons directly in UI."""
+    def __init__(self, is_potato: bool = False):
         super().__init__(timeout=None)
-
-    @discord.ui.button(
-        label="Rate Setup",
-        style=discord.ButtonStyle.primary,
-        emoji="⭐",
-        custom_id="setup_action_rate",
-    )
-    async def rate_button(self, button: discord.ui.Button, interaction: discord.Interaction):
-        try:
-            await interaction.response.defer(ephemeral=True)
-        except Exception:
-            pass
-
-        msg_id = interaction.message.id
-        voter_id = interaction.user.id
-
-        async with await db.get_session() as session:
-            stmt = select(SetupPost).where(SetupPost.message_id == msg_id)
-            res = await session.execute(stmt)
-            post = res.scalar_one_or_none()
-
-            if not post:
-                await interaction.followup.send("❌ Setup record not found in database.", ephemeral=True)
-                return
-
-            if post.user_id == voter_id:
-                await interaction.followup.send("❌ You cannot rate your own setup!", ephemeral=True)
-                return
-
-            is_potato = "potato" in post.category_name.lower()
-            existing_stmt = select(SetupRating).where(
-                SetupRating.message_id == msg_id,
-                SetupRating.user_id == voter_id,
-            )
-            e_res = await session.execute(existing_stmt)
-            existing = e_res.scalar_one_or_none()
-
-        view = SetupRatingSelectorView(message_id=msg_id, is_potato=is_potato)
-        current_str = f"\nYour current rating: **{existing.stars}/5**" if existing else ""
-        icon = "🥔" if is_potato else "⭐"
-        await interaction.followup.send(
-            f"Select your rating for this {post.category_name} {icon}:{current_str}",
-            view=view,
-            ephemeral=True,
-        )
+        # Row 0: 1 to 5 star rating buttons directly in the UI
+        for i in range(1, 6):
+            self.add_item(SetupStarRatingButton(stars=i, is_potato=is_potato))
 
     @discord.ui.button(
         label="Discussion",
         style=discord.ButtonStyle.secondary,
         emoji="💬",
         custom_id="setup_action_discuss",
+        row=1,
     )
     async def discuss_button(self, button: discord.ui.Button, interaction: discord.Interaction):
         try:
@@ -426,6 +412,7 @@ class SetupActionView(discord.ui.View):
         style=discord.ButtonStyle.secondary,
         emoji="🔍",
         custom_id="setup_action_specs",
+        row=1,
     )
     async def specs_button(self, button: discord.ui.Button, interaction: discord.Interaction):
         try:
@@ -438,6 +425,24 @@ class SetupActionView(discord.ui.View):
             stmt = select(SetupPost).where(SetupPost.message_id == msg_id)
             res = await session.execute(stmt)
             post = res.scalar_one_or_none()
+
+        if not post and interaction.message:
+            # Auto-heal: Create SetupPost if missing
+            em = interaction.message.embeds[0] if interaction.message.embeds else None
+            cat_name = "Gaming Setup"
+            if em and em.title and "POTATO" in em.title.upper(): cat_name = "Potato Rig"
+            post = SetupPost(
+                guild_id=interaction.guild_id or config.GUILD_ID,
+                channel_id=interaction.channel_id,
+                message_id=msg_id,
+                user_id=interaction.message.author.id if interaction.message.author else interaction.user.id,
+                category_name=cat_name,
+                image_url=em.image.url if (em and em.image) else "none",
+                description="No description provided.",
+                total_votes=0, sum_stars=0, avg_rating=0.0,
+            )
+            session.add(post)
+            await session.commit()
 
         if not post:
             await interaction.followup.send("❌ Setup details not found in database.", ephemeral=True)
@@ -475,6 +480,9 @@ class SetupActionView(discord.ui.View):
             embed.set_thumbnail(url=post.image_url)
 
         await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+# ── Stateful Gear Showcase Card Action View ────────────────────
 
 
 class SetupRatingButton(discord.ui.Button):
