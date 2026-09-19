@@ -797,54 +797,18 @@ class AdminCog(commands.Cog):
 
     # ── /botinfo ──────────────────────────────────────────────
 
-    @discord.slash_command(name="botinfo", description="View Architect Bot status and uptime.")
+    @discord.slash_command(name="botinfo", description="View Architect Bot status and Operations Center telemetry.")
     async def botinfo(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=False)
 
-        uptime = datetime.now(timezone.utc) - BOT_START_TIME
-        hours, remainder = divmod(int(uptime.total_seconds()), 3600)
-        minutes, seconds = divmod(remainder, 60)
+        from cogs.stats import fetch_telemetry_snapshot, build_operations_center_embed, OperationsCenterView
 
-        embed = discord.Embed(
-            title="⚙️  The Architect Bot",
-            description="Master controller of The Richmen's Estate.",
-            colour=0xC9A84C,
-            timestamp=datetime.utcnow(),
-        )
-        if self.bot.user and self.bot.user.display_avatar:
-            embed.set_thumbnail(url=self.bot.user.display_avatar.url)
+        async with await get_session() as session:
+            snapshot = await fetch_telemetry_snapshot(self.bot, session)
+            embed = build_operations_center_embed(snapshot, self.bot)
 
-        embed.add_field(
-            name="Uptime",
-            value=f"{hours}h {minutes}m {seconds}s",
-            inline=True,
-        )
-        embed.add_field(
-            name="Latency",
-            value=f"{round(self.bot.latency * 1000)}ms",
-            inline=True,
-        )
-        embed.add_field(
-            name="Cogs Loaded",
-            value=str(len(self.bot.cogs)),
-            inline=True,
-        )
-        embed.add_field(
-            name="Environment",
-            value=(
-                f"**Python:** {platform.python_version()}\n"
-                f"**Pycord:** {discord.__version__}\n"
-                f"**OS:** {platform.system()}"
-            ),
-            inline=True,
-        )
-        embed.add_field(
-            name="Guilds",
-            value=str(len(self.bot.guilds)),
-            inline=True,
-        )
-        embed.set_footer(text="The Richmen's · Est. 2024")
-        await ctx.respond(embed=embed)
+        view = OperationsCenterView(self.bot)
+        await ctx.respond(embed=embed, view=view)
 
     # ── /reset ───────────────────────────────────────────────
 
