@@ -688,8 +688,6 @@ class GiveawayCog(commands.Cog):
     async def giveaway(
         self,
         ctx: discord.ApplicationContext,
-        channel: discord.Option(discord.TextChannel, "Target channel (default: #active-giveaways)", required=False, default=None),
-        sponsor: discord.Option(discord.Member, "Sponsor / Donator member (optional)", required=False, default=None),
         image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
     ) -> None:
         member = ctx.author if isinstance(ctx.author, discord.Member) else (ctx.guild.get_member(ctx.author.id) if ctx.guild else None)
@@ -701,8 +699,8 @@ class GiveawayCog(commands.Cog):
             cog=self,
             host=member,
             guild=ctx.guild,
-            target_channel=channel,
-            sponsor_user=sponsor,
+            target_channel=None,
+            sponsor_user=None,
             image_file=image,
         )
         text, embed = setup_view.build_preview(ctx.guild)
