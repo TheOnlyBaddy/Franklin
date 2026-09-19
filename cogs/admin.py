@@ -351,13 +351,13 @@ class AnnouncementRoleSelect(discord.ui.Select):
 
 class AnnouncementSetupView(discord.ui.View):
     """Interactive control center view for creating and publishing server announcements."""
-    def __init__(self, config_data: AnnouncementConfig, author: discord.Member):
+    def __init__(self, config_data: AnnouncementConfig, author: discord.Member, ctx_channel: discord.TextChannel | None = None):
         super().__init__(timeout=900)
         self.config_data = config_data
         self.author = author
         self.message: discord.InteractionMessage | None = None
 
-        default_ch = get_default_announcement_channel(author.guild)
+        default_ch = config_data.target_channel or ctx_channel or get_default_announcement_channel(author.guild)
         self.config_data.target_channel = default_ch
 
         self.role_select = AnnouncementRoleSelect(config_data)
@@ -517,14 +517,17 @@ class AdminCog(commands.Cog):
     async def announce(
         self,
         ctx: discord.ApplicationContext,
+        target_channel: discord.Option(discord.TextChannel, "Target channel to post announcement (default: current channel)", required=False, default=None),
         image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
     ) -> None:
+        target_ch = target_channel or (ctx.channel if isinstance(ctx.channel, discord.TextChannel) else None)
         config_data = AnnouncementConfig(
             author=ctx.author if isinstance(ctx.author, discord.Member) else None,
             image_file=image,
+            target_channel=target_ch,
         )
 
-        setup_view = AnnouncementSetupView(config_data=config_data, author=ctx.author)
+        setup_view = AnnouncementSetupView(config_data=config_data, author=ctx.author, ctx_channel=target_ch)
         embed = build_announcement_preview_embed(config_data, ctx.guild)
 
         is_valid, reason = validate_announcement_config(config_data, ctx.guild)
@@ -548,6 +551,21 @@ class AdminCog(commands.Cog):
         if isinstance(response, discord.Interaction):
             msg = await response.original_response()
             setup_view.message = msg
+
+    @discord.slash_command(
+        name="news",
+        description="Compose and post news or announcements in the current or target channel. Soldier+ only.",
+        default_member_permissions=discord.Permissions(mention_everyone=True),
+    )
+    @is_staff()
+    async def news_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        target_channel: discord.Option(discord.TextChannel, "Target channel to post news (default: current channel)", required=False, default=None),
+        image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
+    ) -> None:
+        """Compose and post news or announcements in current or specified channel."""
+        await self.announce(ctx, target_channel=target_channel, image=image)
 
     # ── /lock ─────────────────────────────────────────────────
 
