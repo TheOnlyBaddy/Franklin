@@ -372,21 +372,36 @@ class SetupRatingSelectorView(discord.ui.View):
 
 
 class SetupActionView(discord.ui.View):
-    """Persistent view attached to setup showcase cards with 1-5 star buttons directly in UI."""
-    def __init__(self, is_potato: bool = False):
+    """Persistent view attached to setup showcase cards with 1-5 star buttons directly in UI and native Discussion link button."""
+    def __init__(self, is_potato: bool = False, thread_url: str | None = None):
         super().__init__(timeout=None)
         # Row 0: 1 to 5 star rating buttons directly in the UI
         for i in range(1, 6):
             self.add_item(SetupStarRatingButton(stars=i, is_potato=is_potato))
 
-    @discord.ui.button(
-        label="Discussion",
-        style=discord.ButtonStyle.secondary,
-        emoji="💬",
-        custom_id="setup_action_discuss",
-        row=1,
-    )
-    async def discuss_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        # Row 1: Discussion button (Direct URL Link if thread_url is present)
+        if thread_url and (thread_url.startswith("http://") or thread_url.startswith("https://")):
+            self.add_item(
+                discord.ui.Button(
+                    label="Discussion",
+                    style=discord.ButtonStyle.link,
+                    url=thread_url,
+                    emoji="💬",
+                    row=1,
+                )
+            )
+        else:
+            self.add_item(
+                discord.ui.Button(
+                    label="Discussion",
+                    style=discord.ButtonStyle.secondary,
+                    emoji="💬",
+                    custom_id="setup_action_discuss",
+                    row=1,
+                )
+            )
+
+    async def discuss_callback(self, interaction: discord.Interaction):
         try:
             await interaction.response.defer(ephemeral=True)
         except Exception:
@@ -400,10 +415,12 @@ class SetupActionView(discord.ui.View):
 
         if post and post.thread_id and interaction.guild:
             thread_url = f"https://discord.com/channels/{interaction.guild.id}/{post.thread_id}"
-            await interaction.followup.send(
-                f"💬 **[Click here to open the Discussion Thread]({thread_url})**",
-                ephemeral=True,
-            )
+            is_potato = "potato" in post.category_name.lower()
+            try:
+                await interaction.message.edit(view=SetupActionView(is_potato=is_potato, thread_url=thread_url))
+            except Exception:
+                pass
+            await interaction.followup.send(f"💬 **[Click to open Discussion Thread]({thread_url})**", ephemeral=True)
         else:
             await interaction.followup.send("💬 Check the thread attached below this setup post for comments & discussion!", ephemeral=True)
 
@@ -570,9 +587,10 @@ class SetupAdviceSolvedView(discord.ui.View):
 
 class GearCardActionView(discord.ui.View):
     """Persistent, state-aware action bar for The Estate Gear Store showcase cards."""
-    def __init__(self, product_url: str = "", recommend_count: int = 0, want_count: int = 0):
+    def __init__(self, product_url: str = "", thread_url: str | None = None, recommend_count: int = 0, want_count: int = 0):
         super().__init__(timeout=None)
         self.product_url = product_url
+        self.thread_url = thread_url
 
         # Dynamic URL button for store link
         if product_url and (product_url.startswith("http://") or product_url.startswith("https://")):
@@ -582,6 +600,18 @@ class GearCardActionView(discord.ui.View):
                     style=discord.ButtonStyle.link,
                     url=product_url,
                     emoji="🔗",
+                    row=0,
+                )
+            )
+
+        # Dynamic URL button for discussion thread
+        if thread_url and (thread_url.startswith("http://") or thread_url.startswith("https://")):
+            self.add_item(
+                discord.ui.Button(
+                    label="Discussion",
+                    style=discord.ButtonStyle.link,
+                    url=thread_url,
+                    emoji="💬",
                     row=0,
                 )
             )
@@ -816,10 +846,11 @@ class GearCardActionView(discord.ui.View):
 
         if product and product.thread_id and interaction.guild:
             thread_url = f"https://discord.com/channels/{interaction.guild.id}/{product.thread_id}"
-            await interaction.followup.send(
-                f"💬 **[Click here to open the Discussion Thread]({thread_url})**",
-                ephemeral=True,
-            )
+            try:
+                await interaction.message.edit(view=GearCardActionView(product_url=product.product_url, thread_url=thread_url))
+            except Exception:
+                pass
+            await interaction.followup.send(f"💬 **[Click here to open Discussion Thread]({thread_url})**", ephemeral=True)
         else:
             await interaction.followup.send("💬 Reply in the discussion thread attached below this gear post!", ephemeral=True)
 
@@ -847,7 +878,9 @@ class GearCardActionView(discord.ui.View):
                 want_count=product.want_count,
                 guild_icon_url=guild_icon,
             )
-            await msg.edit(embed=new_embed)
+            thread_url = f"https://discord.com/channels/{interaction.guild.id}/{product.thread_id}" if (interaction.guild and product.thread_id) else None
+            new_view = GearCardActionView(product_url=product.product_url, thread_url=thread_url)
+            await msg.edit(embed=new_embed, view=new_view)
         except Exception as e:
             log.debug(f"Notice updating gear card embed: {e}")
 
@@ -1095,6 +1128,14 @@ class GearPreviewView(discord.ui.View):
                 auto_archive_duration=1440,
             )
             thread_id = thread.id
+            g_id = interaction.guild_id or config.GUILD_ID
+            thread_url = f"https://discord.com/channels/{g_id}/{thread.id}"
+            await card_msg.edit(
+                view=GearCardActionView(
+                    product_url=self.gear_data["url"],
+                    thread_url=thread_url,
+                )
+            )
             await thread.send(
                 f"💬 **Welcome to the discussion thread for {interaction.user.mention}'s gear pick!**\n"
                 f"🛒 **Product:** [{self.gear_data['product_name']}]({self.gear_data['url']})\n"
@@ -1384,6 +1425,9 @@ class SetupsCog(commands.Cog):
                 auto_archive_duration=1440,
             )
             thread_id = thread.id
+            g_id = channel.guild.id if hasattr(channel, "guild") else config.GUILD_ID
+            thread_url = f"https://discord.com/channels/{g_id}/{thread.id}"
+            await card_msg.edit(view=GearCardActionView(product_url=product_url or "", thread_url=thread_url))
             await thread.send(
                 f"💬 **Welcome to the discussion thread for {author.mention}'s gear pick!**\n"
                 f"🛒 **Product:** [{product_name}]({product_url})\n"
@@ -1726,7 +1770,8 @@ class SetupsCog(commands.Cog):
             guild_icon_url=guild_icon,
         )
 
-        card_msg = await message.channel.send(embed=embed, view=SetupActionView())
+        is_potato = "potato" in category_name.lower()
+        card_msg = await message.channel.send(embed=embed, view=SetupActionView(is_potato=is_potato))
 
         thread_id = None
         try:
@@ -1735,6 +1780,8 @@ class SetupsCog(commands.Cog):
                 auto_archive_duration=1440,
             )
             thread_id = thread.id
+            thread_url = f"https://discord.com/channels/{message.guild.id}/{thread.id}"
+            final_view = SetupActionView(is_potato=is_potato, thread_url=thread_url)
 
             thread_kwargs = {
                 "content": (
@@ -1756,8 +1803,9 @@ class SetupsCog(commands.Cog):
             if thread_msg.attachments:
                 permanent_url = thread_msg.attachments[0].url
                 embed.set_image(url=permanent_url)
-                await card_msg.edit(embed=embed)
-                image_url = permanent_url
+                await card_msg.edit(embed=embed, view=final_view)
+            else:
+                await card_msg.edit(view=final_view)
         except Exception as e:
             log.debug(f"Notice creating setup discussion thread: {e}")
 
