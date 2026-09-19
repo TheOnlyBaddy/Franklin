@@ -1546,7 +1546,7 @@ class SetupsCog(commands.Cog):
             return True
         ch_id = getattr(config.Channels, "BUTLER_COMMANDS", 0)
         ch_name = ctx.channel.name.lower().replace("・", "-").replace(" ", "-") if hasattr(ctx.channel, "name") else ""
-        if (ch_id and ctx.channel.id == ch_id) or any(kw in ch_name for kw in ("bot-commands", "butler-commands", "botcommands", "bot_commands")):
+        if (ch_id and ctx.channel.id == ch_id) or any(kw in ch_name for kw in ("bot-commands", "butler-commands", "botcommands", "bot_commands", "setup", "gear", "shopping", "wishlist", "hardware")):
             return True
 
         bot_ch = None

@@ -722,19 +722,19 @@ class ArchitectBot(discord.Bot):
                         colour=0xC9A84C,
                     )
                     log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
-                elif "setup" in cmd_name:
+                elif any(kw in cmd_name for kw in ("gear", "wishlist", "setup")):
                     setup_ch = None
                     if config.Channels.SETUP_CHAT:
                         setup_ch = ctx.guild.get_channel(config.Channels.SETUP_CHAT)
                     if not setup_ch:
-                        setup_ch = discord.utils.get(ctx.guild.text_channels, name="setup-chat")
-                    mention = setup_ch.mention if setup_ch else "#setup-chat"
+                        setup_ch = discord.utils.get(ctx.guild.text_channels, name="setup-shopping-list") or discord.utils.get(ctx.guild.text_channels, name="setup-chat")
+                    mention = setup_ch.mention if setup_ch else "`#setup-shopping-list`"
                     embed = discord.Embed(
-                        title="🖥️  Setup Command Restricted",
-                        description=f"Setup Lounge commands can only be used in {mention} or setup showcase channels.",
+                        title="🖥️  Setup & Gear Command Restricted",
+                        description=f"Setup & Gear commands can be used in {mention}, setup showcase channels, or `#butler-commands`.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention} / setup channels")
                 else:
                     butler_ch = None
                     if config.Channels.BUTLER_COMMANDS:
@@ -954,6 +954,19 @@ async def main() -> None:
         if any(kw in cmd_name for kw in ("heist", "quest", "quests", "claim")):
             quest_ch_ids = {config.Channels.LOUNGE, config.Channels.OFF_THE_RECORD, config.Channels.CASINO}
             if ctx.channel.id in quest_ch_ids or any(kw in ch_name for kw in ("lounge", "off-the-record", "heist", "quest", "syndicate")):
+                return True
+            raise ChannelRestrictionError()
+
+        # 8. /gear, /wishlist, /setup (Hardware & Setup Showcase): Restricted to setup channels or #butler-commands
+        if any(kw in cmd_name for kw in ("gear", "wishlist", "setup")):
+            setup_ch_ids = {
+                getattr(config.Channels, "SETUP_CHAT", 0),
+                getattr(config.Channels, "SETUP_SHOPPING_LIST", 0),
+                getattr(config.Channels, "SETUP_ADVICE", 0),
+                getattr(config.Channels, "HARDWARE_WISHLIST", 0),
+                getattr(config.Channels, "BUTLER_COMMANDS", 0),
+            }
+            if ctx.channel.id in setup_ch_ids or any(kw in ch_name for kw in ("setup", "gear", "shopping", "wishlist", "hardware", "butler-commands", "bot-commands", "botcommands")):
                 return True
             raise ChannelRestrictionError()
 
