@@ -346,6 +346,8 @@ class AutoPosterCog(commands.Cog):
                 return
 
             try:
+                from utils.reboot_cleaner import purge_channel_threads
+                await purge_channel_threads(target)
                 await target.purge(limit=100)
                 await asyncio.sleep(1.0)
                 await self.check_and_post_channel(target, guild, force=True)

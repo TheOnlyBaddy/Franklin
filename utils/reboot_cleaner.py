@@ -11,12 +11,53 @@ import discord
 
 log = logging.getLogger("architect.reboot")
 
+async def purge_channel_threads(channel: discord.abc.Messageable) -> int:
+    """
+    Deletes all active and archived threads belonging to a text channel.
+    Returns the count of deleted threads.
+    """
+    deleted_threads = 0
+    if not isinstance(channel, (discord.TextChannel, discord.ForumChannel)):
+        return 0
+
+    # 1. Active threads
+    try:
+        threads = list(channel.threads)
+        for thread in threads:
+            try:
+                await thread.delete()
+                deleted_threads += 1
+                await asyncio.sleep(0.3)
+            except Exception as e:
+                log.debug(f"Notice deleting active thread {getattr(thread, 'name', thread.id)}: {e}")
+    except Exception as e:
+        log.debug(f"Error listing active threads for #{getattr(channel, 'name', channel)}: {e}")
+
+    # 2. Archived public and private threads
+    try:
+        if hasattr(channel, "archived_threads"):
+            async for thread in channel.archived_threads(limit=None):
+                try:
+                    await thread.delete()
+                    deleted_threads += 1
+                    await asyncio.sleep(0.3)
+                except Exception as e:
+                    log.debug(f"Notice deleting archived thread {getattr(thread, 'name', thread.id)}: {e}")
+    except Exception as e:
+        log.debug(f"Error fetching archived threads for #{getattr(channel, 'name', channel)}: {e}")
+
+    return deleted_threads
+
+
 async def safe_purge_channel(channel: discord.abc.Messageable) -> int:
     """
-    Purges messages from a text or voice channel safely, respecting Discord's rate limits.
+    Purges messages and threads from a text or voice channel safely, respecting Discord's rate limits.
     Loops until the channel is completely clear (0 messages remaining) before returning.
     Separates messages under 14 days old (bulk deletable) from older messages.
     """
+    # Delete all active and archived threads in the channel first
+    await purge_channel_threads(channel)
+
     purged_total = 0
     now = datetime.now(timezone.utc)
     two_weeks_ago = now - timedelta(days=14)

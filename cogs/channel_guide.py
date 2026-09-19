@@ -1065,6 +1065,8 @@ class ChannelGuideCog(commands.Cog):
 
             if refresh:
                 try:
+                    from utils.reboot_cleaner import purge_channel_threads
+                    await purge_channel_threads(channel)
                     log.info(f"🧹 Purging recent messages in #{channel.name} ({channel.id})...")
                     await channel.purge(limit=100)
                     await asyncio.sleep(0.5)
@@ -1154,6 +1156,8 @@ class ChannelGuideCog(commands.Cog):
             try:
                 if refresh:
                     try:
+                        from utils.reboot_cleaner import purge_channel_threads
+                        await purge_channel_threads(target_ch)
                         log.info(f"🧹 Purging recent messages in #{target_ch.name} ({target_ch.id})...")
                         await target_ch.purge(limit=100)
                         await asyncio.sleep(0.5)
