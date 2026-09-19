@@ -1,9 +1,3 @@
-# ============================================================
-#  THE ARCHITECT BOT — cogs/starboard.py
-#  Starboard — when a message gets enough ⭐ reactions
-#  it gets reposted to the starboard channel
-# ============================================================
-
 import logging
 from datetime import datetime
 import discord
@@ -14,9 +8,20 @@ from utils.checks import is_staff
 
 log = logging.getLogger("architect.starboard")
 
-STARBOARD_CHANNEL   = Channels.STARBOARD    # ← paste your starboard channel ID
-STAR_THRESHOLD      = 3       # Stars needed to get on the board
-STAR_EMOJI          = "⭐"
+STAR_THRESHOLD = 3       # Stars needed to get on the board
+STAR_EMOJI     = "⭐"
+
+
+def get_starboard_channel(guild: discord.Guild | None) -> discord.TextChannel | None:
+    """Dynamically resolve the starboard channel by ID or slug lookup."""
+    if not guild:
+        return None
+    ch_id = getattr(config.Channels, "STARBOARD", 0)
+    if ch_id and ch_id > 0:
+        c = guild.get_channel(ch_id)
+        if c:
+            return c
+    return config.get_log_channel(guild, "STARBOARD", "starboard")
 
 
 class StarboardCog(commands.Cog):
@@ -34,17 +39,26 @@ class StarboardCog(commands.Cog):
             return
 
         guild   = self.bot.get_guild(payload.guild_id)
+        if not guild:
+            return
         channel = guild.get_channel(payload.channel_id)
+        if not channel:
+            return
+
+        starboard = get_starboard_channel(guild)
+        if not starboard:
+            return
+
+        # Don't star bot messages or starboard channel itself
+        if channel.id == starboard.id:
+            return
 
         try:
             message = await channel.fetch_message(payload.message_id)
         except discord.NotFound:
             return
 
-        # Don't star bot messages or starboard channel itself
         if message.author.bot:
-            return
-        if channel.id == STARBOARD_CHANNEL:
             return
 
         # Count stars
@@ -55,10 +69,6 @@ class StarboardCog(commands.Cog):
                 break
 
         if star_count < STAR_THRESHOLD:
-            return
-
-        starboard = guild.get_channel(STARBOARD_CHANNEL)
-        if not starboard:
             return
 
         # Already posted — update star count
@@ -107,7 +117,15 @@ class StarboardCog(commands.Cog):
             return
 
         guild   = self.bot.get_guild(payload.guild_id)
+        if not guild:
+            return
         channel = guild.get_channel(payload.channel_id)
+        if not channel:
+            return
+
+        starboard = get_starboard_channel(guild)
+        if not starboard:
+            return
 
         try:
             message = await channel.fetch_message(payload.message_id)
@@ -119,10 +137,6 @@ class StarboardCog(commands.Cog):
             if str(reaction.emoji) == STAR_EMOJI:
                 star_count = reaction.count
                 break
-
-        starboard = guild.get_channel(STARBOARD_CHANNEL)
-        if not starboard:
-            return
 
         # Remove from starboard if stars drop below threshold
         if star_count < STAR_THRESHOLD:
@@ -142,7 +156,7 @@ class StarboardCog(commands.Cog):
 
     @discord.slash_command(
         name="starboard-setup",
-        description="Configure the starboard. Staff only.",
+        description="Configure the starboard threshold and target channel. Staff only.",
         default_member_permissions=discord.Permissions(manage_guild=True),
     )
     @is_staff()
@@ -150,13 +164,22 @@ class StarboardCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         threshold: discord.Option(int, "Stars needed to appear on the board", required=False, default=3),
+        channel: discord.Option(discord.TextChannel, "Target starboard channel (optional)", required=False, default=None),
     ) -> None:
         await ctx.defer(ephemeral=True)
         global STAR_THRESHOLD
         STAR_THRESHOLD = threshold
+
+        if channel:
+            config.Channels.STARBOARD = channel.id
+
+        sb_ch = get_starboard_channel(ctx.guild)
+        ch_mention = sb_ch.mention if sb_ch else "`#starboard`"
+
         await ctx.respond(
-            f"✅ Starboard threshold set to **{threshold}** ⭐\n"
-            f"Messages reaching this count will appear in <#{STARBOARD_CHANNEL}>.",
+            f"✅ **Starboard Configuration Updated!**\n"
+            f"• **Threshold:** **{threshold}** ⭐\n"
+            f"• **Target Channel:** {ch_mention}",
             ephemeral=True,
         )
 
