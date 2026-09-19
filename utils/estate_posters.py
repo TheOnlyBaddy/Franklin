@@ -29,16 +29,8 @@ def _format_channel_mention(guild: discord.Guild, ch_id: int | None, fallback_na
 
 
 def _format_channel_url(guild: discord.Guild, ch_id: int | None, fallback_name: str) -> str:
-    """Format markdown link to channel, falling back to name search or code block."""
-    if ch_id:
-        ch = guild.get_channel(ch_id)
-        if ch:
-            return f"[#{ch.name}](https://discord.com/channels/{guild.id}/{ch.id})"
-    for c in guild.text_channels:
-        clean = "".join(x for x in c.name if x.isalnum() or x in ("-", "_")).lower()
-        if fallback_name.replace("-", "").replace("_", "") in clean:
-            return f"[#{c.name}](https://discord.com/channels/{guild.id}/{c.id})"
-    return f"`#{fallback_name}`"
+    """Format channel mention directly."""
+    return _format_channel_mention(guild, ch_id, fallback_name)
 
 
 async def post_constitution_embeds(target: discord.abc.Messageable) -> None:

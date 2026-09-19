@@ -238,7 +238,8 @@ class WelcomeEntranceView(discord.ui.View):
             if ch_id:
                 c = guild.get_channel(ch_id)
                 if c:
-                    return f"[#{c.name}](https://discord.com/channels/{guild.id}/{c.id})"
+                    return c.mention
+                return f"<#{ch_id}>"
             return f"`#{fallback}`"
 
         lounge_link = get_ch_link(config.Channels.LOUNGE, "the-lounge")

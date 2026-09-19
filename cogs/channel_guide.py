@@ -903,8 +903,7 @@ def build_channel_intro_embed(guild: discord.Guild, channel: discord.abc.GuildCh
                 "### 🎧  Room Capacity & Audio Etiquette\n"
                 f"• *{guidelines_str}*\n"
                 "• Keep your microphone clear, use push-to-talk if necessary, and respect other speakers.\n"
-                "• For overall estate conduct, refer to [#the-constitution](https://discord.com/channels/"
-                f"{guild.id}/{Channels.CONSTITUTION}).\n\n"
+                f"• For overall estate conduct, refer to <#{Channels.CONSTITUTION}>.\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n\n"
                 "👑  *Enjoy your conversation and make yourself at home!*"
             ),
@@ -927,10 +926,8 @@ def build_channel_intro_embed(guild: discord.Guild, channel: discord.abc.GuildCh
                 f"➔ **{purpose_str}**\n\n"
                 "### 📜  Room Guidelines & Etiquette\n"
                 f"• *{guidelines_str}*\n"
-                "• For overall estate conduct, refer to [#the-constitution](https://discord.com/channels/"
-                f"{guild.id}/{Channels.CONSTITUTION}).\n"
-                "• To execute bot commands, head over to [#butler-commands](https://discord.com/channels/"
-                f"{guild.id}/{Channels.BUTLER_COMMANDS}).\n\n"
+                f"• For overall estate conduct, refer to <#{Channels.CONSTITUTION}>.\n"
+                f"• To execute bot commands, head over to <#{Channels.BUTLER_COMMANDS}>.\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n\n"
                 "👑  *Enjoy your stay and make yourself at home in the estate!*"
             ),
