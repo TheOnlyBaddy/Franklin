@@ -544,56 +544,21 @@ class GiveawaySetupView(discord.ui.View):
         self.config_data = config_data
         self.guild = guild or (config_data.host.guild if config_data.host and isinstance(config_data.host, discord.Member) else None)
 
-        # 1. Sponsor User Select (Pre-filtered String Select Menu - Row 0)
-        sponsor_options = []
-        if self.guild:
-            human_members = sorted([m for m in self.guild.members if not m.bot], key=lambda m: m.display_name.lower())
-            for m in human_members:
-                sponsor_options.append(discord.SelectOption(
-                    label=m.display_name,
-                    value=str(m.id),
-                    description=f"@{m.name}",
-                    emoji="💰",
-                    default=(self.config_data.sponsor_user and self.config_data.sponsor_user.id == m.id),
-                ))
-                if len(sponsor_options) >= 25:
-                    break
-
-        if not sponsor_options:
-            sponsor_options = [discord.SelectOption(label="No Human Members Available", value="none")]
-
-        self.sponsor_select = discord.ui.Select(
-            placeholder="💰 Select Sponsor Member",
+        # 1. Sponsor User Select (Native typable/searchable UserSelect - Row 0)
+        self.sponsor_select = discord.ui.UserSelect(
+            placeholder="💰 Select Sponsor Member (Type to search member)",
             min_values=0,
             max_values=1,
-            options=sponsor_options,
             row=0,
         )
         self.sponsor_select.callback = self._on_sponsor_select
         self.add_item(self.sponsor_select)
 
-        # 2. Notification Roles Select Menu (Row 1)
-        role_options = []
-        if self.guild:
-            for role in self.guild.roles:
-                if not is_bot_role(role):
-                    role_options.append(discord.SelectOption(
-                        label=role.name,
-                        value=str(role.id),
-                        emoji="🏷️",
-                        default=role in self.config_data.extra_roles,
-                    ))
-                    if len(role_options) >= 25:
-                        break
-
-        if not role_options:
-            role_options = [discord.SelectOption(label="No Member Roles Available", value="none")]
-
-        self.role_select = discord.ui.Select(
-            placeholder="🏷️ Select Notification Roles",
+        # 2. Notification Roles Select Menu (Native typable/searchable RoleSelect - Row 1)
+        self.role_select = discord.ui.RoleSelect(
+            placeholder="🏷️ Select Notification Roles (Type to search roles)",
             min_values=0,
-            max_values=min(5, len(role_options)),
-            options=role_options,
+            max_values=5,
             row=1,
         )
         self.role_select.callback = self._on_role_select
@@ -686,25 +651,19 @@ class GiveawaySetupView(discord.ui.View):
     async def _on_sponsor_select(self, interaction: discord.Interaction):
         if self.sponsor_select.values:
             val = self.sponsor_select.values[0]
-            if val == "none":
-                self.config_data.sponsor_user = self.config_data.host
-            elif val.isdigit() and interaction.guild:
-                m = interaction.guild.get_member(int(val))
-                if m and not m.bot:
-                    self.config_data.sponsor_user = m
-                else:
-                    self.config_data.sponsor_user = self.config_data.host
-            elif isinstance(val, (discord.Member, discord.User)):
+            if isinstance(val, (discord.Member, discord.User)):
                 if not getattr(val, "bot", False):
                     self.config_data.sponsor_user = val
                 else:
                     self.config_data.sponsor_user = self.config_data.host
+            elif hasattr(val, "id") and interaction.guild:
+                m = interaction.guild.get_member(val.id)
+                if m and not m.bot:
+                    self.config_data.sponsor_user = m
+                else:
+                    self.config_data.sponsor_user = self.config_data.host
         else:
             self.config_data.sponsor_user = self.config_data.host
-
-        for opt in self.sponsor_select.options:
-            if self.config_data.sponsor_user:
-                opt.default = (opt.value == str(self.config_data.sponsor_user.id))
 
         await self.update_preview(interaction)
 
@@ -712,8 +671,6 @@ class GiveawaySetupView(discord.ui.View):
         self.config_data.extra_roles = []
         if self.role_select.values:
             for item in self.role_select.values:
-                if item == "none":
-                    continue
                 r_obj = None
                 if isinstance(item, discord.Role):
                     r_obj = item

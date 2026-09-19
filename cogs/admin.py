@@ -319,29 +319,13 @@ class PublishAnnouncementFormModal(discord.ui.Modal):
 
 
 class AnnouncementRoleSelect(discord.ui.Select):
-    def __init__(self, config_data: AnnouncementConfig, guild: discord.Guild | None):
+    def __init__(self, config_data: AnnouncementConfig):
         self.config_data = config_data
-        role_options = []
-        if guild:
-            for role in guild.roles:
-                if not is_bot_role(role):
-                    role_options.append(discord.SelectOption(
-                        label=role.name,
-                        value=str(role.id),
-                        emoji="🏷️",
-                        default=role in config_data.extra_roles,
-                    ))
-                    if len(role_options) >= 25:
-                        break
-
-        if not role_options:
-            role_options = [discord.SelectOption(label="No Member Roles Available", value="none")]
-
         super().__init__(
+            select_type=discord.ComponentType.role_select,
             placeholder="🏷️ Select Notification Ping Roles",
             min_values=0,
-            max_values=min(5, len(role_options)),
-            options=role_options,
+            max_values=5,
             row=0,
         )
 
@@ -349,9 +333,14 @@ class AnnouncementRoleSelect(discord.ui.Select):
         if interaction.guild and self.values:
             roles = []
             for item in self.values:
-                if item == "none":
-                    continue
-                r_obj = interaction.guild.get_role(int(item)) if item.isdigit() else None
+                r_obj = None
+                if isinstance(item, discord.Role):
+                    r_obj = item
+                elif hasattr(item, "id") and interaction.guild:
+                    r_obj = interaction.guild.get_role(item.id)
+                elif isinstance(item, str) and item.isdigit() and interaction.guild:
+                    r_obj = interaction.guild.get_role(int(item))
+
                 if r_obj and not is_bot_role(r_obj):
                     roles.append(r_obj)
             self.config_data.extra_roles = roles
@@ -371,7 +360,7 @@ class AnnouncementSetupView(discord.ui.View):
         default_ch = get_default_announcement_channel(author.guild)
         self.config_data.target_channel = default_ch
 
-        self.role_select = AnnouncementRoleSelect(config_data, author.guild)
+        self.role_select = AnnouncementRoleSelect(config_data)
         self.add_item(self.role_select)
 
         self.btn_cancel = discord.ui.Button(label="Cancel", emoji="❌", style=discord.ButtonStyle.secondary, row=1)
