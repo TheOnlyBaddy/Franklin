@@ -20,12 +20,65 @@ import asyncio
 import logging
 import os
 import platform
+import re
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import discord
 import config
+
+
+def auto_resolve_mentions(text: str | None, guild: discord.Guild | None) -> str | None:
+    """Auto-detect @Role and @Member plain text handles in modal text inputs and convert them to live Discord mentions."""
+    if not text or not guild:
+        return text
+
+    roles_by_name = {}
+    for role in sorted(guild.roles, key=lambda r: len(r.name), reverse=True):
+        if role.is_default() or role.managed:
+            continue
+        clean_key = role.name.lower().strip()
+        if clean_key and clean_key not in roles_by_name:
+            roles_by_name[clean_key] = role
+
+    members_by_name = {}
+    for member in sorted(guild.members, key=lambda m: len(m.display_name), reverse=True):
+        if member.bot:
+            continue
+        display_key = member.display_name.lower().strip()
+        user_key = member.name.lower().strip()
+        if display_key and display_key not in members_by_name:
+            members_by_name[display_key] = member
+        if user_key and user_key not in members_by_name:
+            members_by_name[user_key] = member
+
+    def replace_handle(match: re.Match) -> str:
+        full_match = match.group(0)
+        handle = match.group(1).strip()
+        clean_handle = handle.lower()
+
+        if clean_handle in ("everyone", "here"):
+            return full_match
+
+        if clean_handle in roles_by_name:
+            return roles_by_name[clean_handle].mention
+
+        if clean_handle in members_by_name:
+            return members_by_name[clean_handle].mention
+
+        for r_name, r_obj in roles_by_name.items():
+            if clean_handle == r_name or (len(clean_handle) >= 3 and r_name.startswith(clean_handle)):
+                return r_obj.mention
+
+        for m_name, m_obj in members_by_name.items():
+            if clean_handle == m_name or (len(clean_handle) >= 3 and m_name.startswith(clean_handle)):
+                return m_obj.mention
+
+        return full_match
+
+    pattern = r"(?<!<)@([A-Za-z0-9_.\- ]{2,32})(?![\w>])"
+    return re.sub(pattern, replace_handle, text)
 from config import Channels, Roles
 from discord.ext import commands
 from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather
@@ -175,20 +228,20 @@ def validate_announcement_config(config_data: AnnouncementConfig, guild: discord
     return True, "Ready"
 
 
-class EditAnnouncementModal(discord.ui.Modal):
-    """Interactive modal for composing/editing announcement title, content, and image URL."""
-    def __init__(self, config_data: AnnouncementConfig, parent_view: "AnnouncementSetupView"):
-        super().__init__(title="📝 Edit Announcement")
-        self.config_data = config_data
-        self.parent_view = parent_view
+class PublishAnnouncementFormModal(discord.ui.Modal):
+    """Form modal for filling mandatory Title & Content, optional Image URL to publish an announcement."""
+    def __init__(self, setup_view: "AnnouncementSetupView"):
+        super().__init__(title="📢 Fill Announcement Details & Publish")
+        self.setup_view = setup_view
+        current_data = setup_view.config_data
 
         self.title_input = discord.ui.InputText(
             label="Announcement Title *",
             placeholder="e.g. Server Maintenance / Community Update",
             style=discord.InputTextStyle.short,
+            value="" if current_data.title == "Unspecified Title" else current_data.title,
             required=True,
             max_length=256,
-            value=config_data.title if config_data.title != "Unspecified Title" else "",
         )
         self.add_item(self.title_input)
 
@@ -196,9 +249,9 @@ class EditAnnouncementModal(discord.ui.Modal):
             label="Announcement Content *",
             placeholder="Enter announcement text or markdown...",
             style=discord.InputTextStyle.paragraph,
+            value=current_data.content or "",
             required=True,
             max_length=4000,
-            value=config_data.content or "",
         )
         self.add_item(self.message_input)
 
@@ -206,41 +259,27 @@ class EditAnnouncementModal(discord.ui.Modal):
             label="Banner Image URL (Optional)",
             placeholder="https://i.imgur.com/example.png",
             style=discord.InputTextStyle.short,
+            value=current_data.image_url or "",
             required=False,
             max_length=500,
-            value=config_data.image_url or "",
         )
         self.add_item(self.image_url_input)
 
     async def callback(self, interaction: discord.Interaction):
-        self.config_data.title = self.title_input.value.strip() if self.title_input.value else "Unspecified Title"
-        self.config_data.content = self.message_input.value.strip() if self.message_input.value else None
-        self.config_data.image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
-        await self.parent_view.update_view(interaction)
+        raw_title = self.title_input.value.strip()
+        raw_content = self.message_input.value.strip()
+        image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
 
+        # Auto resolve @mentions for roles & members
+        title = auto_resolve_mentions(raw_title, interaction.guild) or raw_title
+        content = auto_resolve_mentions(raw_content, interaction.guild) or raw_content
 
-class AnnouncementChannelSelect(discord.ui.Select):
-    def __init__(self, config_data: AnnouncementConfig, default_channel: discord.TextChannel | None):
-        self.config_data = config_data
-        super().__init__(
-            select_type=discord.ComponentType.channel_select,
-            channel_types=[discord.ChannelType.text],
-            placeholder="📺 Select Target Channel (Default: #announcements)",
-            min_values=1,
-            max_values=1,
-            row=0,
-        )
+        self.setup_view.config_data.title = title
+        self.setup_view.config_data.content = content
+        self.setup_view.config_data.image_url = image_url
 
-    async def callback(self, interaction: discord.Interaction):
-        if self.values and len(self.values) > 0:
-            selected_ch = self.values[0]
-            if isinstance(selected_ch, discord.TextChannel):
-                self.config_data.target_channel = selected_ch
-            elif interaction.guild:
-                ch_obj = interaction.guild.get_channel(selected_ch.id)
-                if isinstance(ch_obj, discord.TextChannel):
-                    self.config_data.target_channel = ch_obj
-        await self.view.update_view(interaction)
+        await interaction.response.defer(ephemeral=True)
+        await self.setup_view.execute_publish(interaction)
 
 
 class AnnouncementRoleSelect(discord.ui.Select):
@@ -248,40 +287,85 @@ class AnnouncementRoleSelect(discord.ui.Select):
         self.config_data = config_data
         super().__init__(
             select_type=discord.ComponentType.role_select,
-            placeholder="🏷️ Select Notification Ping Roles (Default: @Announcements)",
+            placeholder="🏷️ Select Notification Ping Roles (Type to search)",
             min_values=0,
             max_values=5,
-            row=1,
+            row=0,
         )
 
     async def callback(self, interaction: discord.Interaction):
         if interaction.guild and self.values:
             roles = []
             for item in self.values:
-                if isinstance(item, discord.Role):
-                    roles.append(item)
-                else:
-                    r_obj = interaction.guild.get_role(item.id)
-                    if r_obj:
-                        roles.append(r_obj)
+                r_obj = item if isinstance(item, discord.Role) else interaction.guild.get_role(item.id if hasattr(item, "id") else int(item))
+                if r_obj and not r_obj.is_default() and not r_obj.managed:
+                    roles.append(r_obj)
             self.config_data.extra_roles = roles
         else:
             self.config_data.extra_roles = []
         await self.view.update_view(interaction)
 
 
-class AnnouncementPublishConfirmView(discord.ui.View):
-    """Confirmation modal dialog before broadcasting announcement."""
-    def __init__(self, setup_view: "AnnouncementSetupView"):
-        super().__init__(timeout=120)
-        self.setup_view = setup_view
-        self.config_data = setup_view.config_data
+class AnnouncementSetupView(discord.ui.View):
+    """Interactive control center view for creating and publishing server announcements."""
+    def __init__(self, config_data: AnnouncementConfig, author: discord.Member):
+        super().__init__(timeout=900)
+        self.config_data = config_data
+        self.author = author
+        self.message: discord.InteractionMessage | None = None
 
-    @discord.ui.button(label="🚀 Confirm & Broadcast", style=discord.ButtonStyle.success, custom_id="confirm_publish", row=0)
-    async def confirm_publish(self, button: discord.ui.Button, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        default_ch = get_default_announcement_channel(author.guild)
+        self.config_data.target_channel = default_ch
+
+        self.role_select = AnnouncementRoleSelect(config_data)
+        self.add_item(self.role_select)
+
+        self.btn_cancel = discord.ui.Button(label="Cancel", emoji="❌", style=discord.ButtonStyle.secondary, row=1)
+        self.btn_cancel.callback = self._on_btn_cancel
+        self.add_item(self.btn_cancel)
+
+        self.btn_publish = discord.ui.Button(label="Publish Announcement", emoji="🚀", style=discord.ButtonStyle.success, row=1)
+        self.btn_publish.callback = self._on_btn_publish
+        self.add_item(self.btn_publish)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author.id:
+            await interaction.response.send_message(
+                "❌ Only the command author can control this Announcement Control Center session.",
+                ephemeral=True
+            )
+            return False
+        return True
+
+    async def _on_btn_cancel(self, interaction: discord.Interaction):
+        self.disable_all_items()
+        content = "❌ **Announcement setup session cancelled.**"
+        await interaction.response.edit_message(content=content, embed=None, view=self)
+        self.stop()
+
+    async def _on_btn_publish(self, interaction: discord.Interaction):
+        modal = PublishAnnouncementFormModal(setup_view=self)
+        await interaction.response.send_modal(modal)
+
+    async def update_view(self, interaction: discord.Interaction):
+        embed = build_announcement_preview_embed(self.config_data, interaction.guild)
+        pings_str = ", ".join([r.mention for r in self.config_data.extra_roles]) if self.config_data.extra_roles else (get_announcement_ping_role(interaction.guild) or "@Announcements")
+        target_ch_str = self.config_data.target_channel.mention if self.config_data.target_channel else "#announcements"
+
+        header_text = (
+            "📢 **ANNOUNCEMENT CONTROL CENTER**\n"
+            "*Review your server announcement before publishing*\n\n"
+            f"**Target Channel:** {target_ch_str}\n"
+            f"**Target Pings:** {pings_str}"
+        )
+
+        if interaction.response.is_done():
+            await interaction.followup.edit_message(message_id=interaction.message.id, content=header_text, embed=embed, view=self)
+        else:
+            await interaction.response.edit_message(content=header_text, embed=embed, view=self)
+
+    async def execute_publish(self, interaction: discord.Interaction):
         target = self.config_data.target_channel or get_default_announcement_channel(interaction.guild) or interaction.channel
-
         if not target or not isinstance(target, discord.TextChannel):
             await interaction.followup.send("❌ Target channel invalid or inaccessible.", ephemeral=True)
             return
@@ -317,7 +401,7 @@ class AnnouncementPublishConfirmView(discord.ui.View):
             log.info(f"  🛠️  Staff Action    : @{interaction.user.name} posted announcement to #{target.name}: '{self.config_data.title}'")
 
             # Disable controls on main setup view
-            self.setup_view.disable_all_items()
+            self.disable_all_items()
             published_content = (
                 "📢 **ANNOUNCEMENT CONTROL CENTER**\n"
                 f"🎉 **ANNOUNCEMENT PUBLISHED** by {interaction.user.mention} in {target.mention}!\n\n"
@@ -326,8 +410,8 @@ class AnnouncementPublishConfirmView(discord.ui.View):
                 f"**Target Pings:** {content or 'None'}"
             )
             try:
-                if self.setup_view.message:
-                    await self.setup_view.message.edit(content=published_content, embed=embed, view=self.setup_view)
+                if self.message:
+                    await self.message.edit(content=published_content, embed=embed, view=self)
             except Exception:
                 pass
             self.stop()
@@ -337,74 +421,6 @@ class AnnouncementPublishConfirmView(discord.ui.View):
         except Exception as e:
             log.error(f"  ❌  Command Failed  : /announce by @{interaction.user.name} — {e}")
             await interaction.followup.send(f"❌ Failed to post announcement: {e}", ephemeral=True)
-
-    @discord.ui.button(label="❌ Cancel", style=discord.ButtonStyle.secondary, custom_id="cancel_publish", row=0)
-    async def cancel_publish(self, button: discord.ui.Button, interaction: discord.Interaction):
-        await interaction.response.send_message("❌ Announcement broadcast cancelled.", ephemeral=True)
-        self.stop()
-
-
-class AnnouncementSetupView(discord.ui.View):
-    """Interactive control center view for creating and publishing server announcements."""
-    def __init__(self, config_data: AnnouncementConfig, author: discord.Member):
-        super().__init__(timeout=900)
-        self.config_data = config_data
-        self.author = author
-        self.message: discord.InteractionMessage | None = None
-
-        default_ch = config_data.target_channel or get_default_announcement_channel(author.guild)
-        if default_ch and not config_data.target_channel:
-            config_data.target_channel = default_ch
-
-        self.channel_select = AnnouncementChannelSelect(config_data, default_ch)
-        self.role_select = AnnouncementRoleSelect(config_data)
-
-        self.add_item(self.channel_select)
-        self.add_item(self.role_select)
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.author.id:
-            await interaction.response.send_message(
-                "❌ Only the command author can control this Announcement Control Center session.",
-                ephemeral=True
-            )
-            return False
-        return True
-
-    @discord.ui.button(label="📝 Edit Content", style=discord.ButtonStyle.secondary, custom_id="announcement_edit_content", row=2)
-    async def edit_content(self, button: discord.ui.Button, interaction: discord.Interaction):
-        modal = EditAnnouncementModal(self.config_data, self)
-        await interaction.response.send_modal(modal)
-
-    @discord.ui.button(label="❌ Cancel", style=discord.ButtonStyle.danger, custom_id="announcement_cancel_setup", row=2)
-    async def cancel_setup(self, button: discord.ui.Button, interaction: discord.Interaction):
-        self.disable_all_items()
-        content = "❌ **Announcement setup session cancelled.**"
-        await interaction.response.edit_message(content=content, embed=None, view=self)
-        self.stop()
-
-    @discord.ui.button(label="🚀 Publish Announcement", style=discord.ButtonStyle.success, custom_id="announcement_publish_btn", row=3)
-    async def publish_announcement(self, button: discord.ui.Button, interaction: discord.Interaction):
-        is_valid, reason = validate_announcement_config(self.config_data, interaction.guild)
-        if not is_valid:
-            await interaction.response.send_message(f"❌ Cannot publish announcement: {reason}", ephemeral=True)
-            return
-
-        target = self.config_data.target_channel or get_default_announcement_channel(interaction.guild) or interaction.channel
-        pings_str = ", ".join([r.mention for r in self.config_data.extra_roles]) if self.config_data.extra_roles else (get_announcement_ping_role(interaction.guild) or "@Announcements")
-
-        confirm_embed = discord.Embed(
-            title="🚀  READY TO PUBLISH ANNOUNCEMENT?",
-            description=(
-                f"**Target Channel:** {target.mention}\n"
-                f"**Title:** {self.config_data.title}\n"
-                f"**Notification Pings:** {pings_str}\n\n"
-                "Please confirm to broadcast this announcement to the target channel."
-            ),
-            colour=0x2ECC71,
-        )
-        confirm_view = AnnouncementPublishConfirmView(self)
-        await interaction.response.send_message(embed=confirm_embed, view=confirm_view, ephemeral=True)
 
     async def update_view(self, interaction: discord.Interaction):
         is_valid, reason = validate_announcement_config(self.config_data, interaction.guild)

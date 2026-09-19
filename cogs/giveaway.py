@@ -17,6 +17,59 @@ from utils.checks import is_staff, check_is_staff, is_moderator
 log = logging.getLogger("architect.giveaway")
 
 
+def auto_resolve_mentions(text: str | None, guild: discord.Guild | None) -> str | None:
+    """Auto-detect @Role and @Member plain text handles in modal text inputs and convert them to live Discord mentions."""
+    if not text or not guild:
+        return text
+
+    roles_by_name = {}
+    for role in sorted(guild.roles, key=lambda r: len(r.name), reverse=True):
+        if role.is_default() or role.managed:
+            continue
+        clean_key = role.name.lower().strip()
+        if clean_key and clean_key not in roles_by_name:
+            roles_by_name[clean_key] = role
+
+    members_by_name = {}
+    for member in sorted(guild.members, key=lambda m: len(m.display_name), reverse=True):
+        if member.bot:
+            continue
+        display_key = member.display_name.lower().strip()
+        user_key = member.name.lower().strip()
+        if display_key and display_key not in members_by_name:
+            members_by_name[display_key] = member
+        if user_key and user_key not in members_by_name:
+            members_by_name[user_key] = member
+
+    def replace_handle(match: re.Match) -> str:
+        full_match = match.group(0)
+        handle = match.group(1).strip()
+        clean_handle = handle.lower()
+
+        if clean_handle in ("everyone", "here"):
+            return full_match
+
+        if clean_handle in roles_by_name:
+            return roles_by_name[clean_handle].mention
+
+        if clean_handle in members_by_name:
+            return members_by_name[clean_handle].mention
+
+        for r_name, r_obj in roles_by_name.items():
+            if clean_handle == r_name or (len(clean_handle) >= 3 and r_name.startswith(clean_handle)):
+                return r_obj.mention
+
+        for m_name, m_obj in members_by_name.items():
+            if clean_handle == m_name or (len(clean_handle) >= 3 and m_name.startswith(clean_handle)):
+                return m_obj.mention
+
+        return full_match
+
+    pattern = r"(?<!<)@([A-Za-z0-9_.\- ]{2,32})(?![\w>])"
+    return re.sub(pattern, replace_handle, text)
+
+
+
 @dataclass
 class GiveawayConfig:
     """Centralized configuration state model for giveaway creation session."""
@@ -402,10 +455,15 @@ class LaunchGiveawayFormModal(discord.ui.Modal):
         self.add_item(self.image_url_input)
 
     async def callback(self, interaction: discord.Interaction):
-        title = self.prize_input.value.strip()
-        desc = self.description_input.value.strip()
-        rules = self.rules_input.value.strip() if self.rules_input.value else None
+        guild = interaction.guild
+        raw_title = self.prize_input.value.strip()
+        raw_desc = self.description_input.value.strip()
+        raw_rules = self.rules_input.value.strip() if self.rules_input.value else None
         image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
+
+        title = auto_resolve_mentions(raw_title, guild) or raw_title
+        desc = auto_resolve_mentions(raw_desc, guild) or raw_desc
+        rules = auto_resolve_mentions(raw_rules, guild) if raw_rules else None
 
         if rules:
             desc = f"{desc}\n\n**📜 Rules & Claim Instructions:**\n{rules}"
@@ -555,16 +613,16 @@ class GiveawaySetupView(discord.ui.View):
         self.config_data.extra_roles = []
         if self.role_select.values:
             for item in self.role_select.values:
+                r_obj = None
                 if isinstance(item, discord.Role):
-                    self.config_data.extra_roles.append(item)
+                    r_obj = item
                 elif hasattr(item, "id") and interaction.guild:
-                    r = interaction.guild.get_role(item.id)
-                    if r:
-                        self.config_data.extra_roles.append(r)
+                    r_obj = interaction.guild.get_role(item.id)
                 elif isinstance(item, str) and item.isdigit() and interaction.guild:
-                    r = interaction.guild.get_role(int(item))
-                    if r:
-                        self.config_data.extra_roles.append(r)
+                    r_obj = interaction.guild.get_role(int(item))
+
+                if r_obj and not r_obj.managed and not r_obj.is_default():
+                    self.config_data.extra_roles.append(r_obj)
         await self.update_preview(interaction)
 
     async def _on_btn_minus(self, interaction: discord.Interaction):
