@@ -62,6 +62,12 @@ async def setup() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("ALTER TABLE birthdays ADD COLUMN IF NOT EXISTS birth_year INTEGER NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS cpu VARCHAR(128) NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS gpu VARCHAR(128) NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS ram VARCHAR(128) NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS storage VARCHAR(128) NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS monitor VARCHAR(128) NULL;"))
+        await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS other_specs TEXT NULL;"))
 
         # Auto-enable Row-Level Security (RLS) for all tables to prevent public access
         for table in Base.metadata.tables.keys():

@@ -20,32 +20,153 @@ from sqlalchemy import select, func, delete
 import config
 from database import db
 from database.models import SetupPost, SetupRating, GearWishlist
+from utils.checks import check_is_staff
 
 log = logging.getLogger("architect.setups")
 
 ESTATE_GOLD = 0xC9A84C
+POTATO_RUST = 0xD35400
 
 
-# ── Interactive Rating Buttons (1 to 5 Stars) ─────────────────
+# ── Visual Card Generator for Flex vs Potato Personalities ─────
 
-class SetupRatingButton(discord.ui.Button):
-    def __init__(self, stars: int):
+def render_setup_card_embed(
+    owner: discord.User | discord.Member,
+    category_name: str,
+    image_url: str,
+    description: str | None = None,
+    cpu: str | None = None,
+    gpu: str | None = None,
+    ram: str | None = None,
+    storage: str | None = None,
+    monitor: str | None = None,
+    other_specs: str | None = None,
+    total_votes: int = 0,
+    avg_rating: float = 0.0,
+    guild_icon_url: str | None = None,
+) -> discord.Embed:
+    """Generate state-aware setup showcase embed supporting Flex vs Potato personalities."""
+    is_potato = "potato" in category_name.lower()
+
+    if is_potato:
+        color = POTATO_RUST
+        header_title = "🥔  POTATO SETUP SHOWCASE"
+        tagline = "*Budget doesn't mean boring — respecting the hustle!* 🥔"
+        rating_field_name = "🥔 Potato Score"
+        icon_symbol = "🥔"
+    else:
+        color = ESTATE_GOLD
+        header_title = f"🖥️  {category_name.upper()} SHOWCASE"
+        tagline = "*The Richmen's Estate · Community Hardware Showcase* ✨"
+        rating_field_name = "⭐ Average Rating"
+        icon_symbol = "⭐"
+
+    desc_parts = [f"**Owner:** {owner.mention}\n{tagline}"]
+
+    # Build formatted specs section
+    specs_list = []
+    if cpu and cpu.strip():
+        specs_list.append(f"• **CPU:** {cpu.strip()}")
+    if gpu and gpu.strip():
+        specs_list.append(f"• **GPU:** {gpu.strip()}")
+    if ram and ram.strip():
+        specs_list.append(f"• **RAM:** {ram.strip()}")
+    if storage and storage.strip():
+        specs_list.append(f"• **Storage:** {storage.strip()}")
+    if monitor and monitor.strip():
+        specs_list.append(f"• **Display:** {monitor.strip()}")
+    if other_specs and other_specs.strip():
+        specs_list.append(f"• **Other Gear:** {other_specs.strip()}")
+
+    if specs_list:
+        desc_parts.append("\n**🖥️ Hardware Specs:**\n" + "\n".join(specs_list))
+    elif description and description.strip() and description.strip() != "No description provided.":
+        pass  # Will be shown in description block below
+    else:
+        desc_parts.append("\n**🖥️ Hardware Specs:**\n*No itemized specs specified.*")
+
+    # Potato Achievements (Deterministic & Fun for Potato setups)
+    if is_potato:
+        potato_achievements = ["🏆 Still Running"]
+        storage_lower = (storage or "").lower()
+        desc_lower = (description or "").lower()
+        other_lower = (other_specs or "").lower()
+
+        if "hdd" in storage_lower or "hard drive" in storage_lower or "hdd" in desc_lower:
+            potato_achievements.append("💾 HDD Survivor")
+        else:
+            potato_achievements.append("💾 Storage Veteran")
+
+        if "60" in (monitor or "") or "60" in desc_lower or "fps" in desc_lower:
+            potato_achievements.append("🧊 60 FPS Warrior")
+        else:
+            potato_achievements.append("⚡ Low-Temp Overclock")
+
+        if "tape" in desc_lower or "wire" in desc_lower or "zip" in desc_lower or "box" in desc_lower:
+            potato_achievements.append("🔌 Duct Tape Engineering")
+
+        desc_parts.append("\n**🏆 Potato Achievements Unlocked:**\n" + "\n".join(f"• {a}" for a in potato_achievements[:3]))
+
+    # Description / Story section
+    clean_desc = (description or "").strip()
+    if clean_desc and clean_desc != "No description provided.":
+        desc_parts.append(f"\n**📝 Owner Notes & Story:**\n{clean_desc}")
+
+    desc_parts.append(f"\n{'━' * 38}")
+
+    embed = discord.Embed(
+        title=header_title,
+        description="\n".join(desc_parts),
+        colour=color,
+        timestamp=datetime.now(timezone.utc),
+    )
+
+    if image_url and image_url != "none":
+        embed.set_image(url=image_url)
+
+    # Dynamic Rating calculation
+    if total_votes > 0:
+        icons_count = min(5, max(1, round(avg_rating)))
+        visual_icons = icon_symbol * icons_count
+        rating_val = f"**{avg_rating:.1f} / 5.0** {visual_icons} `({total_votes:,} vote{'s' if total_votes != 1 else ''})`"
+    else:
+        rating_val = f"**0.0 / 5.0** ☆ `(0 votes)`"
+
+    embed.add_field(name=rating_field_name, value=rating_val, inline=True)
+
+    embed.set_footer(
+        text=f"The Richmen's Estate · {category_name}",
+        icon_url=guild_icon_url,
+    )
+
+    return embed
+
+
+# ── Rating Selector View (Ephemeral Modal / Button Menu) ───────
+
+class SetupStarRatingButton(discord.ui.Button):
+    def __init__(self, stars: int, is_potato: bool = False):
+        label = f"{stars} {'🥔' if is_potato else '★'}"
         super().__init__(
-            label=f"{stars} ★",
+            label=label,
             style=discord.ButtonStyle.secondary if stars < 4 else discord.ButtonStyle.primary,
-            custom_id=f"fr_setup_rate_{stars}",
+            custom_id=f"fr_setup_select_star_{stars}",
         )
         self.stars = stars
+        self.is_potato = is_potato
 
     async def callback(self, interaction: discord.Interaction):
-        # 1. Defer immediately to prevent Discord's strict 3-second interaction timeout
         try:
             await interaction.response.defer(ephemeral=True)
         except Exception:
             pass
 
-        msg_id = interaction.message.id
+        msg_id = getattr(self.view, "message_id", 0) or (interaction.message.id if interaction.message else 0)
         voter_id = interaction.user.id
+
+        if not msg_id:
+            await interaction.followup.send("❌ Error target setup message not identified.", ephemeral=True)
+            return
 
         try:
             async with await db.get_session() as session:
@@ -100,33 +221,38 @@ class SetupRatingButton(discord.ui.Button):
                 post.avg_rating = avg_stars
                 await session.commit()
 
-                # 5. Update card embed in real-time
-                embed = interaction.message.embeds[0] if interaction.message.embeds else None
-                if embed:
-                    stars_visual = "⭐" * round(avg_stars) if avg_stars > 0 else "☆"
-                    rating_str = f"**{avg_stars:.1f} / 5.0** {stars_visual} `({total_count:,} vote{'s' if total_count != 1 else ''})`"
+                # 5. Fetch target channel & message to edit embed in real-time
+                try:
+                    ch = interaction.guild.get_channel(post.channel_id) if interaction.guild else None
+                    if ch:
+                        target_msg = await ch.fetch_message(post.message_id)
+                        owner_member = interaction.guild.get_member(post.user_id) if interaction.guild else None
+                        if not owner_member:
+                            owner_member = await interaction.client.fetch_user(post.user_id)
 
-                    # Update or add Average Rating field
-                    field_updated = False
-                    for i, field in enumerate(embed.fields):
-                        if "Rating" in field.name:
-                            embed.set_field_at(i, name="⭐ Average Rating", value=rating_str, inline=True)
-                            field_updated = True
-                            break
+                        guild_icon = interaction.guild.icon.url if (interaction.guild and interaction.guild.icon) else None
+                        new_embed = render_setup_card_embed(
+                            owner=owner_member or interaction.user,
+                            category_name=post.category_name,
+                            image_url=post.image_url,
+                            description=post.description,
+                            cpu=post.cpu,
+                            gpu=post.gpu,
+                            ram=post.ram,
+                            storage=post.storage,
+                            monitor=post.monitor,
+                            other_specs=post.other_specs,
+                            total_votes=post.total_votes,
+                            avg_rating=post.avg_rating,
+                            guild_icon_url=guild_icon,
+                        )
+                        await target_msg.edit(embed=new_embed)
+                except Exception as e:
+                    log.debug(f"Notice updating setup card embed after vote: {e}")
 
-                    if not field_updated:
-                        embed.add_field(name="⭐ Average Rating", value=rating_str, inline=True)
-
-                    try:
-                        if interaction.message.attachments:
-                            await interaction.message.edit(embed=embed, attachments=interaction.message.attachments)
-                        else:
-                            await interaction.message.edit(embed=embed)
-                    except Exception as e:
-                        log.debug(f"Notice editing setup rating embed: {e}")
-
+                unit = "potato score" if self.is_potato else "stars"
                 await interaction.followup.send(
-                    f"✅ You rated this setup **{self.stars}/5 stars**!",
+                    f"✅ You rated this setup **{self.stars}/5 {unit}**!",
                     ephemeral=True,
                 )
         except Exception as e:
@@ -137,8 +263,170 @@ class SetupRatingButton(discord.ui.Button):
                 pass
 
 
+class SetupRatingSelectorView(discord.ui.View):
+    """Ephemeral rating view offering 1-5 star or potato buttons."""
+    def __init__(self, message_id: int, is_potato: bool = False):
+        super().__init__(timeout=120)
+        self.message_id = message_id
+        for i in range(1, 6):
+            self.add_item(SetupStarRatingButton(stars=i, is_potato=is_potato))
+
+
+# ── Action View Attached to Every Showcase Card ───────────────
+
+class SetupActionView(discord.ui.View):
+    """Persistent view attached to setup showcase cards: [ Rate ] [ Discussion ] [ Specs ]"""
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Rate Setup",
+        style=discord.ButtonStyle.primary,
+        emoji="⭐",
+        custom_id="setup_action_rate",
+    )
+    async def rate_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+
+        msg_id = interaction.message.id
+        voter_id = interaction.user.id
+
+        # Check setup record
+        async with await db.get_session() as session:
+            stmt = select(SetupPost).where(SetupPost.message_id == msg_id)
+            res = await session.execute(stmt)
+            post = res.scalar_one_or_none()
+
+            if not post:
+                await interaction.followup.send("❌ Setup record not found in database.", ephemeral=True)
+                return
+
+            if post.user_id == voter_id:
+                await interaction.followup.send("❌ You cannot rate your own setup!", ephemeral=True)
+                return
+
+            is_potato = "potato" in post.category_name.lower()
+            existing_stmt = select(SetupRating).where(
+                SetupRating.message_id == msg_id,
+                SetupRating.user_id == voter_id,
+            )
+            e_res = await session.execute(existing_stmt)
+            existing = e_res.scalar_one_or_none()
+
+        view = SetupRatingSelectorView(message_id=msg_id, is_potato=is_potato)
+        current_str = f"\nYour current rating: **{existing.stars}/5**" if existing else ""
+        icon = "🥔" if is_potato else "⭐"
+        await interaction.followup.send(
+            f"Select your rating for this {post.category_name} {icon}:{current_str}",
+            view=view,
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
+        label="Discussion",
+        style=discord.ButtonStyle.secondary,
+        emoji="💬",
+        custom_id="setup_action_discuss",
+    )
+    async def discuss_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+
+        msg_id = interaction.message.id
+        async with await db.get_session() as session:
+            stmt = select(SetupPost).where(SetupPost.message_id == msg_id)
+            res = await session.execute(stmt)
+            post = res.scalar_one_or_none()
+
+        if post and post.thread_id and interaction.guild:
+            thread_url = f"https://discord.com/channels/{interaction.guild.id}/{post.thread_id}"
+            await interaction.followup.send(
+                f"💬 **[Click here to open the Discussion Thread]({thread_url})**",
+                ephemeral=True,
+            )
+        else:
+            await interaction.followup.send("💬 Check the thread attached below this setup post for comments & discussion!", ephemeral=True)
+
+    @discord.ui.button(
+        label="Details & Specs",
+        style=discord.ButtonStyle.secondary,
+        emoji="🔍",
+        custom_id="setup_action_specs",
+    )
+    async def specs_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+
+        msg_id = interaction.message.id
+        async with await db.get_session() as session:
+            stmt = select(SetupPost).where(SetupPost.message_id == msg_id)
+            res = await session.execute(stmt)
+            post = res.scalar_one_or_none()
+
+        if not post:
+            await interaction.followup.send("❌ Setup details not found in database.", ephemeral=True)
+            return
+
+        owner = interaction.guild.get_member(post.user_id) if interaction.guild else None
+        if not owner:
+            owner = await interaction.client.fetch_user(post.user_id)
+
+        embed = discord.Embed(
+            title=f"🔍  Full Hardware Specs & Details — {post.category_name}",
+            colour=POTATO_RUST if "potato" in post.category_name.lower() else ESTATE_GOLD,
+            timestamp=post.created_at or datetime.now(timezone.utc),
+        )
+        embed.add_field(name="Owner", value=owner.mention if owner else f"<@{post.user_id}>", inline=True)
+        embed.add_field(name="Rating", value=f"⭐ **{post.avg_rating:.1f}/5.0** (`{post.total_votes}` votes)", inline=True)
+
+        specs_info = []
+        if post.cpu: specs_info.append(f"**CPU:** {post.cpu}")
+        if post.gpu: specs_info.append(f"**GPU:** {post.gpu}")
+        if post.ram: specs_info.append(f"**RAM:** {post.ram}")
+        if post.storage: specs_info.append(f"**Storage:** {post.storage}")
+        if post.monitor: specs_info.append(f"**Display:** {post.monitor}")
+        if post.other_specs: specs_info.append(f"**Other Gear:** {post.other_specs}")
+
+        if specs_info:
+            embed.add_field(name="Hardware Specs", value="\n".join(specs_info), inline=False)
+        else:
+            embed.add_field(name="Hardware Specs", value="*No detailed specs registered.*", inline=False)
+
+        if post.description:
+            embed.add_field(name="Owner Story & Notes", value=post.description[:1000], inline=False)
+
+        if post.image_url and post.image_url != "none":
+            embed.set_thumbnail(url=post.image_url)
+
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+# ── Legacy / Backwards Compatibility Rating View ──────────────
+
+class SetupRatingButton(discord.ui.Button):
+    def __init__(self, stars: int):
+        super().__init__(
+            label=f"{stars} ★",
+            style=discord.ButtonStyle.secondary if stars < 4 else discord.ButtonStyle.primary,
+            custom_id=f"fr_setup_rate_{stars}",
+        )
+        self.stars = stars
+
+    async def callback(self, interaction: discord.Interaction):
+        btn = SetupStarRatingButton(stars=self.stars, is_potato=False)
+        btn.view = self.view
+        await btn.callback(interaction)
+
+
 class SetupRatingView(discord.ui.View):
-    """Persistent rating view containing 1-5 star buttons."""
+    """Legacy rating view containing 1-5 star buttons for backwards compatibility."""
     def __init__(self):
         super().__init__(timeout=None)
         for i in range(1, 6):
@@ -163,8 +451,7 @@ class SetupAdviceSolvedView(discord.ui.View):
             await interaction.response.send_message("❌ This button must be used inside the advice thread.", ephemeral=True)
             return
 
-        from utils.checks import is_staff
-        has_staff = is_staff(interaction.user)
+        has_staff = check_is_staff(interaction.user)
         is_owner = (thread.owner_id == interaction.user.id)
 
         if not (is_owner or has_staff):
@@ -205,7 +492,8 @@ class SetupAdviceSolvedView(discord.ui.View):
         await thread.send(embed=embed)
 
 
-# Track user votes in memory across message IDs
+# ── Setup Shopping & Gear Recommendations ─────────────────────
+
 SETUP_SHOP_RECOMMENDS: dict[int, set[int]] = defaultdict(set)
 SETUP_SHOP_WISHLISTS: dict[int, set[int]] = defaultdict(set)
 
@@ -239,7 +527,6 @@ class SetupShoppingRecommendButton(discord.ui.Button):
         user_set = SETUP_SHOP_RECOMMENDS[msg_id]
 
         if user_id in user_set:
-            # Toggle OFF — Remove recommendation
             user_set.remove(user_id)
             current = max(0, current - 1)
             self.label = f"Recommend ({current})" if current > 0 else "Recommend"
@@ -252,7 +539,6 @@ class SetupShoppingRecommendButton(discord.ui.Button):
                 log.debug(f"Notice updating recommend button view: {e}")
             await interaction.followup.send("❌ Removed from your recommendations.", ephemeral=True)
         else:
-            # Toggle ON — Add recommendation
             user_set.add(user_id)
             current += 1
             self.label = f"Recommend ({current})"
@@ -293,7 +579,6 @@ class SetupShoppingWantButton(discord.ui.Button):
 
         user_set = SETUP_SHOP_WISHLISTS[msg_id]
 
-        # Extract title and product link from the message card embed
         item_title = "Hardware & Gear Item"
         product_url = None
         if interaction.message and interaction.message.embeds:
@@ -442,7 +727,6 @@ class WishlistRemoveSelect(discord.ui.Select):
             await session.delete(item)
             await session.commit()
 
-        # Re-fetch updated list
         async with await db.get_session() as session:
             stmt = select(GearWishlist).where(
                 GearWishlist.user_id == user_id,
@@ -476,7 +760,6 @@ class WishlistRemoveView(discord.ui.View):
 # ── Interactive Gear Recommendation Modal ─────────────────────
 
 class RecommendGearModal(discord.ui.Modal):
-    """Interactive modal dialog asking the member for gear link, item name, and review."""
     def __init__(self, cog: "SetupsCog"):
         super().__init__(title="Recommend Hardware / Gear")
         self.cog = cog
@@ -538,7 +821,197 @@ class RecommendGearModal(discord.ui.Modal):
             await interaction.followup.send(f"❌ Failed to post gear recommendation: {e}", ephemeral=True)
 
 
-# ── Setup Lounge Cog ──────────────────────────────────────────
+# ── Interactive Setup Submission Modal & Preview System ────────
+
+class SubmitSetupModal(discord.ui.Modal):
+    """Modal for creating/editing setup specs before publishing."""
+    def __init__(self, cog: "SetupsCog", category_name: str, image_url: str, initial_data: dict | None = None):
+        is_potato = "potato" in category_name.lower()
+        title = "🥔 Submit Potato Rig Showcase" if is_potato else "🖥️ Submit Gaming Setup Showcase"
+        super().__init__(title=title[:45])
+        self.cog = cog
+        self.category_name = category_name
+        self.image_url = image_url
+        initial = initial_data or {}
+
+        self.cpu_input = discord.ui.InputText(
+            label="CPU (Processor)",
+            placeholder="e.g. Intel i7-13700K or Core 2 Duo",
+            style=discord.InputTextStyle.short,
+            required=False,
+            default=initial.get("cpu", ""),
+        )
+        self.add_item(self.cpu_input)
+
+        self.gpu_input = discord.ui.InputText(
+            label="GPU (Graphics Card)",
+            placeholder="e.g. NVIDIA RTX 4080 or GT 710",
+            style=discord.InputTextStyle.short,
+            required=False,
+            default=initial.get("gpu", ""),
+        )
+        self.add_item(self.gpu_input)
+
+        self.ram_input = discord.ui.InputText(
+            label="RAM (Memory)",
+            placeholder="e.g. 32GB DDR5-6000 or 4GB DDR3",
+            style=discord.InputTextStyle.short,
+            required=False,
+            default=initial.get("ram", ""),
+        )
+        self.add_item(self.ram_input)
+
+        self.storage_input = discord.ui.InputText(
+            label="Storage Drives",
+            placeholder="e.g. 2TB NVMe SSD or 500GB HDD",
+            style=discord.InputTextStyle.short,
+            required=False,
+            default=initial.get("storage", ""),
+        )
+        self.add_item(self.storage_input)
+
+        self.desc_input = discord.ui.InputText(
+            label="Setup Story / Owner Notes",
+            placeholder="Tell us about your build, lighting, peripherals, or potato survival story!",
+            style=discord.InputTextStyle.long,
+            required=False,
+            max_length=1000,
+            default=initial.get("description", ""),
+        )
+        self.add_item(self.desc_input)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+
+        setup_data = {
+            "category_name": self.category_name,
+            "image_url": self.image_url,
+            "cpu": (self.cpu_input.value or "").strip() or None,
+            "gpu": (self.gpu_input.value or "").strip() or None,
+            "ram": (self.ram_input.value or "").strip() or None,
+            "storage": (self.storage_input.value or "").strip() or None,
+            "description": (self.desc_input.value or "").strip() or None,
+        }
+
+        # Render Preview Card
+        guild_icon = interaction.guild.icon.url if (interaction.guild and interaction.guild.icon) else None
+        preview_embed = render_setup_card_embed(
+            owner=interaction.user,
+            category_name=self.category_name,
+            image_url=self.image_url,
+            description=setup_data["description"],
+            cpu=setup_data["cpu"],
+            gpu=setup_data["gpu"],
+            ram=setup_data["ram"],
+            storage=setup_data["storage"],
+            guild_icon_url=guild_icon,
+        )
+
+        preview_view = SetupPreviewView(cog=self.cog, setup_data=setup_data)
+        await interaction.followup.send(
+            content="📋 **SETUP PREVIEW — Verify your showcase card before publishing to the channel!**",
+            embed=preview_embed,
+            view=preview_view,
+            ephemeral=True,
+        )
+
+
+class SetupPreviewView(discord.ui.View):
+    """Preview step view: [ Edit ] [ Publish ] [ Cancel ]"""
+    def __init__(self, cog: "SetupsCog", setup_data: dict):
+        super().__init__(timeout=300)
+        self.cog = cog
+        self.setup_data = setup_data
+
+    @discord.ui.button(label="Publish Setup", style=discord.ButtonStyle.success, emoji="🚀")
+    async def publish_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
+        try:
+            await interaction.response.defer(ephemeral=True)
+        except Exception:
+            pass
+
+        # Determine target channel
+        target_ch_id = config.Channels.POTATO_SETUPS if "potato" in self.setup_data["category_name"].lower() else config.Channels.GAMING_SETUPS
+        target_channel = interaction.guild.get_channel(target_ch_id) if (interaction.guild and target_ch_id) else None
+        if not target_channel:
+            target_channel = interaction.channel
+
+        guild_icon = interaction.guild.icon.url if (interaction.guild and interaction.guild.icon) else None
+        card_embed = render_setup_card_embed(
+            owner=interaction.user,
+            category_name=self.setup_data["category_name"],
+            image_url=self.setup_data["image_url"],
+            description=self.setup_data.get("description"),
+            cpu=self.setup_data.get("cpu"),
+            gpu=self.setup_data.get("gpu"),
+            ram=self.setup_data.get("ram"),
+            storage=self.setup_data.get("storage"),
+            guild_icon_url=guild_icon,
+        )
+
+        card_msg = await target_channel.send(embed=card_embed, view=SetupActionView())
+
+        # Create Discussion Thread
+        thread_id = None
+        try:
+            thread = await card_msg.create_thread(
+                name=f"💬 {interaction.user.display_name}'s {self.setup_data['category_name']} Discussion",
+                auto_archive_duration=1440,
+            )
+            thread_id = thread.id
+            await thread.send(
+                f"💬 **Welcome to the discussion thread for {interaction.user.mention}'s setup!**\n"
+                "Ask questions, share recommendations, or discuss their hardware specs below! 🎮"
+            )
+        except Exception as e:
+            log.debug(f"Notice creating setup thread: {e}")
+
+        # Save to DB
+        try:
+            async with await db.get_session() as session:
+                new_post = SetupPost(
+                    guild_id=interaction.guild_id or config.GUILD_ID,
+                    channel_id=target_channel.id,
+                    message_id=card_msg.id,
+                    user_id=interaction.user.id,
+                    category_name=self.setup_data["category_name"],
+                    image_url=self.setup_data["image_url"],
+                    description=self.setup_data.get("description"),
+                    cpu=self.setup_data.get("cpu"),
+                    gpu=self.setup_data.get("gpu"),
+                    ram=self.setup_data.get("ram"),
+                    storage=self.setup_data.get("storage"),
+                    total_votes=0,
+                    sum_stars=0,
+                    avg_rating=0.0,
+                    thread_id=thread_id,
+                )
+                session.add(new_post)
+                await session.commit()
+        except Exception as e:
+            log.error(f"Failed saving setup submission to DB: {e}", exc_info=e)
+
+        await interaction.followup.send(
+            f"🎉 **Your setup showcase has been published!**\n🔗 [Jump to Showcase Card]({card_msg.jump_url}) in {target_channel.mention}",
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Edit Specs", style=discord.ButtonStyle.secondary, emoji="✏️")
+    async def edit_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
+        modal = SubmitSetupModal(
+            cog=self.cog,
+            category_name=self.setup_data["category_name"],
+            image_url=self.setup_data["image_url"],
+            initial_data=self.setup_data,
+        )
+        await interaction.response.send_modal(modal)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.danger, emoji="❌")
+    async def cancel_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
+        await interaction.response.send_message("❌ Setup submission cancelled.", ephemeral=True)
+
+
+# ── Setup Lounge Cog Main Implementation ──────────────────────
 
 class SetupsCog(commands.Cog):
     def __init__(self, bot: discord.Bot):
@@ -547,6 +1020,7 @@ class SetupsCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self):
         """Register persistent views on startup."""
+        self.bot.add_view(SetupActionView())
         self.bot.add_view(SetupRatingView())
         self.bot.add_view(SetupAdviceSolvedView())
         self.bot.add_view(SetupShoppingView())
@@ -563,17 +1037,10 @@ class SetupsCog(commands.Cog):
         return mapping.get(channel_id)
 
     def _parse_html_metadata(self, text: str, base_url: str) -> dict:
-        """Parse OpenGraph, Twitter Card, Schema.org JSON-LD, and HTML tags for product data."""
-        data = {
-            "title": None,
-            "description": None,
-            "image_url": None,
-            "site_name": None,
-        }
+        data = {"title": None, "description": None, "image_url": None, "site_name": None}
         if not text:
             return data
 
-        # 1. JSON-LD Schema (checking root list/dict and nested @graph)
         ld_matches = re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', text, re.I | re.S)
         for ld_text in ld_matches:
             try:
@@ -600,7 +1067,6 @@ class SetupsCog(commands.Cog):
             except Exception:
                 pass
 
-        # 2. OpenGraph & Twitter Card Image Tags
         if not data["image_url"]:
             img_patterns = [
                 r'<meta[^>]+(?:property|name)=["\'](?:og:image|og:image:url|og:image:secure_url|twitter:image:src|twitter:image)["\'][^>]+content=["\']([^"\']+)["\']',
@@ -615,7 +1081,6 @@ class SetupsCog(commands.Cog):
                     data["image_url"] = html.unescape(m.group(1).strip())
                     break
 
-        # 3. Direct CDN image fallback in HTML (Flipkart rukminim, Amazon media, etc.)
         if not data["image_url"]:
             fk_m = re.search(r'(https?://rukminim\d*\.flixcart\.com/image/[^\s"\'<>]+\.(?:jpeg|jpg|png|webp))', text, re.I)
             if fk_m:
@@ -624,7 +1089,6 @@ class SetupsCog(commands.Cog):
             if amz_m:
                 data["image_url"] = amz_m.group(1)
 
-        # 3. OpenGraph & Twitter Card Title Tags
         if not data["title"]:
             title_patterns = [
                 r'<meta[^>]+(?:property|name)=["\'](?:og:title|twitter:title)["\'][^>]+content=["\']([^"\']+)["\']',
@@ -637,7 +1101,6 @@ class SetupsCog(commands.Cog):
                     data["title"] = html.unescape(m.group(1).strip())
                     break
 
-        # 4. OpenGraph & Twitter Card Description Tags
         if not data["description"]:
             desc_patterns = [
                 r'<meta[^>]+(?:property|name)=["\'](?:og:description|twitter:description|description)["\'][^>]+content=["\']([^"\']+)["\']',
@@ -649,34 +1112,28 @@ class SetupsCog(commands.Cog):
                     data["description"] = html.unescape(m.group(1).strip())[:300]
                     break
 
-        # 5. Site Name
         m = re.search(r'<meta[^>]+(?:property|name)=["\']og:site_name["\'][^>]+content=["\']([^"\']+)["\']', text, re.I)
         if m:
             data["site_name"] = html.unescape(m.group(1).strip())
 
-        # 6. Sanitize and enhance image resolution
         if data["image_url"]:
             img = data["image_url"]
             if img.startswith("//"):
                 img = "https:" + img
             elif img.startswith("/"):
                 img = urljoin(base_url, img)
-            # Flipkart resolution upgrade
             if "rukminim" in img and "/image/" in img:
                 img = re.sub(r'/image/\d+/\d+/', '/image/800/800/', img)
-            # Amazon resolution upgrade (strip downscaling suffixes)
             if "media-amazon.com" in img:
                 img = re.sub(r'\._[A-Z0-9_,]+_\.jpg$', '.jpg', img)
             data["image_url"] = img
 
-        # Clean title branding suffixes
         if data["title"]:
             data["title"] = re.sub(r'\s*[\-|\:\|•]\s*(?:Flipkart\.com|Amazon\.in|Amazon\.com|Best Buy|Newegg|eBay|Walmart).*$', '', data["title"], flags=re.I).strip()
 
         return data
 
     async def _scrape_product_metadata(self, url: str) -> dict:
-        """Extract product title, description, image, and store name using multi-crawler fallbacks."""
         if not url:
             return {"title": None, "description": None, "image_url": None, "site_name": None}
 
@@ -722,14 +1179,12 @@ class SetupsCog(commands.Cog):
         attachment: discord.Attachment | None = None,
         discord_embeds: list[discord.Embed] | None = None,
     ) -> discord.Message:
-        """Create and post an interactive gear recommendation card with product image, store links, and rating buttons."""
         if product_url and product_url.startswith("www."):
             product_url = "https://" + product_url
 
         file_to_send = None
         image_url = None
 
-        # 1. Attachment image (if user uploaded a photo)
         if attachment:
             try:
                 b = await attachment.read()
@@ -745,7 +1200,6 @@ class SetupsCog(commands.Cog):
                 log.debug(f"Failed to read attachment bytes: {e}")
                 image_url = attachment.url
 
-        # 2. Discord's unfurled embeds
         scraped_title = None
         scraped_desc = None
         site_name = None
@@ -764,7 +1218,6 @@ class SetupsCog(commands.Cog):
                 if em.provider and em.provider.name and not site_name:
                     site_name = em.provider.name
 
-        # 3. Direct crawler scraper (vital for Flipkart, custom shops, or links Discord didn't unfurl)
         if product_url and (not image_url or not scraped_title):
             scraped_data = await self._scrape_product_metadata(product_url)
             if not image_url and scraped_data.get("image_url"):
@@ -776,54 +1229,23 @@ class SetupsCog(commands.Cog):
             if not site_name and scraped_data.get("site_name"):
                 site_name = scraped_data["site_name"]
 
-        # Determine Store / Domain Name
         if not site_name and product_url:
             lower_url = product_url.lower()
-            if "flipkart." in lower_url:
-                site_name = "Flipkart"
-            elif "amazon." in lower_url:
-                site_name = "Amazon"
-            elif "bestbuy." in lower_url:
-                site_name = "Best Buy"
-            elif "newegg." in lower_url:
-                site_name = "Newegg"
-            elif "pcpartpicker." in lower_url:
-                site_name = "PCPartPicker"
-            elif "aliexpress." in lower_url:
-                site_name = "AliExpress"
-            elif "razer." in lower_url:
-                site_name = "Razer"
-            elif "logitech" in lower_url:
-                site_name = "Logitech"
-            elif "microcenter." in lower_url:
-                site_name = "Micro Center"
-            elif "croma." in lower_url:
-                site_name = "Croma"
-            elif "reliancedigital." in lower_url:
-                site_name = "Reliance Digital"
-            elif "mdcomputers." in lower_url:
-                site_name = "MD Computers"
-            elif "vedantcomputers." in lower_url:
-                site_name = "Vedant Computers"
-            elif "primeabgb." in lower_url:
-                site_name = "PrimeABGB"
-            elif "elitehubs." in lower_url:
-                site_name = "EliteHubs"
-            elif "keychron." in lower_url:
-                site_name = "Keychron"
-            elif "epomaker." in lower_url:
-                site_name = "Epomaker"
-            elif "meckeys." in lower_url:
-                site_name = "Meckeys"
-            elif "apple." in lower_url:
-                site_name = "Apple"
+            if "flipkart." in lower_url: site_name = "Flipkart"
+            elif "amazon." in lower_url: site_name = "Amazon"
+            elif "bestbuy." in lower_url: site_name = "Best Buy"
+            elif "newegg." in lower_url: site_name = "Newegg"
+            elif "pcpartpicker." in lower_url: site_name = "PCPartPicker"
+            elif "aliexpress." in lower_url: site_name = "AliExpress"
+            elif "razer." in lower_url: site_name = "Razer"
+            elif "logitech" in lower_url: site_name = "Logitech"
+            elif "microcenter." in lower_url: site_name = "Micro Center"
             else:
                 try:
                     site_name = urlparse(product_url).netloc.replace("www.", "").split(".")[0].capitalize()
                 except Exception:
                     site_name = "Store"
 
-        # Build card title
         if custom_name and custom_name.strip():
             card_title = f"🛒  {custom_name.strip()[:100]}"
         elif scraped_title:
@@ -833,7 +1255,6 @@ class SetupsCog(commands.Cog):
         else:
             card_title = "🛒  Hardware & Gear Recommendation"
 
-        # Build card description
         desc_lines = [f"**Shared By:** {author.mention}"]
         if user_note and user_note.strip():
             desc_lines.append(f"\n**Member Review:**\n{user_note.strip()}")
@@ -844,7 +1265,6 @@ class SetupsCog(commands.Cog):
         elif product_url:
             desc_lines.append(f"\n🔗 **[View Product]({product_url})**")
 
-        # Wide breadth spacer to guarantee maximum full-width embed rendering
         desc_lines.append(f"\n{'━' * 38}")
 
         embed = discord.Embed(
@@ -873,14 +1293,111 @@ class SetupsCog(commands.Cog):
         log.info(f"🛒 Dispatched Gear Card for @{author} ({site_name or 'Gear'}) in #{channel.name}")
         return card_msg
 
-    # ── Slash Commands: /recommend-gear & /gear ───────────────
+    # ── Slash Commands ────────────────────────────────────────
+
+    @discord.slash_command(
+        name="submit-setup",
+        description="Submit your Gaming Setup or Potato Rig showcase with specs & photo!",
+    )
+    async def submit_setup_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        category: discord.Option(
+            str,
+            "Choose setup showcase category",
+            choices=["Flex / Gaming Setup", "Potato Setup"],
+            required=True,
+        ),
+        image_url: discord.Option(
+            str,
+            "Direct link to setup photo (or upload photo)",
+            required=True,
+        ),
+    ):
+        """Submit a setup showcase with interactive modal form and live preview."""
+        cat_name = "Potato Rig" if category == "Potato Setup" else "Gaming Setup"
+        modal = SubmitSetupModal(cog=self, category_name=cat_name, image_url=image_url)
+        await ctx.send_modal(modal)
+
+    @discord.slash_command(
+        name="edit-setup",
+        description="Edit hardware specs or description of your published setup showcase.",
+    )
+    async def edit_setup_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        message_id: discord.Option(str, "Message ID of your setup post", required=True),
+        cpu: discord.Option(str, "New CPU model", required=False, default=None),
+        gpu: discord.Option(str, "New GPU model", required=False, default=None),
+        ram: discord.Option(str, "New RAM specs", required=False, default=None),
+        storage: discord.Option(str, "New Storage drives", required=False, default=None),
+        monitor: discord.Option(str, "New Display specs", required=False, default=None),
+        description: discord.Option(str, "New description / story", required=False, default=None),
+    ):
+        """Edit an existing setup post's specs or story."""
+        try:
+            target_msg_id = int(message_id.strip())
+        except ValueError:
+            await ctx.respond("❌ Invalid message ID format.", ephemeral=True)
+            return
+
+        await ctx.defer(ephemeral=True)
+
+        async with await db.get_session() as session:
+            stmt = select(SetupPost).where(SetupPost.message_id == target_msg_id)
+            res = await session.execute(stmt)
+            post = res.scalar_one_or_none()
+
+            if not post:
+                await ctx.respond("❌ Setup post not found in database.", ephemeral=True)
+                return
+
+            if post.user_id != ctx.author.id and not check_is_staff(ctx.author):
+                await ctx.respond("❌ You can only edit your own setup showcase!", ephemeral=True)
+                return
+
+            if cpu is not None: post.cpu = cpu.strip() or None
+            if gpu is not None: post.gpu = gpu.strip() or None
+            if ram is not None: post.ram = ram.strip() or None
+            if storage is not None: post.storage = storage.strip() or None
+            if monitor is not None: post.monitor = monitor.strip() or None
+            if description is not None: post.description = description.strip() or None
+
+            await session.commit()
+
+            # Re-render published showcase embed
+            try:
+                ch = ctx.guild.get_channel(post.channel_id) if ctx.guild else None
+                if ch:
+                    msg = await ch.fetch_message(post.message_id)
+                    owner = ctx.guild.get_member(post.user_id) or ctx.author
+                    guild_icon = ctx.guild.icon.url if ctx.guild and ctx.guild.icon else None
+                    new_embed = render_setup_card_embed(
+                        owner=owner,
+                        category_name=post.category_name,
+                        image_url=post.image_url,
+                        description=post.description,
+                        cpu=post.cpu,
+                        gpu=post.gpu,
+                        ram=post.ram,
+                        storage=post.storage,
+                        monitor=post.monitor,
+                        other_specs=post.other_specs,
+                        total_votes=post.total_votes,
+                        avg_rating=post.avg_rating,
+                        guild_icon_url=guild_icon,
+                    )
+                    await msg.edit(embed=new_embed)
+            except Exception as e:
+                log.debug(f"Notice updating edited setup embed: {e}")
+
+        await ctx.respond("✅ **Setup showcase updated successfully!**", ephemeral=True)
 
     @discord.slash_command(
         name="recommend-gear",
-        description="Share a hardware or gear recommendation with store link, specs, and your review.",
+        description="Share a hardware or gear recommendation with store link, specs, and review.",
     )
     async def recommend_gear(self, ctx: discord.ApplicationContext):
-        """Opens the interactive form to submit a gear recommendation with link, name, and review."""
         await ctx.send_modal(RecommendGearModal(cog=self))
 
     @discord.slash_command(
@@ -888,13 +1405,9 @@ class SetupsCog(commands.Cog):
         description="Quick shortcut to recommend hardware, setup gear, or peripherals.",
     )
     async def gear(self, ctx: discord.ApplicationContext):
-        """Quick shortcut to open the interactive form to submit a gear recommendation."""
         await ctx.send_modal(RecommendGearModal(cog=self))
 
-    # ── /wishlist Command (DM Delivery) ───────────────────────
-
     async def _check_wishlist_channel(self, ctx: discord.ApplicationContext) -> bool:
-        """Enforce strict channel restriction: /wishlist can only be executed in #bot-commands."""
         if not ctx.guild:
             return True
         ch_id = getattr(config.Channels, "BUTLER_COMMANDS", 0)
@@ -920,7 +1433,6 @@ class SetupsCog(commands.Cog):
         description="View your saved hardware wishlist sent directly to your DMs.",
     )
     async def wishlist_cmd(self, ctx: discord.ApplicationContext):
-        """Fetch saved hardware wishlist and deliver directly to member's DM."""
         if not await self._check_wishlist_channel(ctx):
             return
 
@@ -961,7 +1473,6 @@ class SetupsCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        """Auto-convert setup photos, advice threads, and shopping recommendations into interactive cards."""
         if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
 
@@ -995,7 +1506,6 @@ class SetupsCog(commands.Cog):
 
         # ── 2. Setup Shopping & Gear Helper (#setup-shopping-list) ──
         if message.channel.id == config.Channels.SETUP_SHOPPING:
-            # Sleep briefly to allow Discord to unfurl links and generate embeds
             await asyncio.sleep(2)
             try:
                 message = await message.channel.fetch_message(message.id)
@@ -1007,7 +1517,6 @@ class SetupsCog(commands.Cog):
             has_media = bool(message.attachments)
 
             if not (has_link or has_media):
-                # Inform member about the channel purpose
                 try:
                     await message.delete()
                     notice = await message.channel.send(
@@ -1054,7 +1563,7 @@ class SetupsCog(commands.Cog):
 
         category_name, category_emoji = cfg
 
-        # 1. Extract image media & read bytes before deleting original message
+        # 1. Extract image media & read bytes
         image_url = None
         target_att = None
         file_bytes = None
@@ -1071,14 +1580,12 @@ class SetupsCog(commands.Cog):
 
         if target_att:
             try:
-                import io
                 file_bytes = await target_att.read()
                 image_url = target_att.url
             except Exception as e:
                 log.warning(f"Failed to read setup attachment: {e}")
                 image_url = target_att.url
 
-        # Check for external image URLs in message body if no attachment found
         if not image_url and message.content:
             words = message.content.split()
             for w in words:
@@ -1093,7 +1600,7 @@ class SetupsCog(commands.Cog):
                 await message.delete()
                 chat_ch_id = config.Channels.SETUP_CHAT or message.channel.id
                 advice_ch_id = config.Channels.SETUP_ADVICE or message.channel.id
-                notice = await message.channel.send(
+                await message.channel.send(
                     f"❌ {message.author.mention} Setup showcase channels are reserved for **photos of your setup**!\n"
                     f"• For general gear chat, please use <#{chat_ch_id}>.\n"
                     f"• For hardware advice and upgrade questions, head to <#{advice_ch_id}>.",
@@ -1104,29 +1611,26 @@ class SetupsCog(commands.Cog):
                 log.debug(f"Notice handling text-only setup message: {e}")
             return
 
-        # 3. Create Showcase Card Embed with wide breadth spacer
+        # 3. Create Showcase Card Embed with visual personality
         description_text = message.content.strip() if message.content else "No description provided."
         if target_att and description_text == target_att.url:
             description_text = "No description provided."
 
-        wide_spacer = "━" * 38
-        embed = discord.Embed(
-            title=f"{category_emoji}  {category_name} Showcase",
-            description=f"**Owner:** {message.author.mention}\n\n**Details & Specs:**\n{description_text}\n\n{wide_spacer}",
-            colour=ESTATE_GOLD,
-            timestamp=datetime.now(timezone.utc),
-        )
-        embed.set_image(url=image_url)
-        embed.add_field(name="⭐ Average Rating", value="**0.0 / 5.0** ☆ `(0 votes)`", inline=True)
-        embed.set_footer(
-            text=f"The Richmen's Estate · {category_name} Showcase",
-            icon_url=message.guild.icon.url if message.guild.icon else None,
+        guild_icon = message.guild.icon.url if message.guild.icon else None
+        embed = render_setup_card_embed(
+            owner=message.author,
+            category_name=category_name,
+            image_url=image_url,
+            description=description_text,
+            total_votes=0,
+            avg_rating=0.0,
+            guild_icon_url=guild_icon,
         )
 
-        # 4. Send showcase card embed (Never attach a loose file to the card message to prevent duplicate images)
-        card_msg = await message.channel.send(embed=embed, view=SetupRatingView())
+        # 4. Send showcase card with persistent SetupActionView
+        card_msg = await message.channel.send(embed=embed, view=SetupActionView())
 
-        # 5. Create Discussion Thread & permanently store high-res photo inside the thread
+        # 5. Create Discussion Thread & permanently store high-res photo
         thread_id = None
         try:
             thread = await card_msg.create_thread(
@@ -1152,7 +1656,6 @@ class SetupsCog(commands.Cog):
 
             thread_msg = await thread.send(**thread_kwargs)
 
-            # Link thread's permanent CDN attachment to the showcase embed so it never expires and never duplicates
             if thread_msg.attachments:
                 permanent_url = thread_msg.attachments[0].url
                 embed.set_image(url=permanent_url)
