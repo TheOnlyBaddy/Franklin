@@ -1467,79 +1467,11 @@ class SetupsCog(commands.Cog):
 
     @discord.slash_command(
         name="gear",
-        description="Submit a gear recommendation, or fill edit_message_id to edit an existing post.",
+        description="Recommend a hardware product or gear pick to The Estate Store.",
     )
-    async def gear_cmd(
-        self,
-        ctx: discord.ApplicationContext,
-        edit_message_id: discord.Option(str, "To edit: Message ID of gear card (leave blank to submit new gear)", required=False, default=None),
-        product_name: discord.Option(str, "To edit: New product name", required=False, default=None),
-        category: discord.Option(str, "To edit: New category (e.g. Gaming Mouse, Keyboard)", required=False, default=None),
-        member_review: discord.Option(str, "To edit: New member review", required=False, default=None),
-        product_url: discord.Option(str, "To edit: New store product URL", required=False, default=None),
-    ):
-        """Submit a new gear recommendation or edit an existing post."""
-        if not edit_message_id:
-            await ctx.send_modal(SubmitGearModal(cog=self))
-            return
-
-        try:
-            target_msg_id = int(edit_message_id.strip())
-        except ValueError:
-            await ctx.respond("❌ Invalid message ID format.", ephemeral=True)
-            return
-
-        await ctx.defer(ephemeral=True)
-
-        async with await db.get_session() as session:
-            stmt = select(GearProduct).where(GearProduct.message_id == target_msg_id)
-            res = await session.execute(stmt)
-            product = res.scalar_one_or_none()
-
-            if not product:
-                await ctx.respond("❌ Gear product post not found in database.", ephemeral=True)
-                return
-
-            if product.user_id != ctx.author.id and not check_is_staff(ctx.author):
-                await ctx.respond("❌ You can only edit your own gear recommendations!", ephemeral=True)
-                return
-
-            if product_name is not None: product.product_name = product_name.strip()
-            if category is not None: product.category = category.strip()
-            if member_review is not None: product.member_review = member_review.strip() or None
-            if product_url is not None:
-                new_url = product_url.strip()
-                if not new_url.startswith("http://") and not new_url.startswith("https://"):
-                    new_url = "https://" + new_url
-                product.product_url = new_url
-                product.store = self._get_store_from_url(new_url)
-
-            await session.commit()
-
-            # Re-render published showcase embed in channel
-            try:
-                ch = ctx.guild.get_channel(product.channel_id) if ctx.guild else None
-                if ch:
-                    msg = await ch.fetch_message(product.message_id)
-                    owner = ctx.guild.get_member(product.user_id) or ctx.author
-                    guild_icon = ctx.guild.icon.url if ctx.guild and ctx.guild.icon else None
-                    new_embed = render_gear_showcase_embed(
-                        owner=owner,
-                        product_name=product.product_name,
-                        category=product.category,
-                        store=product.store,
-                        product_url=product.product_url,
-                        image_url=product.image_url,
-                        member_review=product.member_review,
-                        recommend_count=product.recommend_count,
-                        want_count=product.want_count,
-                        guild_icon_url=guild_icon,
-                    )
-                    await msg.edit(embed=new_embed)
-            except Exception as e:
-                log.debug(f"Notice updating edited gear embed: {e}")
-
-        await ctx.respond("✅ **Gear product recommendation updated successfully!**", ephemeral=True)
+    async def gear_cmd(self, ctx: discord.ApplicationContext):
+        """Opens interactive modal to submit a gear recommendation."""
+        await ctx.send_modal(SubmitGearModal(cog=self))
 
     async def _check_wishlist_channel(self, ctx: discord.ApplicationContext) -> bool:
         if not ctx.guild:
