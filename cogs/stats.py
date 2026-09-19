@@ -192,69 +192,69 @@ async def fetch_telemetry_snapshot(bot: discord.Bot, session) -> TelemetrySnapsh
 
 
 def build_operations_center_embed(snapshot: TelemetrySnapshot, bot: discord.Bot) -> discord.Embed:
-    """Construct the official 🏛 BOT OPERATIONS CENTER dashboard embed."""
+    """Construct the clean two-column 🏛 BOT TELEMETRY embed."""
+    now_utc = datetime.now(timezone.utc)
+    current_month_name = now_utc.strftime("%B %Y")
+
     embed = discord.Embed(
-        title="🏛️  THE RICHMEN'S ESTATE",
-        description=(
-            "**BOT OPERATIONS CENTER**\n\n"
-            f"### {snapshot.overall_health}\n"
-            f"*{snapshot.overall_status_text}*"
-        ),
+        title="🏛️  THE RICHMEN'S ESTATE — BOT TELEMETRY",
         colour=config.Colours.GOLD if hasattr(config, "Colours") else 0xC9A84C,
         timestamp=snapshot.updated_at,
     )
     if bot.user and bot.user.display_avatar:
         embed.set_thumbnail(url=bot.user.display_avatar.url)
 
-    # 🖥 NODE
+    # ── Row 1 (inline): Node | Latency ──────────────────────────────────────
+    boot_str = f"<t:{snapshot.boot_timestamp}:R>" if snapshot.boot_timestamp else "Just now"
     embed.add_field(
-        name="🖥️  NODE",
+        name="⚡  Node",
         value=(
-            f"**{snapshot.node_emoji} {snapshot.node_name}**\n"
-            f"Uptime       `{snapshot.node_uptime}`\n"
-            f"Runtime      `{snapshot.node_runtime}`"
+            f"{snapshot.node_emoji} **{snapshot.node_name}**\n"
+            f"🟢 `Active & Operational`\n"
+            f"↑ {boot_str}"
         ),
         inline=True,
     )
-
-    # 📡 NETWORK
     embed.add_field(
-        name="📡  NETWORK",
-        value=(
-            f"**Discord Gateway**\n"
-            f"Latency       `{snapshot.gateway_latency_ms} ms`\n"
-            f"Connection    {snapshot.gateway_latency_status}"
-        ),
+        name="📡  Latency",
+        value=f"**`{snapshot.gateway_latency_ms}ms`** {snapshot.gateway_icon}\n*Discord Gateway*",
         inline=True,
     )
-
     embed.add_field(name="\u200b", value="\u200b", inline=True)
 
-    # 🎛 AUDIO FLEET
+    # ── Row 2 (inline): Runtime | Next Failover ─────────────────────────────
     embed.add_field(
-        name="🎛️  AUDIO FLEET",
+        name=f"📅  Runtime — {current_month_name}",
         value=(
-            f"**GTA V Radio**           {snapshot.radio_status_icon} `{snapshot.radio_online} / {snapshot.radio_total} Online`\n"
-            f"**Franklin Records**      {snapshot.franklin_records_status}"
+            f"**Uptime:** `{snapshot.node_uptime}`\n"
+            f"`{snapshot.node_runtime}`"
         ),
         inline=True,
     )
 
-    # 🛡 FAILOVER
     embed.add_field(
-        name="🛡️  FAILOVER",
+        name="⚡  Next Failover",
         value=(
-            f"**Next Failover**       {snapshot.next_failover_node}\n"
-            f"**Standby**             {snapshot.standby_status}\n"
-            f"**Cloud Nodes**         {snapshot.cloud_nodes_status}"
+            f"**Next:** {snapshot.next_failover_node}\n"
+            f"**Standby:** {snapshot.standby_status}\n"
+            f"**Cloud:** {snapshot.cloud_nodes_status}"
         ),
         inline=True,
     )
-
     embed.add_field(name="\u200b", value="\u200b", inline=True)
+
+    # ── Row 3 (full width): Audio Fleet ─────────────────────────────────────
+    embed.add_field(
+        name="📻  Audio Fleet",
+        value=(
+            f"**GTA V Radio** {snapshot.radio_status_icon} `{snapshot.radio_online}/{snapshot.radio_total} Online`"
+            f"　　**Franklin Records** {snapshot.franklin_records_status}"
+        ),
+        inline=False,
+    )
 
     embed.set_footer(
-        text="Updated • Auto-refreshes every 30s",
+        text="The Richmen's Estate · Telemetry Monitor · Auto-refreshes every 30s",
         icon_url=bot.user.display_avatar.url if (bot.user and bot.user.display_avatar) else None,
     )
     return embed
