@@ -131,66 +131,206 @@ def permission_denied_embed(
 
 # ── Welcome ───────────────────────────────────────────────────
 
+# ── Welcome & Onboarding State ────────────────────────────────
+
+def compute_onboarding_state(member: discord.Member) -> dict:
+    """
+    Computes real, non-hardcoded onboarding state for a member.
+    Returns resident ID, verification status, status configuration state,
+    completion step counts, progress percentage, and access badge strings.
+    """
+    guild = member.guild
+
+    # 1. Stable Resident ID calculation based on historical join timestamp index
+    bot_count = sum(1 for m in guild.members if getattr(m, "bot", False))
+    if member.joined_at and guild.members:
+        humans = [m for m in guild.members if not getattr(m, "bot", False) and m.joined_at]
+        humans.sort(key=lambda m: m.joined_at or datetime.utcnow())
+        try:
+            resident_num = humans.index(member) + 1
+        except ValueError:
+            resident_num = max(1, len(humans))
+    else:
+        resident_num = max(1, (guild.member_count or len(guild.members)) - bot_count)
+
+    resident_id_str = f"#{resident_num:03d}"
+
+    # 2. Verification state
+    gentlemen_role_id = getattr(config.Roles, "GENTLEMEN", 0)
+    stranger_role_id = getattr(config.Roles, "STRANGER", 0)
+
+    is_verified = False
+    if gentlemen_role_id and any(r.id == gentlemen_role_id for r in member.roles):
+        is_verified = True
+    elif stranger_role_id and not any(r.id == stranger_role_id for r in member.roles) and len(member.roles) > 1:
+        is_verified = True
+
+    # 3. Status/Role configuration state
+    all_status_role_ids = set()
+    try:
+        from cogs.roles import PING_ROLES, PLATFORM_ROLES, REGION_ROLES, INTEREST_ROLES, AGE_ROLES, GENDER_ROLES
+        for r_list in (PING_ROLES, PLATFORM_ROLES, REGION_ROLES, INTEREST_ROLES, AGE_ROLES):
+            for item in r_list:
+                if isinstance(item, tuple) and len(item) > 0 and isinstance(item[0], int):
+                    all_status_role_ids.add(item[0])
+        for item in GENDER_ROLES:
+            if isinstance(item, tuple) and len(item) >= 3 and isinstance(item[2], int):
+                all_status_role_ids.add(item[2])
+    except Exception:
+        pass
+
+    has_status = any(r.id in all_status_role_ids for r in member.roles) if all_status_role_ids else False
+
+    # 4. Step & Progress Calculation
+    completed_steps = 1  # Step 1 (Join/Arrival registered) is done by default
+    if is_verified:
+        completed_steps += 1
+    if has_status:
+        completed_steps += 1
+
+    total_steps = 3
+    pct = int((completed_steps / total_steps) * 100)
+
+    # Visual progress bar
+    filled = completed_steps
+    bar = "█" * (filled * 3) + "░" * ((total_steps - filled) * 3)
+
+    is_complete = (completed_steps >= 3)
+    status_badge = "🟢 ACCESS GRANTED" if is_verified else "🔴 ENTRANCE RESTRICTED"
+
+    return {
+        "resident_id": resident_id_str,
+        "resident_number": resident_num,
+        "is_verified": is_verified,
+        "has_status": has_status,
+        "completed_steps": completed_steps,
+        "total_steps": total_steps,
+        "pct": pct,
+        "bar": bar,
+        "is_complete": is_complete,
+        "status_badge": status_badge,
+    }
+
+
 def welcome(member: discord.Member) -> discord.Embed:
     """
-    Welcome embed sent to #welcome when a new member joins.
-    Luxury-themed, on-brand, guides member to next steps.
+    State-aware, interactive Welcome Entrance embed for The Richmen's Estate.
+    Hierarchy:
+    1. Identity & Access Status Badge
+    2. Resident Identity (Welcome, Resident ID, Joined date, Status)
+    3. Onboarding Checklist (Dynamic 🟢 🟡 ⚪ states)
+    4. Progress Indicator (ESTATE ACCESS X/3 COMPLETE)
+    5. Flavor Quote
+    6. Artwork
+    7. Metadata Footer
     """
-    # Calculate human residents (strictly excluding bot accounts)
-    bot_count = sum(1 for m in member.guild.members if getattr(m, "bot", False))
-    if member.guild.member_count:
-        resident_number = max(1, member.guild.member_count - bot_count)
+    state = compute_onboarding_state(member)
+    guild = member.guild
+
+    joined_ts = int(member.joined_at.timestamp()) if member.joined_at else int(datetime.utcnow().timestamp())
+
+    # Build Checklist items dynamically based on user state
+    if state["is_verified"]:
+        v_check = "🟢 **Verify yourself**\n   └ *Estate access unlocked & verified*"
     else:
-        resident_number = max(1, sum(1 for m in member.guild.members if not getattr(m, "bot", False)))
+        v_check = "🔴 **Verify yourself** — *Action Required*\n   └ *Click 🔐 Verify below to accept bylaws & unlock access*"
+
+    if state["has_status"]:
+        s_check = "🟢 **Set your status**\n   └ *Roles & notification preferences configured*"
+    else:
+        s_check = "🟡 **Set your status** — *Optional Setup*\n   └ *Click ⚙️ My Status to select pings & gaming badges*"
+
+    if state["is_verified"]:
+        e_check = "🟢 **Explore the estate**\n   └ *Meet citizens in #the-lounge & browse game floors*"
+    else:
+        e_check = "⚪ **Explore the estate**\n   └ *Complete verification to unlock all estate halls*"
 
     quote = config.get_random_quote()
 
-    verify_ch = member.guild.get_channel(config.Channels.VERIFY)
-    claim_status_ch = member.guild.get_channel(config.Channels.CLAIM_STATUS)
+    if state["is_complete"]:
+        title = "🏛️  THE RICHMEN'S ESTATE — ESTATE ENTRANCE"
+        status_header = "🟢  ACCESS GRANTED  ·  OFFICIAL RESIDENT"
+        desc_intro = f"Welcome to **The Richmen's Estate**, {member.mention}.\nYour orientation is complete and full citizenship has been granted."
+        colour = Colours.SUCCESS
+    elif state["is_verified"]:
+        title = "🏛️  THE RICHMEN'S ESTATE — ESTATE ENTRANCE"
+        status_header = "🟢  ENTRANCE SECURED  ·  VERIFIED RESIDENT"
+        desc_intro = f"Welcome, {member.mention}.\nYour arrival has been registered and verified in the estate archives."
+        colour = Colours.GOLD
+    else:
+        title = "🏛️  THE RICHMEN'S ESTATE — ESTATE ENTRANCE"
+        status_header = "🔴  ENTRANCE RESTRICTED  ·  VERIFICATION REQUIRED"
+        desc_intro = f"Welcome, {member.mention}.\nYour arrival has been registered. Please complete verification to enter."
+        colour = Colours.WARNING
 
-    verify_mention = verify_ch.mention if verify_ch else "#verify"
-    claim_mention = claim_status_ch.mention if claim_status_ch else "#claim-your-status"
-
-    e = _base(Colours.GOLD)
-    e.title = "⚜️  ESTATE ENTRANCE SECURED  ⚜️"
-    e.description = (
-        f"**{member.mention}**, your arrival has been registered. Welcome to your sanctuary.\n\n"
-        f"👑  **RESIDENT ID:** ` #{resident_number} `\n\n"
-        f"Before making new friends, there are a few things you need to do:\n\n"
-        f"• Click {verify_mention} to read the server rules and unlock the estate\n"
-        f"• Head to {claim_mention} to edit your notifications & roles\n"
-        f"• Scroll down for game floors & **#the-lounge** and make yourself comfortable; check out the server!\n\n"
-        f"**DONE!!**\n"
-        f"**Officially in The Richmen's Estate!** 👑\n\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"> ⚜️  *\"{quote}\"*"
+    embed = discord.Embed(
+        title=title,
+        description=(
+            f"**{status_header}**\n\n"
+            f"{desc_intro}\n\n"
+            f"👑 **RESIDENT {state['resident_id']}**\n"
+            f"• **Joined:** <t:{joined_ts}:R>\n"
+            f"• **Status:** `{'Verified Resident' if state['is_verified'] else 'Pending Verification'}`\n\n"
+            f"**━━━━━━━━━━━━━━━━━━━━━━**\n"
+            f"🗝️  **ESTATE ORIENTATION**\n\n"
+            f"{v_check}\n\n"
+            f"{s_check}\n\n"
+            f"{e_check}\n\n"
+            f"**━━━━━━━━━━━━━━━━━━━━━━**\n"
+            f"📊  **ESTATE ACCESS — {state['completed_steps']}/{state['total_steps']} COMPLETE**\n"
+            f"`[{state['bar']}]` **{state['pct']}%**\n\n"
+            f"> ⚜️  *\"{quote}\"*"
+        ),
+        colour=colour,
+        timestamp=datetime.utcnow(),
     )
+
     if member.display_avatar:
-        e.set_thumbnail(url=member.display_avatar.url)
-    e.set_image(url=config.get_random_gif())
-    return e
+        embed.set_thumbnail(url=member.display_avatar.url)
+
+    # Artwork placed lower in the visual hierarchy
+    banner_url = getattr(config, "WELCOME_GIF", None) or getattr(config, "RULES_TOP_GIF", None)
+    if not banner_url:
+        banner_url = config.get_random_gif()
+    if banner_url:
+        embed.set_image(url=banner_url)
+
+    embed.set_footer(
+        text="The Richmen's Estate · Formal Entrance",
+        icon_url=guild.icon.url if guild.icon else None,
+    )
+    return embed
 
 
 def welcome_dm(member: discord.Member) -> discord.Embed:
     """Luxury onboarding direct message embed sent to arriving residents."""
+    state = compute_onboarding_state(member)
     guild_id = member.guild.id
+
+    verify_url = f"https://discord.com/channels/{guild_id}/{config.Channels.VERIFY}"
+    status_url = f"https://discord.com/channels/{guild_id}/{config.Channels.CLAIM_STATUS}"
+    lounge_url = f"https://discord.com/channels/{guild_id}/{config.Channels.LOUNGE}"
+
     embed = discord.Embed(
-        title="✨  Welcome to The Richmen's Estate  🏛️",
+        title="🏛️  THE RICHMEN'S ESTATE — ESTATE ENTRANCE",
         description=(
-            f"**{member.mention}**, your arrival has been registered. Welcome to your sanctuary. 🚪\n\n"
-            "Before making new friends, there are a few things you need to do:\n\n"
-            f"• Click [#verify](https://discord.com/channels/{guild_id}/{config.Channels.VERIFY}) to read the server rules and unlock the estate\n"
-            f"• Head to [#claim-your-status](https://discord.com/channels/{guild_id}/{config.Channels.CLAIM_STATUS}) to edit your notifications & roles\n"
-            f"• Scroll down for game floors & introduce yourself in [#the-lounge](https://discord.com/channels/{guild_id}/{config.Channels.LOUNGE}) and make yourself comfortable!\n\n"
-            "**DONE!!**\n"
-            "**Officially in The Richmen's Estate!** 👑\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "👑  *From Stranger to King — the empire awaits your rise.*"
+            f"**🟢  ENTRANCE SECURED**\n\n"
+            f"Welcome, **{member.mention}**. Your arrival has been registered.\n\n"
+            f"👑 **RESIDENT {state['resident_id']}**\n\n"
+            f"**━━━━━━━━━━━━━━━━━━━━━━**\n"
+            f"🗝️  **ONBOARDING CHECKLIST**\n\n"
+            f"• [🔐 **1. Verify Yourself**]({verify_url}) — Accept rules & unlock full estate access\n"
+            f"• [⚙️ **2. Claim Your Status**]({status_url}) — Configure pings, games & platform tags\n"
+            f"• [🗺️ **3. Explore The Lounge**]({lounge_url}) — Meet fellow residents in general chat\n\n"
+            f"**━━━━━━━━━━━━━━━━━━━━━━**\n"
+            f"👑  *From Stranger to King — the empire awaits your rise.*"
         ),
         colour=Colours.GOLD,
     )
-    embed.set_image(url=config.WELCOME_DM_GIF)
-    embed.set_footer(text="The Richmen's · Est. 2024")
+    banner_url = getattr(config, "WELCOME_DM_GIF", None) or getattr(config, "WELCOME_GIF", None)
+    if banner_url:
+        embed.set_image(url=banner_url)
+    embed.set_footer(text="The Richmen's Estate · Est. 2024")
     return embed
 
 

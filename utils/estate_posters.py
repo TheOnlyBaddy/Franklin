@@ -175,7 +175,13 @@ async def post_grand_entrance_embeds(target: discord.abc.Messageable, guild: dis
     if guild.icon:
         embed.set_thumbnail(url=guild.icon.url)
     embed.set_footer(text="The Richmen's Estate · Formal Reception", icon_url=guild.icon.url if guild.icon else None)
-    await target.send(embed=embed)
+
+    try:
+        from cogs.welcome import WelcomeEntranceView
+        view = WelcomeEntranceView()
+        await target.send(embed=embed, view=view)
+    except Exception:
+        await target.send(embed=embed)
 
 
 async def post_announcements_bulletin(target: discord.abc.Messageable, guild: discord.Guild) -> None:
