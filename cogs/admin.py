@@ -132,25 +132,34 @@ async def post_incident(guild: discord.Guild, embed: discord.Embed) -> None:
         log.warning("  ⚠️  Audit Logs      : Could not locate incident logs channel to post audit record")
 
 
-def get_announcement_ping_role(guild: discord.Guild | None, target_role: discord.Role | None = None) -> str | None:
-    """Find the announcement notification role ping or default to Announcements / Gentlemen."""
-    if target_role:
-        return target_role.mention
+def get_announcement_ping_role(guild: discord.Guild | None, extra_roles: list[discord.Role] | discord.Role | None = None) -> str | None:
+    """Find default announcement notification role ping (PING_ANNOUNCEMENTS / GENTLEMEN) and append any extra requested roles."""
+    pings = []
 
+    # Mandatory default ping: Announcement Notifications / Gentlemen
     ping_role_id = getattr(config.Roles, "PING_ANNOUNCEMENTS", None) or getattr(config.Roles, "GENTLEMEN", None)
     if ping_role_id and guild:
         role = guild.get_role(ping_role_id)
         if role:
-            return role.mention
-        return f"<@&{ping_role_id}>"
-
-    if guild:
+            pings.append(role.mention)
+        else:
+            pings.append(f"<@&{ping_role_id}>")
+    elif guild:
         for role in guild.roles:
             clean = role.name.lower()
             if "announcement" in clean:
-                return role.mention
+                pings.append(role.mention)
+                break
 
-    return None
+    # Add extra roles requested via UI
+    if extra_roles:
+        if isinstance(extra_roles, discord.Role):
+            extra_roles = [extra_roles]
+        for r in extra_roles:
+            if r and r.mention not in pings:
+                pings.append(r.mention)
+
+    return " ".join(pings) if pings else None
 
 
 @dataclass
@@ -349,7 +358,7 @@ class AnnouncementSetupView(discord.ui.View):
 
     async def update_view(self, interaction: discord.Interaction):
         embed = build_announcement_preview_embed(self.config_data, interaction.guild)
-        pings_str = ", ".join([r.mention for r in self.config_data.extra_roles]) if self.config_data.extra_roles else (get_announcement_ping_role(interaction.guild) or "@Announcements")
+        pings_str = get_announcement_ping_role(interaction.guild, extra_roles=self.config_data.extra_roles) or "@Announcements"
         target_ch_str = self.config_data.target_channel.mention if self.config_data.target_channel else "#announcements"
 
         header_text = (
@@ -382,10 +391,7 @@ class AnnouncementSetupView(discord.ui.View):
         elif self.config_data.image_url:
             embed.set_image(url=self.config_data.image_url)
 
-        if self.config_data.extra_roles:
-            content = " ".join([r.mention for r in self.config_data.extra_roles])
-        else:
-            content = get_announcement_ping_role(interaction.guild)
+        content = get_announcement_ping_role(interaction.guild, extra_roles=self.config_data.extra_roles)
 
         try:
             kwargs = {
