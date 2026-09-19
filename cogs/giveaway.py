@@ -307,14 +307,6 @@ class GiveawayModal(discord.ui.Modal):
         )
         self.add_item(self.winners_input)
 
-        self.image_url_input = discord.ui.InputText(
-            label="Image / Banner URL (Optional)",
-            placeholder="https://... (Optional banner image URL)",
-            style=discord.InputTextStyle.short,
-            required=False,
-        )
-        self.add_item(self.image_url_input)
-
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
@@ -322,7 +314,6 @@ class GiveawayModal(discord.ui.Modal):
         description = self.description_input.value.strip() if self.description_input.value else None
         sponsor_text = self.sponsor_input.value.strip() if self.sponsor_input.value else None
         duration_str = self.duration_input.value.strip()
-        image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
 
         sponsor_str = self.sponsor_user.mention if self.sponsor_user else (sponsor_text or interaction.user.mention)
 
@@ -386,8 +377,6 @@ class GiveawayModal(discord.ui.Modal):
                 embed.set_image(url=f"attachment://{file.filename}")
             except Exception as e:
                 log.warning(f"  ⚠️  Giveaways       : Could not convert image attachment — {e}")
-        elif image_url:
-            embed.set_image(url=image_url)
 
         content = get_giveaway_ping_role(interaction.guild, self.target_role)
         view = GiveawayView(cog=self.cog, prize=prize, winner_count=winner_count, host_id=interaction.user.id)
