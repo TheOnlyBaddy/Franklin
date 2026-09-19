@@ -965,7 +965,7 @@ class SubmitGearModal(discord.ui.Modal):
             placeholder="https://... (Amazon, Flipkart, custom store, etc.)",
             style=discord.InputTextStyle.short,
             required=True,
-            default=initial_url,
+            value=initial_url,
         )
         self.add_item(self.link_input)
 
@@ -974,7 +974,7 @@ class SubmitGearModal(discord.ui.Modal):
             placeholder="e.g. Gaming Mouse, Keyboard, Headset, Monitor, Chair, GPU, etc.",
             style=discord.InputTextStyle.short,
             required=False,
-            default="Hardware / Gear",
+            value="Hardware / Gear",
         )
         self.add_item(self.category_input)
 
@@ -992,7 +992,7 @@ class SubmitGearModal(discord.ui.Modal):
             style=discord.InputTextStyle.long,
             required=False,
             max_length=1000,
-            default=initial_review,
+            value=initial_review,
         )
         self.add_item(self.thoughts_input)
 
