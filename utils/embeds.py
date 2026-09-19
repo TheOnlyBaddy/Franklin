@@ -229,21 +229,33 @@ def welcome(member: discord.Member) -> discord.Embed:
 
     joined_ts = int(member.joined_at.timestamp()) if member.joined_at else int(datetime.utcnow().timestamp())
 
+    verify_ch = guild.get_channel(config.Channels.VERIFY) if guild else None
+    verify_mention = verify_ch.mention if verify_ch else "**#verify**"
+
+    status_ch = guild.get_channel(config.Channels.CLAIM_STATUS) if guild else None
+    status_mention = status_ch.mention if status_ch else "**#claim-your-status**"
+
+    lounge_ch = guild.get_channel(config.Channels.LOUNGE) if guild else None
+    lounge_mention = lounge_ch.mention if lounge_ch else "**#the-lounge**"
+
+    guide_ch = guild.get_channel(config.Channels.ESTATE_GUIDE) if guild else None
+    guide_mention = guide_ch.mention if guide_ch else "**#estate-guide**"
+
     # Build Checklist items dynamically based on user state
     if state["is_verified"]:
         v_check = "🟢 **Verify yourself**\n   └ *Estate access unlocked & verified*"
     else:
-        v_check = "🔴 **Verify yourself** — *Action Required*\n   └ *Click 🔐 Verify below to accept bylaws & unlock access*"
+        v_check = f"🔴 **Verify yourself** — *Action Required*\n   └ *Visit {verify_mention} to accept bylaws & unlock full access*"
 
     if state["has_status"]:
         s_check = "🟢 **Set your status**\n   └ *Roles & notification preferences configured*"
     else:
-        s_check = "🟡 **Set your status** — *Optional Setup*\n   └ *Click ⚙️ My Status to select pings & gaming badges*"
+        s_check = f"🟡 **Set your status** — *Optional Setup*\n   └ *Visit {status_mention} to select pings & gaming badges*"
 
     if state["is_verified"]:
-        e_check = "🟢 **Explore the estate**\n   └ *Meet citizens in #the-lounge & browse game floors*"
+        e_check = f"🟢 **Explore the estate**\n   └ *Meet citizens in {lounge_mention} & inspect {guide_mention}*"
     else:
-        e_check = "⚪ **Explore the estate**\n   └ *Complete verification to unlock all estate halls*"
+        e_check = f"⚪ **Explore the estate**\n   └ *Complete verification in {verify_mention} to unlock all estate halls*"
 
     quote = config.get_random_quote()
 

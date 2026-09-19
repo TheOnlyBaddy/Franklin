@@ -286,12 +286,11 @@ class WelcomeCog(commands.Cog):
             return
         guild = member.guild
 
-        # Post welcome embed to grand-entrance with interactive view
+        # Post clean welcome bulletin embed to grand-entrance pointing to channel mentions
         channel = guild.get_channel(Channels.GRAND_ENTRANCE)
         if channel:
             try:
-                view = WelcomeEntranceView()
-                await channel.send(embed=welcome_embed(member), view=view)
+                await channel.send(embed=welcome_embed(member))
                 log.info(f"👋 [WELCOME] Dispatched entrance bulletin to #grand-entrance for @{member.name} ({member.id})")
             except discord.HTTPException as e:
                 log.error(f"Failed to send welcome: {e}")
