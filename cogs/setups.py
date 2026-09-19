@@ -1467,28 +1467,24 @@ class SetupsCog(commands.Cog):
 
     @discord.slash_command(
         name="gear",
-        description="Submit a hardware product or gear pick to The Estate Store.",
+        description="Submit a gear recommendation, or fill edit_message_id to edit an existing post.",
     )
-    async def gear_cmd(self, ctx: discord.ApplicationContext):
-        """Opens interactive modal to submit a gear recommendation."""
-        await ctx.send_modal(SubmitGearModal(cog=self))
-
-    @discord.slash_command(
-        name="gear-edit",
-        description="Edit product name, category, or review of your posted gear recommendation.",
-    )
-    async def gear_edit(
+    async def gear_cmd(
         self,
         ctx: discord.ApplicationContext,
-        message_id: discord.Option(str, "Message ID of the gear showcase card", required=True),
-        product_name: discord.Option(str, "New product name", required=False, default=None),
-        category: discord.Option(str, "New category (e.g. Gaming Mouse, Keyboard, Headset)", required=False, default=None),
-        member_review: discord.Option(str, "New member review", required=False, default=None),
-        product_url: discord.Option(str, "New store product URL", required=False, default=None),
+        edit_message_id: discord.Option(str, "To edit: Message ID of gear card (leave blank to submit new gear)", required=False, default=None),
+        product_name: discord.Option(str, "To edit: New product name", required=False, default=None),
+        category: discord.Option(str, "To edit: New category (e.g. Gaming Mouse, Keyboard)", required=False, default=None),
+        member_review: discord.Option(str, "To edit: New member review", required=False, default=None),
+        product_url: discord.Option(str, "To edit: New store product URL", required=False, default=None),
     ):
-        """Edit an existing gear product post in database and channel."""
+        """Submit a new gear recommendation or edit an existing post."""
+        if not edit_message_id:
+            await ctx.send_modal(SubmitGearModal(cog=self))
+            return
+
         try:
-            target_msg_id = int(message_id.strip())
+            target_msg_id = int(edit_message_id.strip())
         except ValueError:
             await ctx.respond("❌ Invalid message ID format.", ephemeral=True)
             return
