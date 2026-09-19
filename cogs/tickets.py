@@ -8,6 +8,7 @@ import logging
 import io
 from datetime import datetime
 import discord
+import config
 from config import Channels, Roles
 from discord.ext import commands
 from utils.checks import is_staff
