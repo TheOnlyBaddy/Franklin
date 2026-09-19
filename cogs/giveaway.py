@@ -566,8 +566,28 @@ class GiveawaySetupView(discord.ui.View):
         self.role_select.callback = self._on_role_select
         self.add_item(self.role_select)
 
-        # 3. Action Row 2: Winner Stepper & Compact Duration Button
-        self.btn_minus = discord.ui.Button(label="➖", style=discord.ButtonStyle.secondary, row=2)
+        # 3. Duration Select Menu (Row 2)
+        dur_options = [
+            discord.SelectOption(label="15 Minutes", value="15m", emoji="⏱️", description="15 minute flash giveaway", default=self.config_data.duration_str == "15m"),
+            discord.SelectOption(label="1 Hour", value="1h", emoji="⏱️", description="1 hour duration", default=self.config_data.duration_str == "1h"),
+            discord.SelectOption(label="6 Hours", value="6h", emoji="⏱️", description="6 hours duration", default=self.config_data.duration_str == "6h"),
+            discord.SelectOption(label="12 Hours", value="12h", emoji="⏱️", description="12 hours duration", default=self.config_data.duration_str == "12h"),
+            discord.SelectOption(label="24 Hours", value="24h", emoji="⏱️", description="Standard 24-hour duration (Default)", default=self.config_data.duration_str == "24h"),
+            discord.SelectOption(label="3 Days", value="3d", emoji="⏱️", description="3 days extended duration", default=self.config_data.duration_str == "3d"),
+            discord.SelectOption(label="7 Days", value="7d", emoji="⏱️", description="7 days week-long duration", default=self.config_data.duration_str == "7d"),
+        ]
+        self.duration_select = discord.ui.Select(
+            placeholder="⏱️ Select Giveaway Duration (Default: 24h)",
+            min_values=1,
+            max_values=1,
+            options=dur_options,
+            row=2,
+        )
+        self.duration_select.callback = self._on_duration_select
+        self.add_item(self.duration_select)
+
+        # 4. Action Row 3: Winner Stepper
+        self.btn_minus = discord.ui.Button(label="➖", style=discord.ButtonStyle.secondary, row=3)
         self.btn_minus.callback = self._on_btn_minus
         self.add_item(self.btn_minus)
 
@@ -575,24 +595,16 @@ class GiveawaySetupView(discord.ui.View):
             label=f"{self.config_data.winner_count} Winner{'s' if self.config_data.winner_count > 1 else ''}",
             style=discord.ButtonStyle.secondary,
             disabled=True,
-            row=2,
+            row=3,
         )
         self.add_item(self.btn_winner_display)
 
-        self.btn_plus = discord.ui.Button(label="➕", style=discord.ButtonStyle.secondary, row=2)
+        self.btn_plus = discord.ui.Button(label="➕", style=discord.ButtonStyle.secondary, row=3)
         self.btn_plus.callback = self._on_btn_plus
         self.add_item(self.btn_plus)
 
-        self.btn_duration = discord.ui.Button(
-            label=f"⏱️ {self._format_duration_label(self.config_data.duration_str)}",
-            style=discord.ButtonStyle.secondary,
-            row=2,
-        )
-        self.btn_duration.callback = self._on_btn_duration
-        self.add_item(self.btn_duration)
-
-        # 4. Action Row 3: Launch Giveaway Primary Button
-        self.btn_launch = discord.ui.Button(label="Launch Giveaway", emoji="🚀", style=discord.ButtonStyle.success, row=3)
+        # 5. Action Row 4: Launch Giveaway Primary Button
+        self.btn_launch = discord.ui.Button(label="Launch Giveaway", emoji="🚀", style=discord.ButtonStyle.success, row=4)
         self.btn_launch.callback = self._on_btn_launch
         self.add_item(self.btn_launch)
 
@@ -621,7 +633,6 @@ class GiveawaySetupView(discord.ui.View):
     async def update_preview(self, interaction: discord.Interaction):
         """Update live preview message when any config value changes."""
         self.btn_winner_display.label = f"{self.config_data.winner_count} Winner{'s' if self.config_data.winner_count > 1 else ''}"
-        self.btn_duration.label = f"⏱️ {self._format_duration_label(self.config_data.duration_str)}"
         is_valid, _ = validate_giveaway_config(self.config_data)
         self.btn_launch.style = discord.ButtonStyle.success if is_valid else discord.ButtonStyle.secondary
 
@@ -631,14 +642,12 @@ class GiveawaySetupView(discord.ui.View):
         else:
             await interaction.response.edit_message(content=text, embed=embed, view=self)
 
-    async def _on_btn_duration(self, interaction: discord.Interaction):
-        cur = self.config_data.duration_str
-        try:
-            idx = self.DURATIONS_LIST.index(cur)
-            next_idx = (idx + 1) % len(self.DURATIONS_LIST)
-        except ValueError:
-            next_idx = 4
-        self.config_data.duration_str = self.DURATIONS_LIST[next_idx]
+    async def _on_duration_select(self, interaction: discord.Interaction):
+        if self.duration_select.values:
+            val = self.duration_select.values[0]
+            self.config_data.duration_str = val
+            for opt in self.duration_select.options:
+                opt.default = (opt.value == val)
         await self.update_preview(interaction)
 
     async def _on_sponsor_select(self, interaction: discord.Interaction):
