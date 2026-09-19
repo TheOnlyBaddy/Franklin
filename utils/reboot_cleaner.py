@@ -100,7 +100,10 @@ async def safe_purge_channel(channel: discord.abc.Messageable) -> int:
                         purged_total += 1
                         await asyncio.sleep(0.35)
             except discord.HTTPException as e:
-                log.warning(f"Bulk delete failed in {getattr(channel, 'name', channel)}, falling back to single delete: {e}")
+                if e.code == 10008 or e.status == 404:
+                    log.debug(f"Notice: Bulk delete in {getattr(channel, 'name', channel)} hit non-existent message ({e}), purging remaining individually...")
+                else:
+                    log.debug(f"Notice: Bulk delete in {getattr(channel, 'name', channel)} falling back to single delete: {e}")
                 for m in to_bulk:
                     try:
                         await m.delete()
