@@ -201,6 +201,75 @@ def parse_duration(duration_str: str) -> timedelta | None:
     return None
 
 
+def parse_duration_and_winners(raw_val: str) -> tuple[timedelta, int]:
+    """Parse duration string and optional winner count from raw input like '24h, 2' or '12h'."""
+    raw_val = raw_val.strip()
+    parts = [p.strip() for p in re.split(r"[,/]+", raw_val) if p.strip()]
+
+    duration_part = parts[0] if parts else "24h"
+    winners_part = parts[1] if len(parts) > 1 else None
+
+    delta = parse_duration(duration_part) or timedelta(hours=24)
+    winner_count = 1
+
+    if winners_part:
+        digits = re.findall(r"\d+", winners_part)
+        if digits:
+            winner_count = max(1, int(digits[0]))
+    else:
+        tokens = duration_part.split()
+        if len(tokens) > 1:
+            delta = parse_duration(tokens[0]) or delta
+            digits = re.findall(r"\d+", tokens[1])
+            if digits:
+                winner_count = max(1, int(digits[0]))
+
+    return delta, winner_count
+
+
+def resolve_role_mentions(guild: discord.Guild | None, text: str | None) -> list[discord.Role]:
+    """Resolve role mentions or role names from a comma/space separated text string."""
+    if not text or not text.strip() or not guild:
+        return []
+
+    roles = []
+    raw_tokens = [t.strip() for t in re.split(r"[,;\n]+", text) if t.strip()]
+    for token in raw_tokens:
+        clean = token.lstrip("@").strip()
+        role_id = None
+        if token.startswith("<@&") and token.endswith(">"):
+            digits = token[3:-1]
+            if digits.isdigit():
+                role_id = int(digits)
+        elif clean.isdigit():
+            role_id = int(clean)
+
+        if role_id:
+            r = guild.get_role(role_id)
+            if r and r not in roles:
+                roles.append(r)
+                continue
+
+        clean_lower = clean.lower()
+        matched = False
+        for r in guild.roles:
+            if r.name.lower() == clean_lower:
+                if r not in roles:
+                    roles.append(r)
+                matched = True
+                break
+        if matched:
+            continue
+
+        for r in guild.roles:
+            if clean_lower in r.name.lower():
+                if r not in roles:
+                    roles.append(r)
+                break
+
+    return roles
+
+
 def get_giveaway_ping_role(guild: discord.Guild | None, extra_roles: list[discord.Role] | discord.Role | None = None) -> str | None:
     """Find the giveaway notification role ping (PING_PRIZES) and append any extra requested roles."""
     pings = []
@@ -220,7 +289,7 @@ def get_giveaway_ping_role(guild: discord.Guild | None, extra_roles: list[discor
                 pings.append(role.mention)
                 break
 
-    # Add extra roles requested via command options
+    # Add extra roles requested
     if extra_roles:
         if isinstance(extra_roles, discord.Role):
             extra_roles = [extra_roles]
@@ -380,25 +449,24 @@ class GiveawayModal(discord.ui.Modal):
         )
         self.add_item(self.sponsor_input)
 
+        self.roles_input = discord.ui.InputText(
+            label="Additional Roles to Tag (Optional)",
+            placeholder="e.g. @Gamer or Gamer (Note: @Prize Notifications is auto-tagged)",
+            style=discord.InputTextStyle.short,
+            required=False,
+            max_length=200,
+        )
+        self.add_item(self.roles_input)
+
         self.duration_input = discord.ui.InputText(
-            label="Duration (e.g. 15m, 1h, 12h, 24h, 3d, 7d)",
-            placeholder="24h",
-            value="24h",
+            label="Duration & Winners (e.g. 24h, 1)",
+            placeholder="24h, 1",
+            value="24h, 1",
             style=discord.InputTextStyle.short,
             required=True,
-            max_length=20,
+            max_length=30,
         )
         self.add_item(self.duration_input)
-
-        self.winners_input = discord.ui.InputText(
-            label="Number of Winners",
-            placeholder="1",
-            value="1",
-            style=discord.InputTextStyle.short,
-            required=True,
-            max_length=5,
-        )
-        self.add_item(self.winners_input)
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -406,6 +474,7 @@ class GiveawayModal(discord.ui.Modal):
         prize = self.prize_input.value.strip()
         description = self.description_input.value.strip() if self.description_input.value else None
         sponsor_text = self.sponsor_input.value.strip() if self.sponsor_input.value else None
+        roles_text = self.roles_input.value.strip() if self.roles_input.value else None
         duration_str = self.duration_input.value.strip()
 
         if self.sponsor_user:
@@ -415,20 +484,11 @@ class GiveawayModal(discord.ui.Modal):
         else:
             sponsor_str = interaction.user.mention
 
-        delta = parse_duration(duration_str)
-        if not delta:
-            await interaction.followup.send(
-                "❌ Invalid duration format. Please use formats like `15m`, `1h`, `12h`, `24h`, `3d`, or `7d`.",
-                ephemeral=True,
-            )
-            return
+        delta, winner_count = parse_duration_and_winners(duration_str)
 
-        try:
-            winner_count = int(self.winners_input.value.strip())
-            if winner_count < 1:
-                winner_count = 1
-        except ValueError:
-            winner_count = 1
+        extra_roles = resolve_role_mentions(interaction.guild, roles_text)
+        if self.target_role and self.target_role not in extra_roles:
+            extra_roles.append(self.target_role)
 
         # Resolve target channel
         target = self.target_channel
@@ -478,7 +538,7 @@ class GiveawayModal(discord.ui.Modal):
             except Exception as e:
                 log.warning(f"  ⚠️  Giveaways       : Could not convert image attachment — {e}")
 
-        content = get_giveaway_ping_role(interaction.guild, extra_roles=self.target_role)
+        content = get_giveaway_ping_role(interaction.guild, extra_roles=extra_roles)
         view = GiveawayView(cog=self.cog, prize=prize, winner_count=winner_count, host_id=interaction.user.id)
 
         try:
