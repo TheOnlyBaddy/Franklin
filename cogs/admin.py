@@ -218,10 +218,8 @@ class AdminCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
-        role_to_ping: discord.Option(discord.Role, "Role to ping in announcement (optional)", required=False, default=None),
-        channel: discord.Option(discord.TextChannel, "Target channel (default: #announcements)", required=False, default=None),
     ) -> None:
-        modal = AnnouncementModal(target_channel=channel, target_role=role_to_ping, image_file=image)
+        modal = AnnouncementModal(target_channel=None, target_role=None, image_file=image)
         await ctx.send_modal(modal)
 
     # ── /lock ─────────────────────────────────────────────────
