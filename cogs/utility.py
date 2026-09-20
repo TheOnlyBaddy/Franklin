@@ -92,7 +92,7 @@ class SquadConfig:
 
 class SquadDetailsModal(discord.ui.Modal):
     def __init__(self, config: SquadConfig, parent_view: "SquadSetupView"):
-        super().__init__(title="📝 Edit Squad Details & Custom Title")
+        super().__init__(title="Edit Squad Details & Custom Title")
         self.config = config
         self.parent_view = parent_view
 
@@ -122,7 +122,85 @@ class SquadDetailsModal(discord.ui.Modal):
 
         self.config.custom_game = custom_input
         self.config.note = note_input
-        await self.parent_view.update_preview(interaction)
+
+        selected_game = self.config.effective_game
+        role_ping = resolve_game_ping_role(interaction.guild, selected_game)
+        tagged_pings = " ".join([m.mention for m in self.config.tagged_members])
+        invited_line = f"📣 **Invited Teammates:** {tagged_pings}\n\n" if tagged_pings else ""
+        party_size = self.config.party_size
+        note_text = self.config.note
+        host = self.config.host
+
+        embed = discord.Embed(
+            title=f"🎮  Squad Request — {selected_game}",
+            description=(
+                f"**Host:** {host.mention}\n"
+                f"**Game:** `{selected_game}`\n"
+                f"**Party Size:** `1 / {party_size}` Players\n\n"
+                f"{invited_line}"
+                f"📝 **Details:** {note_text}\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                "Click the button below to join the squad!"
+            ),
+            colour=0x3498DB,
+            timestamp=datetime.utcnow(),
+        )
+        embed.set_footer(text="The Richmen's Estate · Squad Finder")
+        if host.display_avatar:
+            embed.set_thumbnail(url=host.display_avatar.url)
+
+        class JoinSquadView(discord.ui.View):
+            def __init__(self, host_id: int):
+                super().__init__(timeout=86400)
+                self.host_id = host_id
+                self.members = [host_id]
+
+            @discord.ui.button(label="Join Squad", style=discord.ButtonStyle.success, emoji="🎮")
+            async def join_callback(self, button: discord.ui.Button, btn_interaction: discord.Interaction):
+                if btn_interaction.user.id in self.members:
+                    await btn_interaction.response.send_message("✅ You are already in this squad!", ephemeral=True)
+                    return
+                if len(self.members) >= party_size:
+                    await btn_interaction.response.send_message("❌ Squad is already full!", ephemeral=True)
+                    return
+
+                self.members.append(btn_interaction.user.id)
+                member_mentions = ", ".join([f"<@{uid}>" for uid in self.members])
+                embed.description = (
+                    f"**Host:** <@{self.host_id}>\n"
+                    f"**Game:** `{selected_game}`\n"
+                    f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
+                    f"👥 **Squad Members:** {member_mentions}\n\n"
+                    f"{invited_line}"
+                    f"📝 **Details:** {note_text}\n\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━\n"
+                    "Click the button below to join the squad!"
+                )
+                await btn_interaction.message.edit(embed=embed, view=self)
+                await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s `{selected_game}` squad!", ephemeral=True)
+
+        view = JoinSquadView(host_id=host.id)
+        if tagged_pings:
+            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad! Inviting: {tagged_pings}"
+        else:
+            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad!"
+
+        # Send public LFG card into the channel
+        await interaction.channel.send(
+            content=content_msg,
+            embed=embed,
+            view=view,
+            allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False),
+        )
+
+        # Update control center message
+        success_embed = discord.Embed(
+            title="🚀  Squad Request Launched!",
+            description=f"Your **{selected_game}** squad request has been published in {interaction.channel.mention}!",
+            colour=0x2ECC71,
+        )
+        await interaction.response.edit_message(content=None, embed=success_embed, view=None)
+        self.parent_view.stop()
 
 
 class SquadSetupView(discord.ui.View):
@@ -176,7 +254,7 @@ class SquadSetupView(discord.ui.View):
         self.user_select.callback = self._on_user_select
         self.add_item(self.user_select)
 
-        # Row 2: Party Size Stepper & Edit Note Button
+        # Row 2: Party Size Stepper
         self.btn_minus = discord.ui.Button(label="➖", style=discord.ButtonStyle.secondary, row=2)
         self.btn_minus.callback = self._on_btn_minus
         self.add_item(self.btn_minus)
@@ -193,16 +271,7 @@ class SquadSetupView(discord.ui.View):
         self.btn_plus.callback = self._on_btn_plus
         self.add_item(self.btn_plus)
 
-        self.btn_edit_details = discord.ui.Button(
-            label="Edit Note / Title",
-            emoji="📝",
-            style=discord.ButtonStyle.primary,
-            row=2,
-        )
-        self.btn_edit_details.callback = self._on_edit_details
-        self.add_item(self.btn_edit_details)
-
-        # Row 3: Launch Squad Request
+        # Row 3: Launch Squad Request (Opens SquadDetailsModal)
         self.btn_launch = discord.ui.Button(
             label="Launch Squad Request",
             emoji="🚀",
@@ -261,9 +330,6 @@ class SquadSetupView(discord.ui.View):
     async def _on_game_select(self, interaction: discord.Interaction):
         if self.game_select.values:
             self.config.game_name = self.game_select.values[0]
-            if self.config.game_name == "Other / Custom Game" and not self.config.custom_game:
-                await interaction.response.send_modal(SquadDetailsModal(self.config, self))
-                return
         await self.update_preview(interaction)
 
     async def _on_user_select(self, interaction: discord.Interaction):
@@ -281,88 +347,8 @@ class SquadSetupView(discord.ui.View):
             self.config.party_size += 1
         await self.update_preview(interaction)
 
-    async def _on_edit_details(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(SquadDetailsModal(self.config, self))
-
     async def _on_btn_launch(self, interaction: discord.Interaction):
-        selected_game = self.config.effective_game
-        role_ping = resolve_game_ping_role(interaction.guild, selected_game)
-        tagged_pings = " ".join([m.mention for m in self.config.tagged_members])
-        invited_line = f"📣 **Invited Teammates:** {tagged_pings}\n\n" if tagged_pings else ""
-        party_size = self.config.party_size
-        note_input = self.config.note
-        host = self.config.host
-
-        embed = discord.Embed(
-            title=f"🎮  Squad Request — {selected_game}",
-            description=(
-                f"**Host:** {host.mention}\n"
-                f"**Game:** `{selected_game}`\n"
-                f"**Party Size:** `1 / {party_size}` Players\n\n"
-                f"{invited_line}"
-                f"📝 **Details:** {note_input}\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "Click the button below to join the squad!"
-            ),
-            colour=0x3498DB,
-            timestamp=datetime.utcnow(),
-        )
-        embed.set_footer(text="The Richmen's Estate · Squad Finder")
-        if host.display_avatar:
-            embed.set_thumbnail(url=host.display_avatar.url)
-
-        class JoinSquadView(discord.ui.View):
-            def __init__(self, host_id: int):
-                super().__init__(timeout=86400)
-                self.host_id = host_id
-                self.members = [host_id]
-
-            @discord.ui.button(label="Join Squad", style=discord.ButtonStyle.success, emoji="🎮")
-            async def join_callback(self, button: discord.ui.Button, btn_interaction: discord.Interaction):
-                if btn_interaction.user.id in self.members:
-                    await btn_interaction.response.send_message("✅ You are already in this squad!", ephemeral=True)
-                    return
-                if len(self.members) >= party_size:
-                    await btn_interaction.response.send_message("❌ Squad is already full!", ephemeral=True)
-                    return
-
-                self.members.append(btn_interaction.user.id)
-                member_mentions = ", ".join([f"<@{uid}>" for uid in self.members])
-                embed.description = (
-                    f"**Host:** <@{self.host_id}>\n"
-                    f"**Game:** `{selected_game}`\n"
-                    f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
-                    f"👥 **Squad Members:** {member_mentions}\n\n"
-                    f"{invited_line}"
-                    f"📝 **Details:** {note_input}\n\n"
-                    "━━━━━━━━━━━━━━━━━━━━━━\n"
-                    "Click the button below to join the squad!"
-                )
-                await btn_interaction.message.edit(embed=embed, view=self)
-                await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s `{selected_game}` squad!", ephemeral=True)
-
-        view = JoinSquadView(host_id=host.id)
-        if tagged_pings:
-            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad! Inviting: {tagged_pings}"
-        else:
-            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad!"
-
-        # Send public LFG card into the channel
-        await interaction.channel.send(
-            content=content_msg,
-            embed=embed,
-            view=view,
-            allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False),
-        )
-
-        # Update control center message
-        success_embed = discord.Embed(
-            title="🚀  Squad Request Launched!",
-            description=f"Your **{selected_game}** squad request has been published in {interaction.channel.mention}!",
-            colour=0x2ECC71,
-        )
-        await interaction.response.edit_message(content=None, embed=success_embed, view=None)
-        self.stop()
+        await interaction.response.send_modal(SquadDetailsModal(self.config, self))
 
 
 class UtilityCog(commands.Cog):
