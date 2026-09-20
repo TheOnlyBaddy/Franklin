@@ -20,6 +20,9 @@ from database.db import get_session
 from database.models import PublishedNews
 from sqlalchemy import select
 
+log = logging.getLogger("architect.news")
+
+
 class CreateEstateNewsModal(discord.ui.Modal):
     def __init__(self):
         super().__init__(title="📰 Publish Official Estate News")
