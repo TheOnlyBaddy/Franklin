@@ -297,6 +297,44 @@ class UtilityCog(commands.Cog):
         """Alias for /pfp command."""
         await self.pfp(ctx, member)
 
+def resolve_game_ping_role(guild: discord.Guild | None, game_name: str) -> str:
+    """Find specific game notification role ping or fallback to @Gamer / @Gamers."""
+    if not guild:
+        return f"**@{game_name}**"
+
+    clean_game = game_name.lower()
+    target_role = None
+
+    # Check known config roles
+    if "gta" in clean_game or "grand theft auto" in clean_game:
+        r_id = getattr(Roles, "GTA", 0)
+        if r_id: target_role = guild.get_role(r_id)
+    elif "valorant" in clean_game:
+        r_id = getattr(Roles, "VALORANT", 0)
+        if r_id: target_role = guild.get_role(r_id)
+    elif "minecraft" in clean_game:
+        r_id = getattr(Roles, "MINECRAFT", 0)
+        if r_id: target_role = guild.get_role(r_id)
+
+    # Search roles in guild by name if not resolved by ID
+    if not target_role:
+        for r in guild.roles:
+            r_clean = r.name.lower()
+            if clean_game in r_clean or any(w in r_clean for w in clean_game.split() if len(w) > 2):
+                target_role = r
+                break
+
+    # Fallback to general GAMER role
+    if not target_role:
+        gamer_id = getattr(Roles, "GAMER", 0)
+        if gamer_id:
+            target_role = guild.get_role(gamer_id)
+        if not target_role:
+            target_role = discord.utils.get(guild.roles, name="Gamer") or discord.utils.get(guild.roles, name="Gamers")
+
+    return target_role.mention if target_role else f"**@{game_name}**"
+
+
     # ── /squad ────────────────────────────────────────────────
 
     @discord.slash_command(
@@ -306,18 +344,38 @@ class UtilityCog(commands.Cog):
     async def squad_cmd(
         self,
         ctx: discord.ApplicationContext,
-        game: discord.Option(str, "Game title (e.g. GTA V, Valorant, COD, Apex)", required=True),
+        game: discord.Option(
+            str,
+            "Select game or choose 'Other'",
+            choices=[
+                "Grand Theft Auto (GTA V)",
+                "Valorant",
+                "Minecraft",
+                "Call of Duty (COD)",
+                "Apex Legends",
+                "Counter-Strike (CS2)",
+                "Rocket League",
+                "Overwatch 2",
+                "Fortnite",
+                "Other / Custom Game",
+            ],
+            required=True,
+        ),
         party_size: discord.Option(int, "Total party size needed (default: 4)", required=False, default=4),
         note: discord.Option(str, "Squad note or activity description", required=False, default="Looking for squad members!"),
+        custom_game: discord.Option(str, "If 'Other', specify game title here", required=False, default=None),
     ) -> None:
-        """Create an interactive LFG Squad invitation card."""
+        """Create an interactive LFG Squad invitation card with role mentions."""
         await ctx.defer(ephemeral=False)
 
+        selected_game = custom_game.strip() if (game == "Other / Custom Game" and custom_game) else game
+        role_ping = resolve_game_ping_role(ctx.guild, selected_game)
+
         embed = discord.Embed(
-            title=f"🎮  Squad Request — {game}",
+            title=f"🎮  Squad Request — {selected_game}",
             description=(
                 f"**Host:** {ctx.author.mention}\n"
-                f"**Game:** `{game}`\n"
+                f"**Game:** `{selected_game}`\n"
                 f"**Party Size:** `1 / {party_size}` Players\n\n"
                 f"📝 **Details:** {note}\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -349,7 +407,7 @@ class UtilityCog(commands.Cog):
                 member_mentions = ", ".join([f"<@{uid}>" for uid in self.members])
                 embed.description = (
                     f"**Host:** <@{self.host_id}>\n"
-                    f"**Game:** `{game}`\n"
+                    f"**Game:** `{selected_game}`\n"
                     f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
                     f"👥 **Squad Members:** {member_mentions}\n\n"
                     f"📝 **Details:** {note}\n\n"
@@ -357,10 +415,11 @@ class UtilityCog(commands.Cog):
                     "Click the button below to join the squad!"
                 )
                 await interaction.message.edit(embed=embed, view=self)
-                await interaction.response.send_message(f"🎉 You joined {ctx.author.mention}'s `{game}` squad!", ephemeral=True)
+                await interaction.response.send_message(f"🎉 You joined {ctx.author.mention}'s `{selected_game}` squad!", ephemeral=True)
 
         view = JoinSquadView(host_id=ctx.author.id)
-        await ctx.respond(content=f"🎮 {ctx.author.mention} is forming a **{game}** squad!", embed=embed, view=view)
+        content_msg = f"🎮 {role_ping} — {ctx.author.mention} is forming a **{selected_game}** squad!"
+        await ctx.respond(content=content_msg, embed=embed, view=view, allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False))
 
     # ── /stage & /qna ─────────────────────────────────────────
 
