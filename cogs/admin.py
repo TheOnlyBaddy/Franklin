@@ -517,10 +517,9 @@ class AdminCog(commands.Cog):
     async def announce(
         self,
         ctx: discord.ApplicationContext,
-        target_channel: discord.Option(discord.TextChannel, "Target channel to post announcement (default: current channel)", required=False, default=None),
         image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
     ) -> None:
-        target_ch = target_channel or (ctx.channel if isinstance(ctx.channel, discord.TextChannel) else None)
+        target_ch = get_default_announcement_channel(ctx.guild) or (ctx.channel if isinstance(ctx.channel, discord.TextChannel) else None)
         config_data = AnnouncementConfig(
             author=ctx.author if isinstance(ctx.author, discord.Member) else None,
             image_file=image,
