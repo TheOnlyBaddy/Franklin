@@ -96,6 +96,14 @@ class SquadModal(discord.ui.Modal):
         )
         self.add_item(
             discord.ui.InputText(
+                label="Tag / Invite Teammates (Optional)",
+                placeholder="e.g. @Member1 @Member2 or mention user(s)...",
+                required=False,
+                max_length=200,
+            )
+        )
+        self.add_item(
+            discord.ui.InputText(
                 label="Squad Note / Activity Details",
                 placeholder="e.g. Competitive Ranked, need 2 players with mic!",
                 default="Looking for squad members!",
@@ -108,7 +116,8 @@ class SquadModal(discord.ui.Modal):
     async def callback(self, interaction: discord.Interaction):
         selected_game = self.children[0].value.strip() if self.children[0].value else "Custom Game"
         party_size_raw = self.children[1].value.strip() if self.children[1].value else "4"
-        note_input = self.children[2].value.strip() if self.children[2].value else "Looking for squad members!"
+        tagged_input = self.children[2].value.strip() if self.children[2].value else ""
+        note_input = self.children[3].value.strip() if self.children[3].value else "Looking for squad members!"
 
         try:
             party_size = int(party_size_raw)
@@ -120,6 +129,7 @@ class SquadModal(discord.ui.Modal):
             party_size = 4
 
         role_ping = resolve_game_ping_role(interaction.guild, selected_game)
+        invited_line = f"📣 **Invited Teammates:** {tagged_input}\n\n" if tagged_input else ""
 
         embed = discord.Embed(
             title=f"🎮  Squad Request — {selected_game}",
@@ -127,6 +137,7 @@ class SquadModal(discord.ui.Modal):
                 f"**Host:** {interaction.user.mention}\n"
                 f"**Game:** `{selected_game}`\n"
                 f"**Party Size:** `1 / {party_size}` Players\n\n"
+                f"{invited_line}"
                 f"📝 **Details:** {note_input}\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Click the button below to join the squad!"
@@ -160,6 +171,7 @@ class SquadModal(discord.ui.Modal):
                     f"**Game:** `{selected_game}`\n"
                     f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
                     f"👥 **Squad Members:** {member_mentions}\n\n"
+                    f"{invited_line}"
                     f"📝 **Details:** {note_input}\n\n"
                     "━━━━━━━━━━━━━━━━━━━━━━\n"
                     "Click the button below to join the squad!"
@@ -168,7 +180,11 @@ class SquadModal(discord.ui.Modal):
                 await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s `{selected_game}` squad!", ephemeral=True)
 
         view = JoinSquadView(host_id=interaction.user.id)
-        content_msg = f"🎮 {role_ping} — {interaction.user.mention} is forming a **{selected_game}** squad!"
+        if tagged_input:
+            content_msg = f"🎮 {role_ping} — {interaction.user.mention} is forming a **{selected_game}** squad! Inviting: {tagged_input}"
+        else:
+            content_msg = f"🎮 {role_ping} — {interaction.user.mention} is forming a **{selected_game}** squad!"
+
         await interaction.response.send_message(
             content=content_msg,
             embed=embed,
