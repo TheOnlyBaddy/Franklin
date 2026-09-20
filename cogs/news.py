@@ -10,6 +10,7 @@ import aiohttp
 import feedparser
 import re
 import json
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import email.utils
 import discord
@@ -23,125 +24,325 @@ from sqlalchemy import select
 log = logging.getLogger("architect.news")
 
 
+def is_bot_role(role: discord.Role) -> bool:
+    return role.is_bot_managed() or role.is_integration() or role.name == "@everyone"
+
+
+@dataclass
+class EstateNewsConfig:
+    """Centralized configuration state model for estate news creation session."""
+    title: str = "Unspecified Title"
+    content: str | None = None
+    image_url: str | None = None
+    target_channel: discord.TextChannel | None = None
+    extra_roles: list[discord.Role] = field(default_factory=list)
+    ping_input_str: str = ""
+    author: discord.Member | None = None
+
+
+def get_estate_news_ping_str(guild: discord.Guild | None, config_data: EstateNewsConfig) -> str | None:
+    """Resolve role mentions for news announcement from role picker or text input."""
+    if config_data.extra_roles:
+        return ", ".join(r.mention for r in config_data.extra_roles)
+    
+    ping_input = config_data.ping_input_str.strip().lower() if config_data.ping_input_str else ""
+    if not ping_input:
+        return None
+
+    if ping_input in ["everyone", "@everyone"]:
+        return "@everyone"
+    elif ping_input in ["here", "@here"]:
+        return "@here"
+    elif "gentlemen" in ping_input and guild:
+        role_id = getattr(config.Roles, "GENTLEMEN", 0)
+        role = guild.get_role(role_id) if role_id else discord.utils.get(guild.roles, name="Gentlemen")
+        return role.mention if role else "@Gentlemen"
+    elif "stranger" in ping_input and guild:
+        role_id = getattr(config.Roles, "STRANGERS", 0)
+        role = guild.get_role(role_id) if role_id else discord.utils.get(guild.roles, name="Strangers")
+        return role.mention if role else "@Strangers"
+    elif guild:
+        role = discord.utils.get(guild.roles, name=ping_input)
+        return role.mention if role else f"**@{ping_input}**"
+    
+    return f"**@{ping_input}**"
+
+
+def build_estate_news_preview_embed(config_data: EstateNewsConfig, guild: discord.Guild | None) -> discord.Embed:
+    """Build the official preview embed for estate news announcements."""
+    title_text = config_data.title if config_data.title else "Unspecified Title"
+    desc_text = config_data.content if config_data.content else "*No content set yet. Click '📝 Edit Content' below to enter announcement text.*"
+
+    embed = discord.Embed(
+        title=f"📣  {title_text}",
+        description=desc_text,
+        colour=0xC9A84C,  # Executive Gold
+        timestamp=datetime.now(timezone.utc),
+    )
+
+    author_name = config_data.author.display_name if config_data.author else "Staff"
+    author_icon = config_data.author.display_avatar.url if (config_data.author and config_data.author.display_avatar) else None
+    embed.set_footer(
+        text=f"Announced by {author_name} · The Richmen's",
+        icon_url=author_icon,
+    )
+
+    if config_data.image_url:
+        embed.set_image(url=config_data.image_url)
+
+    return embed
+
+
+def validate_estate_news_config(config_data: EstateNewsConfig, guild: discord.Guild | None) -> tuple[bool, str]:
+    """Validate estate news config before enabling publish button."""
+    if not config_data.title or config_data.title.strip() == "" or config_data.title == "Unspecified Title":
+        return False, "Title is required"
+    if not config_data.content or config_data.content.strip() == "":
+        return False, "Content text is required"
+    if len(config_data.content) > 4000:
+        return False, "Content exceeds 4000 characters limit"
+    if config_data.image_url and not (config_data.image_url.startswith("http://") or config_data.image_url.startswith("https://")):
+        return False, "Banner image URL must start with http:// or https://"
+    target = config_data.target_channel
+    if not target:
+        return False, "No valid target channel selected"
+    if guild and guild.me:
+        perms = target.permissions_for(guild.me)
+        if not perms.send_messages or not perms.embed_links:
+            return False, f"Bot lacks permissions to post in #{target.name}"
+    return True, "Ready"
+
+
 class CreateEstateNewsModal(discord.ui.Modal):
-    def __init__(self):
+    """Form modal for filling mandatory Headline & News Story, optional Banner URL & Ping Role."""
+    def __init__(self, setup_view: "EstateNewsSetupView"):
         super().__init__(title="📰 Publish Official Estate News")
-        self.add_item(
-            discord.ui.InputText(
-                label="Headline / News Title",
-                placeholder="e.g. Executive Announcement — Estate Upgrade v2.5",
-                required=True,
-                max_length=120,
-            )
+        self.setup_view = setup_view
+        current_data = setup_view.config_data
+
+        self.title_input = discord.ui.InputText(
+            label="Headline / News Title *",
+            placeholder="e.g. Executive Announcement — Estate Upgrade v2.5",
+            style=discord.InputTextStyle.short,
+            value="" if current_data.title == "Unspecified Title" else current_data.title,
+            required=True,
+            max_length=120,
         )
-        self.add_item(
-            discord.ui.InputText(
-                label="News Story / Body",
-                placeholder="Enter the official estate news announcement content...",
-                style=discord.InputTextStyle.long,
-                required=True,
-                max_length=4000,
-            )
+        self.add_item(self.title_input)
+
+        self.message_input = discord.ui.InputText(
+            label="News Story / Body *",
+            placeholder="Enter the official estate news announcement content...",
+            style=discord.InputTextStyle.paragraph,
+            value=current_data.content or "",
+            required=True,
+            max_length=4000,
         )
-        self.add_item(
-            discord.ui.InputText(
-                label="Banner / Image URL (Optional)",
-                placeholder="https://i.imgur.com/example.png",
-                required=False,
-                max_length=500,
-            )
+        self.add_item(self.message_input)
+
+        self.image_url_input = discord.ui.InputText(
+            label="Banner / Image URL (Optional)",
+            placeholder="https://i.imgur.com/example.png",
+            style=discord.InputTextStyle.short,
+            value=current_data.image_url or "",
+            required=False,
+            max_length=500,
         )
-        self.add_item(
-            discord.ui.InputText(
-                label="Ping Role (Optional)",
-                placeholder="Type 'everyone', 'gentlemen', 'strangers', or leave blank",
-                required=False,
-                max_length=100,
-            )
+        self.add_item(self.image_url_input)
+
+        self.ping_role_input = discord.ui.InputText(
+            label="Ping Role (Optional)",
+            placeholder="Type 'everyone', 'gentlemen', 'strangers', or leave blank",
+            style=discord.InputTextStyle.short,
+            value=current_data.ping_input_str or "",
+            required=False,
+            max_length=100,
+        )
+        self.add_item(self.ping_role_input)
+
+    async def callback(self, interaction: discord.Interaction):
+        self.setup_view.config_data.title = self.title_input.value.strip()
+        self.setup_view.config_data.content = self.message_input.value.strip()
+        self.setup_view.config_data.image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
+        self.setup_view.config_data.ping_input_str = self.ping_role_input.value.strip() if self.ping_role_input.value else ""
+
+        await interaction.response.defer(ephemeral=True)
+        await self.setup_view.update_view(interaction)
+
+
+class EstateNewsRoleSelect(discord.ui.Select):
+    def __init__(self, config_data: EstateNewsConfig):
+        self.config_data = config_data
+        super().__init__(
+            select_type=discord.ComponentType.role_select,
+            placeholder="🏷️ Select Notification Ping Roles",
+            min_values=0,
+            max_values=5,
+            row=0,
         )
 
     async def callback(self, interaction: discord.Interaction):
-        title = self.children[0].value.strip()
-        body = self.children[1].value.strip()
-        image_url = self.children[2].value.strip() if self.children[2].value else None
-        ping_input = self.children[3].value.strip().lower() if self.children[3].value else ""
+        if interaction.guild and self.values:
+            roles = []
+            for item in self.values:
+                r_obj = None
+                if isinstance(item, discord.Role):
+                    r_obj = item
+                elif hasattr(item, "id") and interaction.guild:
+                    r_obj = interaction.guild.get_role(item.id)
+                elif isinstance(item, str) and item.isdigit() and interaction.guild:
+                    r_obj = interaction.guild.get_role(int(item))
 
-        guild = interaction.guild
-        if not guild:
-            await interaction.response.send_message("❌ Guild context required.", ephemeral=True)
+                if r_obj and not is_bot_role(r_obj):
+                    roles.append(r_obj)
+            self.config_data.extra_roles = roles
+        else:
+            self.config_data.extra_roles = []
+        await self.view.update_view(interaction)
+
+
+class EstateNewsSetupView(discord.ui.View):
+    """Interactive control center view for creating and publishing server announcements and estate news."""
+    def __init__(self, config_data: EstateNewsConfig, author: discord.Member, ctx_channel: discord.TextChannel | None = None):
+        super().__init__(timeout=900)
+        self.config_data = config_data
+        self.author = author
+        self.message: discord.InteractionMessage | None = None
+
+        target_ch_id = getattr(config.Channels, "ESTATE_NEWS", 0) or getattr(config.Channels, "ANNOUNCEMENTS", 0)
+        default_ch = config_data.target_channel or (author.guild.get_channel(target_ch_id) if (author.guild and target_ch_id) else None) or ctx_channel
+        self.config_data.target_channel = default_ch if isinstance(default_ch, discord.TextChannel) else None
+
+        self.role_select = EstateNewsRoleSelect(config_data)
+        self.add_item(self.role_select)
+
+        self.btn_edit = discord.ui.Button(label="Edit Content", emoji="📝", style=discord.ButtonStyle.secondary, row=1)
+        self.btn_edit.callback = self._on_btn_edit
+        self.add_item(self.btn_edit)
+
+        self.btn_cancel = discord.ui.Button(label="Cancel", emoji="❌", style=discord.ButtonStyle.secondary, row=1)
+        self.btn_cancel.callback = self._on_btn_cancel
+        self.add_item(self.btn_cancel)
+
+        self.btn_publish = discord.ui.Button(
+            label="Publish Announcement",
+            emoji="🚀",
+            style=discord.ButtonStyle.success,
+            custom_id="news_publish_btn",
+            row=1,
+        )
+        self.btn_publish.callback = self._on_btn_publish
+        self.add_item(self.btn_publish)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author.id:
+            await interaction.response.send_message(
+                "❌ Only the command author can control this Announcement Control Center session.",
+                ephemeral=True
+            )
+            return False
+        return True
+
+    async def _on_btn_edit(self, interaction: discord.Interaction):
+        modal = CreateEstateNewsModal(setup_view=self)
+        await interaction.response.send_modal(modal)
+
+    async def _on_btn_cancel(self, interaction: discord.Interaction):
+        self.disable_all_items()
+        content = "❌ **Announcement setup session cancelled.**"
+        await interaction.response.edit_message(content=content, embed=None, view=self)
+        self.stop()
+
+    async def _on_btn_publish(self, interaction: discord.Interaction):
+        is_valid, _ = validate_estate_news_config(self.config_data, interaction.guild)
+        if not is_valid:
+            modal = CreateEstateNewsModal(setup_view=self)
+            await interaction.response.send_modal(modal)
             return
 
-        # Target channel: ESTATE_NEWS or ANNOUNCEMENTS or current channel
-        target_ch_id = getattr(config.Channels, "ESTATE_NEWS", 0) or getattr(config.Channels, "ANNOUNCEMENTS", 0)
-        target_channel = guild.get_channel(target_ch_id) if target_ch_id else None
-        if not target_channel:
-            target_channel = interaction.channel
+        await interaction.response.defer(ephemeral=True)
+        await self.execute_publish(interaction)
 
-        # Handle ping logic
-        ping_str = ""
-        if ping_input in ["everyone", "@everyone"]:
-            ping_str = "@everyone"
-        elif ping_input in ["here", "@here"]:
-            ping_str = "@here"
-        elif "gentlemen" in ping_input:
-            role_id = getattr(config.Roles, "GENTLEMEN", 0)
-            role = guild.get_role(role_id) if role_id else discord.utils.get(guild.roles, name="Gentlemen")
-            ping_str = role.mention if role else "@Gentlemen"
-        elif "stranger" in ping_input:
-            role_id = getattr(config.Roles, "STRANGERS", 0)
-            role = guild.get_role(role_id) if role_id else discord.utils.get(guild.roles, name="Strangers")
-            ping_str = role.mention if role else "@Strangers"
-        elif ping_input:
-            role = discord.utils.get(guild.roles, name=ping_input)
-            ping_str = role.mention if role else f"**@{ping_input}**"
+    async def update_view(self, interaction: discord.Interaction):
+        is_valid, reason = validate_estate_news_config(self.config_data, interaction.guild)
 
-        embed = discord.Embed(
-            title=f"📰  {title}",
-            description=body,
-            colour=0xC9A84C,  # Executive Gold
-            timestamp=datetime.now(timezone.utc),
+        for item in self.children:
+            if isinstance(item, discord.ui.Button) and item.custom_id == "news_publish_btn":
+                item.disabled = not is_valid
+
+        embed = build_estate_news_preview_embed(self.config_data, interaction.guild)
+
+        target_ch_str = self.config_data.target_channel.mention if self.config_data.target_channel else "#announcements"
+        pings_str = get_estate_news_ping_str(interaction.guild, self.config_data) or "@Announcements"
+        status_indicator = "🟢 **READY TO LAUNCH**" if is_valid else f"⚠️ **INCOMPLETE** — {reason}"
+
+        header_text = (
+            "📢 **ANNOUNCEMENT CONTROL CENTER**\n"
+            "*Review your server announcement before publishing*\n\n"
+            f"**Status:** {status_indicator}\n"
+            f"**Target Channel:** {target_ch_str}\n"
+            f"**Target Pings:** {pings_str}"
         )
-        embed.set_footer(
-            text=f"Published by @{interaction.user.display_name} · The Richmen's Estate News",
-            icon_url=interaction.user.display_avatar.url if interaction.user.display_avatar else None,
-        )
-        if image_url:
-            embed.set_image(url=image_url)
+
+        if interaction.response.is_done():
+            await interaction.followup.edit_message(message_id=interaction.message.id, content=header_text, embed=embed, view=self)
+        else:
+            await interaction.response.edit_message(content=header_text, embed=embed, view=self)
+
+    async def execute_publish(self, interaction: discord.Interaction):
+        target = self.config_data.target_channel or interaction.channel
+        if not target or not isinstance(target, discord.TextChannel):
+            await interaction.followup.send("❌ Target channel invalid or inaccessible.", ephemeral=True)
+            return
+
+        embed = build_estate_news_preview_embed(self.config_data, interaction.guild)
+
+        ping_str = get_estate_news_ping_str(interaction.guild, self.config_data)
+        content_msg = f"📢 {ping_str}" if ping_str else None
 
         try:
-            content_msg = f"📢 {ping_str}" if ping_str else None
-            msg = await target_channel.send(
-                content=content_msg,
-                embed=embed,
-                allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=True),
-            )
+            kwargs = {
+                "content": content_msg,
+                "embed": embed,
+                "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=True),
+            }
+            await target.send(**kwargs)
+            await interaction.followup.send(f"✅ Estate News **'{self.config_data.title}'** posted successfully to {target.mention}!", ephemeral=True)
+            log.info(f"  📰  Estate News     : @{interaction.user.name} posted news to #{target.name}: '{self.config_data.title}'")
 
             # Post incident log
             try:
                 from cogs.logging import post_incident, server_log
                 log_embed = server_log(
                     "Estate News Published",
-                    f"**By:** {interaction.user.mention}\n**Channel:** {target_channel.mention}\n**Title:** {title}",
+                    f"**By:** {interaction.user.mention}\n**Channel:** {target.mention}\n**Title:** {self.config_data.title}",
                     0x2ECC71,
                 )
-                await post_incident(guild, log_embed)
+                await post_incident(interaction.guild, log_embed)
             except Exception:
                 pass
 
-            await interaction.response.send_message(
-                f"✅ Estate News **'{title}'** published successfully in {target_channel.mention}!",
-                ephemeral=True,
+            # Disable controls on main setup view
+            self.disable_all_items()
+            published_content = (
+                "📢 **ANNOUNCEMENT CONTROL CENTER**\n"
+                f"🎉 **ANNOUNCEMENT PUBLISHED** by {interaction.user.mention} in {target.mention}!\n\n"
+                f"**Title:** {self.config_data.title}\n"
+                f"**Target Channel:** {target.mention}\n"
+                f"**Target Pings:** {ping_str or 'None'}"
             )
-            log.info(f"  📰  Estate News     : @{interaction.user.name} published '{title}' in #{target_channel.name}")
-
+            try:
+                if self.message:
+                    await self.message.edit(content=published_content, embed=embed, view=self)
+            except Exception:
+                pass
+            self.stop()
         except discord.Forbidden:
-            await interaction.response.send_message(
-                f"❌ Missing permissions to send messages in {target_channel.mention}.",
-                ephemeral=True,
-            )
+            log.error(f"  ❌  Command Failed  : /news by @{interaction.user.name} — Bot lacks permission to post in #{target.name}")
+            await interaction.followup.send("❌ Missing permissions to post in target channel.", ephemeral=True)
         except Exception as e:
-            log.error(f"Failed to publish Estate News: {e}")
-            await interaction.response.send_message(f"❌ Failed to publish news: {e}", ephemeral=True)
+            log.error(f"  ❌  Command Failed  : /news by @{interaction.user.name} — {e}")
+            await interaction.followup.send(f"❌ Failed to post news: {e}", ephemeral=True)
 
 
 class NewsCog(commands.Cog):
@@ -609,13 +810,42 @@ class NewsCog(commands.Cog):
 
     @discord.slash_command(
         name="news",
-        description="Publish official Estate News announcement to the server. Staff only.",
+        description="Launch Announcement Control Center to compose and post official news. Staff only.",
         default_member_permissions=discord.Permissions(manage_guild=True),
     )
     @is_staff()
     async def news_cmd(self, ctx: discord.ApplicationContext) -> None:
-        """Open the Estate News Creation Modal directly."""
-        await ctx.send_modal(CreateEstateNewsModal())
+        target_ch_id = getattr(config.Channels, "ESTATE_NEWS", 0) or getattr(config.Channels, "ANNOUNCEMENTS", 0)
+        target_ch = (ctx.guild.get_channel(target_ch_id) if (ctx.guild and target_ch_id) else None) or (ctx.channel if isinstance(ctx.channel, discord.TextChannel) else None)
+
+        config_data = EstateNewsConfig(
+            author=ctx.author if isinstance(ctx.author, discord.Member) else None,
+            target_channel=target_ch,
+        )
+        setup_view = EstateNewsSetupView(config_data=config_data, author=ctx.author, ctx_channel=target_ch)
+        embed = build_estate_news_preview_embed(config_data, ctx.guild)
+
+        is_valid, reason = validate_estate_news_config(config_data, ctx.guild)
+        for item in setup_view.children:
+            if isinstance(item, discord.ui.Button) and item.custom_id == "news_publish_btn":
+                item.disabled = not is_valid
+
+        target_ch_str = config_data.target_channel.mention if config_data.target_channel else "#announcements"
+        pings_str = get_estate_news_ping_str(ctx.guild, config_data) or "@Announcements"
+        status_indicator = "🟢 **READY TO LAUNCH**" if is_valid else f"⚠️ **INCOMPLETE** — {reason}"
+
+        header_text = (
+            "📢 **ANNOUNCEMENT CONTROL CENTER**\n"
+            "*Review your server announcement before publishing*\n\n"
+            f"**Status:** {status_indicator}\n"
+            f"**Target Channel:** {target_ch_str}\n"
+            f"**Target Pings:** {pings_str}"
+        )
+
+        response = await ctx.respond(content=header_text, embed=embed, view=setup_view, ephemeral=True)
+        if isinstance(response, discord.Interaction):
+            msg = await response.original_response()
+            setup_view.message = msg
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
