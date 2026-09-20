@@ -164,6 +164,11 @@ class SquadDetailsModal(discord.ui.Modal):
                 super().__init__(timeout=86400)
                 self.host_id = host_id
                 self.members = list(initial_ids)
+                if len(self.members) >= party_size:
+                    for item in self.children:
+                        if isinstance(item, discord.ui.Button):
+                            item.disabled = True
+                            item.label = "Squad Full"
 
             @discord.ui.button(label="Join Squad", style=discord.ButtonStyle.success, emoji="🎮")
             async def join_callback(self, button: discord.ui.Button, btn_interaction: discord.Interaction):
@@ -175,6 +180,14 @@ class SquadDetailsModal(discord.ui.Modal):
                     return
 
                 self.members.append(btn_interaction.user.id)
+                is_full = len(self.members) >= party_size
+                if is_full:
+                    button.disabled = True
+                    button.label = "Squad Full"
+                    footer_note = "🔥 **Squad is now FULL!**"
+                else:
+                    footer_note = "Click the button below to join the squad!"
+
                 member_lines = [
                     f"{idx}. <@{uid}>" + (" *(Host)*" if uid == self.host_id else "")
                     for idx, uid in enumerate(self.members, 1)
@@ -187,16 +200,41 @@ class SquadDetailsModal(discord.ui.Modal):
                     f"👥 **Current Teammates:**\n{member_list_str}\n\n"
                     f"📝 **Details:** {note_text}\n\n"
                     "━━━━━━━━━━━━━━━━━━━━━━\n"
-                    "Click the button below to join the squad!"
+                    f"{footer_note}"
                 )
-                await btn_interaction.message.edit(embed=embed, view=self)
-                await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s `{selected_game}` squad!", ephemeral=True)
+
+                all_member_pings = " ".join([f"<@{uid}>" for uid in self.members])
+                new_content_msg = f"🎮 {role_ping} — <@{self.host_id}> is forming a **{selected_game}** squad with {all_member_pings}!"
+
+                await btn_interaction.message.edit(content=new_content_msg, embed=embed, view=self)
+                await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s **{selected_game}** squad!", ephemeral=True)
+
+                # Send DM notification to the Host
+                try:
+                    host_user = btn_interaction.guild.get_member(self.host_id) if btn_interaction.guild else None
+                    if not host_user:
+                        host_user = await btn_interaction.client.fetch_user(self.host_id)
+                    if host_user and host_user.id != btn_interaction.user.id:
+                        dm_embed = discord.Embed(
+                            title="🎮  New Squad Member Joined!",
+                            description=(
+                                f"**{btn_interaction.user.mention}** (**@{btn_interaction.user.name}**) joined your **{selected_game}** squad!\n\n"
+                                f"**Current Party:** `{len(self.members)} / {party_size}` Players\n"
+                                f"**Channel:** {btn_interaction.channel.mention}"
+                            ),
+                            colour=0x2ECC71,
+                            timestamp=datetime.utcnow(),
+                        )
+                        if btn_interaction.user.display_avatar:
+                            dm_embed.set_thumbnail(url=btn_interaction.user.display_avatar.url)
+                        dm_embed.set_footer(text="The Richmen's Estate · Squad Finder")
+                        await host_user.send(embed=dm_embed)
+                except Exception as e:
+                    log.warning(f"  ⚠️  Squad DM      : Could not send join DM to host {self.host_id} — {e}")
 
         view = JoinSquadView(host_id=host.id, initial_ids=initial_member_ids)
-        if tagged_pings:
-            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad with {tagged_pings}!"
-        else:
-            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad!"
+        all_initial_pings = " ".join([f"<@{uid}>" for uid in initial_member_ids])
+        content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad with {all_initial_pings}!"
 
         # Send public LFG card into the channel
         await interaction.channel.send(
