@@ -34,6 +34,7 @@ class EstateNewsConfig:
     title: str = "Unspecified Title"
     content: str | None = None
     image_url: str | None = None
+    image_file: discord.Attachment | None = None
     target_channel: discord.TextChannel | None = None
     extra_roles: list[discord.Role] = field(default_factory=list)
     ping_input_str: str = ""
@@ -71,7 +72,7 @@ def get_estate_news_ping_str(guild: discord.Guild | None, config_data: EstateNew
 def build_estate_news_preview_embed(config_data: EstateNewsConfig, guild: discord.Guild | None) -> discord.Embed:
     """Build the official preview embed for estate news announcements."""
     title_text = config_data.title if config_data.title else "Unspecified Title"
-    desc_text = config_data.content if config_data.content else "*No content set yet. Click '📝 Edit Content' below to enter announcement text.*"
+    desc_text = config_data.content if config_data.content else "*No content set yet. Click '🚀 Publish Announcement' below to enter announcement text.*"
 
     embed = discord.Embed(
         title=f"📣  {title_text}",
@@ -87,14 +88,16 @@ def build_estate_news_preview_embed(config_data: EstateNewsConfig, guild: discor
         icon_url=author_icon,
     )
 
-    if config_data.image_url:
+    if config_data.image_file:
+        embed.set_image(url=f"attachment://{config_data.image_file.filename}")
+    elif config_data.image_url:
         embed.set_image(url=config_data.image_url)
 
     return embed
 
 
 def validate_estate_news_config(config_data: EstateNewsConfig, guild: discord.Guild | None) -> tuple[bool, str]:
-    """Validate estate news config before enabling publish button."""
+    """Validate estate news config before executing publish."""
     if not config_data.title or config_data.title.strip() == "" or config_data.title == "Unspecified Title":
         return False, "Title is required"
     if not config_data.content or config_data.content.strip() == "":
@@ -164,10 +167,11 @@ class CreateEstateNewsModal(discord.ui.Modal):
         self.setup_view.config_data.title = self.title_input.value.strip()
         self.setup_view.config_data.content = self.message_input.value.strip()
         self.setup_view.config_data.image_url = self.image_url_input.value.strip() if self.image_url_input.value else None
-        self.setup_view.config_data.ping_input_str = self.ping_role_input.value.strip() if self.ping_role_input.value else ""
+        if self.ping_role_input.value and self.ping_role_input.value.strip():
+            self.setup_view.config_data.ping_input_str = self.ping_role_input.value.strip()
 
         await interaction.response.defer(ephemeral=True)
-        await self.setup_view.update_view(interaction)
+        await self.setup_view.execute_publish(interaction)
 
 
 class EstateNewsRoleSelect(discord.ui.Select):
@@ -216,10 +220,6 @@ class EstateNewsSetupView(discord.ui.View):
         self.role_select = EstateNewsRoleSelect(config_data)
         self.add_item(self.role_select)
 
-        self.btn_edit = discord.ui.Button(label="Edit Content", emoji="📝", style=discord.ButtonStyle.secondary, row=1)
-        self.btn_edit.callback = self._on_btn_edit
-        self.add_item(self.btn_edit)
-
         self.btn_cancel = discord.ui.Button(label="Cancel", emoji="❌", style=discord.ButtonStyle.secondary, row=1)
         self.btn_cancel.callback = self._on_btn_cancel
         self.add_item(self.btn_cancel)
@@ -243,10 +243,6 @@ class EstateNewsSetupView(discord.ui.View):
             return False
         return True
 
-    async def _on_btn_edit(self, interaction: discord.Interaction):
-        modal = CreateEstateNewsModal(setup_view=self)
-        await interaction.response.send_modal(modal)
-
     async def _on_btn_cancel(self, interaction: discord.Interaction):
         self.disable_all_items()
         content = "❌ **Announcement setup session cancelled.**"
@@ -254,27 +250,15 @@ class EstateNewsSetupView(discord.ui.View):
         self.stop()
 
     async def _on_btn_publish(self, interaction: discord.Interaction):
-        is_valid, _ = validate_estate_news_config(self.config_data, interaction.guild)
-        if not is_valid:
-            modal = CreateEstateNewsModal(setup_view=self)
-            await interaction.response.send_modal(modal)
-            return
-
-        await interaction.response.defer(ephemeral=True)
-        await self.execute_publish(interaction)
+        modal = CreateEstateNewsModal(setup_view=self)
+        await interaction.response.send_modal(modal)
 
     async def update_view(self, interaction: discord.Interaction):
-        is_valid, reason = validate_estate_news_config(self.config_data, interaction.guild)
-
-        for item in self.children:
-            if isinstance(item, discord.ui.Button) and item.custom_id == "news_publish_btn":
-                item.disabled = not is_valid
-
         embed = build_estate_news_preview_embed(self.config_data, interaction.guild)
 
         target_ch_str = self.config_data.target_channel.mention if self.config_data.target_channel else "#announcements"
         pings_str = get_estate_news_ping_str(interaction.guild, self.config_data) or "@Announcements"
-        status_indicator = "🟢 **READY TO LAUNCH**" if is_valid else f"⚠️ **INCOMPLETE** — {reason}"
+        status_indicator = "🟢 **READY TO LAUNCH**" if (self.config_data.title and self.config_data.title != "Unspecified Title" and self.config_data.content) else "⚠️ **INCOMPLETE** — Title & Content required"
 
         header_text = (
             "📢 **ANNOUNCEMENT CONTROL CENTER**\n"
@@ -297,6 +281,16 @@ class EstateNewsSetupView(discord.ui.View):
 
         embed = build_estate_news_preview_embed(self.config_data, interaction.guild)
 
+        file = None
+        if self.config_data.image_file:
+            try:
+                file = await self.config_data.image_file.to_file()
+                embed.set_image(url=f"attachment://{file.filename}")
+            except Exception as e:
+                log.warning(f"  ⚠️  Staff Action    : Could not convert news image attachment — {e}")
+        elif self.config_data.image_url:
+            embed.set_image(url=self.config_data.image_url)
+
         ping_str = get_estate_news_ping_str(interaction.guild, self.config_data)
         content_msg = f"📢 {ping_str}" if ping_str else None
 
@@ -306,6 +300,9 @@ class EstateNewsSetupView(discord.ui.View):
                 "embed": embed,
                 "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=True),
             }
+            if file:
+                kwargs["file"] = file
+
             await target.send(**kwargs)
             await interaction.followup.send(f"✅ Estate News **'{self.config_data.title}'** posted successfully to {target.mention}!", ephemeral=True)
             log.info(f"  📰  Estate News     : @{interaction.user.name} posted news to #{target.name}: '{self.config_data.title}'")
@@ -814,25 +811,25 @@ class NewsCog(commands.Cog):
         default_member_permissions=discord.Permissions(manage_guild=True),
     )
     @is_staff()
-    async def news_cmd(self, ctx: discord.ApplicationContext) -> None:
+    async def news_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
+    ) -> None:
         target_ch_id = getattr(config.Channels, "ESTATE_NEWS", 0) or getattr(config.Channels, "ANNOUNCEMENTS", 0)
         target_ch = (ctx.guild.get_channel(target_ch_id) if (ctx.guild and target_ch_id) else None) or (ctx.channel if isinstance(ctx.channel, discord.TextChannel) else None)
 
         config_data = EstateNewsConfig(
             author=ctx.author if isinstance(ctx.author, discord.Member) else None,
+            image_file=image,
             target_channel=target_ch,
         )
         setup_view = EstateNewsSetupView(config_data=config_data, author=ctx.author, ctx_channel=target_ch)
         embed = build_estate_news_preview_embed(config_data, ctx.guild)
 
-        is_valid, reason = validate_estate_news_config(config_data, ctx.guild)
-        for item in setup_view.children:
-            if isinstance(item, discord.ui.Button) and item.custom_id == "news_publish_btn":
-                item.disabled = not is_valid
-
         target_ch_str = config_data.target_channel.mention if config_data.target_channel else "#announcements"
         pings_str = get_estate_news_ping_str(ctx.guild, config_data) or "@Announcements"
-        status_indicator = "🟢 **READY TO LAUNCH**" if is_valid else f"⚠️ **INCOMPLETE** — {reason}"
+        status_indicator = "⚠️ **INCOMPLETE** — Click '🚀 Publish Announcement' below to enter details"
 
         header_text = (
             "📢 **ANNOUNCEMENT CONTROL CENTER**\n"
