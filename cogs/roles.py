@@ -506,8 +506,11 @@ def build_interest_view() -> discord.ui.View:
 
 def build_game_roles_view() -> discord.ui.View:
     view = discord.ui.View(timeout=None)
-    for role_id, emoji, label in GAME_ROLES:
-        view.add_item(_role_button(role_id, emoji, label))
+    for idx, (role_id, emoji, label) in enumerate(GAME_ROLES):
+        row_idx = 0 if idx < 5 else 1
+        btn = _role_button(role_id, emoji, label)
+        btn.row = row_idx
+        view.add_item(btn)
     return view
 
 
@@ -755,7 +758,13 @@ PANELS = [
                 "🔓 **ROLE UNLOCKS & PERKS:**\n"
                 "• 🚗 **Grand Theft Auto** ➔ Unlocks GTA category channels, heist squad LFG & rank selector\n"
                 "• 🎯 **Valorant** ➔ Unlocks Valorant category channels, comp squad LFG, clips & rank selector\n"
-                "• ⛏️ **Minecraft** ➔ Unlocks Minecraft category channels, SMP server info & rank selector"
+                "• ⛏️ **Minecraft** ➔ Unlocks Minecraft category channels, SMP server info & rank selector\n"
+                "• 💥 **Call of Duty** ➔ Unlocks Warzone squad LFG & loadout discussions\n"
+                "• 🏆 **Apex Legends** ➔ Unlocks Apex squad LFG & ranked arenas\n"
+                "• 💣 **Counter-Strike** ➔ Unlocks CS2 competitive lobbies & strats\n"
+                "• 🪂 **Fortnite** ➔ Unlocks Fortnite squad LFG & Battle Royale chat\n"
+                "• ⚽ **Rocket League** ➔ Unlocks Rocket League 2v2/3v3 squad LFG\n"
+                "• 🛡️ **Overwatch** ➔ Unlocks Overwatch 2 team coordination"
             ),
             0x3498DB,
         ),
