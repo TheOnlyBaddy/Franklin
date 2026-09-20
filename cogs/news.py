@@ -10,7 +10,7 @@ import aiohttp
 import feedparser
 import re
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 import email.utils
 import discord
 from discord.ext import commands, tasks
@@ -20,7 +20,127 @@ from database.db import get_session
 from database.models import PublishedNews
 from sqlalchemy import select
 
-log = logging.getLogger("architect.news")
+class CreateEstateNewsModal(discord.ui.Modal):
+    def __init__(self):
+        super().__init__(title="📰 Publish Official Estate News")
+        self.add_item(
+            discord.ui.InputText(
+                label="Headline / News Title",
+                placeholder="e.g. Executive Announcement — Estate Upgrade v2.5",
+                required=True,
+                max_length=120,
+            )
+        )
+        self.add_item(
+            discord.ui.InputText(
+                label="News Story / Body",
+                placeholder="Enter the official estate news announcement content...",
+                style=discord.InputTextStyle.long,
+                required=True,
+                max_length=4000,
+            )
+        )
+        self.add_item(
+            discord.ui.InputText(
+                label="Banner / Image URL (Optional)",
+                placeholder="https://i.imgur.com/example.png",
+                required=False,
+                max_length=500,
+            )
+        )
+        self.add_item(
+            discord.ui.InputText(
+                label="Ping Role (Optional)",
+                placeholder="Type 'everyone', 'gentlemen', 'strangers', or leave blank",
+                required=False,
+                max_length=100,
+            )
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        title = self.children[0].value.strip()
+        body = self.children[1].value.strip()
+        image_url = self.children[2].value.strip() if self.children[2].value else None
+        ping_input = self.children[3].value.strip().lower() if self.children[3].value else ""
+
+        guild = interaction.guild
+        if not guild:
+            await interaction.response.send_message("❌ Guild context required.", ephemeral=True)
+            return
+
+        # Target channel: ESTATE_NEWS or ANNOUNCEMENTS or current channel
+        target_ch_id = getattr(config.Channels, "ESTATE_NEWS", 0) or getattr(config.Channels, "ANNOUNCEMENTS", 0)
+        target_channel = guild.get_channel(target_ch_id) if target_ch_id else None
+        if not target_channel:
+            target_channel = interaction.channel
+
+        # Handle ping logic
+        ping_str = ""
+        if ping_input in ["everyone", "@everyone"]:
+            ping_str = "@everyone"
+        elif ping_input in ["here", "@here"]:
+            ping_str = "@here"
+        elif "gentlemen" in ping_input:
+            role_id = getattr(config.Roles, "GENTLEMEN", 0)
+            role = guild.get_role(role_id) if role_id else discord.utils.get(guild.roles, name="Gentlemen")
+            ping_str = role.mention if role else "@Gentlemen"
+        elif "stranger" in ping_input:
+            role_id = getattr(config.Roles, "STRANGERS", 0)
+            role = guild.get_role(role_id) if role_id else discord.utils.get(guild.roles, name="Strangers")
+            ping_str = role.mention if role else "@Strangers"
+        elif ping_input:
+            role = discord.utils.get(guild.roles, name=ping_input)
+            ping_str = role.mention if role else f"**@{ping_input}**"
+
+        embed = discord.Embed(
+            title=f"📰  {title}",
+            description=body,
+            colour=0xC9A84C,  # Executive Gold
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.set_footer(
+            text=f"Published by @{interaction.user.display_name} · The Richmen's Estate News",
+            icon_url=interaction.user.display_avatar.url if interaction.user.display_avatar else None,
+        )
+        if image_url:
+            embed.set_image(url=image_url)
+
+        try:
+            content_msg = f"📢 {ping_str}" if ping_str else None
+            msg = await target_channel.send(
+                content=content_msg,
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=True),
+            )
+
+            # Post incident log
+            try:
+                from cogs.logging import post_incident, server_log
+                log_embed = server_log(
+                    "Estate News Published",
+                    f"**By:** {interaction.user.mention}\n**Channel:** {target_channel.mention}\n**Title:** {title}",
+                    0x2ECC71,
+                )
+                await post_incident(guild, log_embed)
+            except Exception:
+                pass
+
+            await interaction.response.send_message(
+                f"✅ Estate News **'{title}'** published successfully in {target_channel.mention}!",
+                ephemeral=True,
+            )
+            log.info(f"  📰  Estate News     : @{interaction.user.name} published '{title}' in #{target_channel.name}")
+
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                f"❌ Missing permissions to send messages in {target_channel.mention}.",
+                ephemeral=True,
+            )
+        except Exception as e:
+            log.error(f"Failed to publish Estate News: {e}")
+            await interaction.response.send_message(f"❌ Failed to publish news: {e}", ephemeral=True)
+
+
 class NewsCog(commands.Cog):
  
     # Character configurations mapped to choices (avatar_url set to None so Discord uses the webhook's custom profile picture)
@@ -484,152 +604,15 @@ class NewsCog(commands.Cog):
 
     # ── Slash Commands ────────────────────────────────────────────
 
-    news_group = discord.SlashCommandGroup(
+    @discord.slash_command(
         name="news",
-        description="Game news feeds and broadcast management. Staff only.",
+        description="Publish official Estate News announcement to the server. Staff only.",
         default_member_permissions=discord.Permissions(manage_guild=True),
     )
-
-    @news_group.command(
-        name="check",
-        description="Manually force a scan of the Game News feeds immediately. Staff only."
-    )
     @is_staff()
-    async def check_news(self, ctx: discord.ApplicationContext) -> None:
-        await ctx.defer(ephemeral=True)
-        try:
-            count = await self._poll_game_news()
-            embed = discord.Embed(
-                title="📰  News Feed Scan Completed",
-                description=(
-                    f"**Scan Status:** Successful 🟢\n"
-                    f"**New Broadcasts Published:** {count} game posts 🚀\n\n"
-                    "Feeds checked: RockstarINTEL (GTA), PlayValorant news, Mojang feed (Minecraft)."
-                ),
-                colour=0xC9A84C  # Gold
-            )
-            embed.set_footer(text="The Richmen's news Network · Est. 2024")
-            await ctx.respond(embed=embed, ephemeral=True)
-        except Exception as e:
-            log.error(f"Manual news check failed: {e}")
-            await ctx.respond(f"❌ News scan failed with error: {e}", ephemeral=True)
-
-    @news_group.command(
-        name="publish",
-        description="Manually post a customized game news update via the game's webhook. Staff only."
-    )
-    @is_staff()
-    async def publish_news_manual(
-        self,
-        ctx: discord.ApplicationContext,
-        game: discord.Option(
-            str,
-            "The game to publish news for",
-            choices=["GTA", "Valorant", "Minecraft"],
-            required=True
-        ),
-        title: discord.Option(
-            str,
-            "The header / title of the news",
-            required=True
-        ),
-        content: discord.Option(
-            str,
-            "The main body text of the news (use \\n for newlines)",
-            required=True
-        ),
-        image: discord.Option(
-            str,
-            "Optional decorative image/banner URL",
-            required=False,
-            default=None
-        )
-    ) -> None:
-        await ctx.defer(ephemeral=True)
-
-        char = self.CHARACTERS.get(game)
-        if not char:
-            await ctx.respond("❌ Invalid game choice.", ephemeral=True)
-            return
-
-        webhook_url = char["webhook_getter"]()
-        if not webhook_url:
-            await ctx.respond(
-                f"❌ Webhook URL for **{game}** is not configured in `.env`.",
-                ephemeral=True
-            )
-            return
-
-        # Fetch the specific game role for mention
-        guild = ctx.guild or self.bot.get_guild(config.GUILD_ID)
-        if game == "GTA":
-            target_role_id = config.Roles.GTA
-            fallback_names = ["🚗 Grand Theft Auto", "Grand Theft Auto", "GTA"]
-        elif game == "Valorant":
-            target_role_id = config.Roles.VALORANT
-            fallback_names = ["🎯 Valorant", "Valorant"]
-        else:  # Minecraft
-            target_role_id = config.Roles.MINECRAFT
-            fallback_names = ["⛏️ Minecraft", "Minecraft"]
-
-        role = guild.get_role(target_role_id) if (guild and target_role_id) else None
-        if not role and guild:
-            for fname in fallback_names:
-                role = discord.utils.get(guild.roles, name=fname)
-                if role:
-                    break
-
-        if role:
-            mention_str = role.mention
-        elif target_role_id:
-            mention_str = f"<@&{target_role_id}>"
-        else:
-            mention_str = f"@{game}"
-
-        # Build the themed announcement embed
-        formatted_content = content.replace("\\n", "\n")
-        embed = discord.Embed(
-            title=f"{char['emoji']}  {title}",
-            description=formatted_content,
-            colour=char["colour"],
-            timestamp=discord.utils.utcnow()
-        )
-
-        if image:
-            embed.set_image(url=image.strip())
-
-        embed.set_footer(
-            text=f"{char['footer']} · The Richmen's",
-            icon_url=char["avatar_url"]
-        )
-
-        try:
-            async with aiohttp.ClientSession() as session:
-                webhook = discord.Webhook.from_url(webhook_url, session=session)
-                send_kwargs = {
-                    "content": mention_str,
-                    "embed": embed,
-                    "username": char["username"],
-                    "allowed_mentions": discord.AllowedMentions(roles=True, users=True, everyone=False),
-                }
-                if char.get("avatar_url"):
-                    send_kwargs["avatar_url"] = char["avatar_url"]
-                await webhook.send(**send_kwargs)
-        except Exception as e:
-            log.error(f"Failed to post manual news via webhook: {e}")
-            await ctx.respond(f"❌ Failed to post news: {e}", ephemeral=True)
-            return
-
-        # Confirm success
-        confirm = discord.Embed(
-            title="✨  Manual News Published Successfully!",
-            description=f"Your custom announcement has been broadcasted via **{char['username']}** webhook with {mention_str} ping.",
-            colour=0x2ECC71  # Success Green
-        )
-        confirm.set_footer(text="The Richmen's · Est. 2024")
-
-        await ctx.respond(embed=confirm, ephemeral=True)
-        log.info(f"{ctx.author} manually published {game} news: '{title}' via webhook")
+    async def news_cmd(self, ctx: discord.ApplicationContext) -> None:
+        """Open the Estate News Creation Modal directly."""
+        await ctx.send_modal(CreateEstateNewsModal())
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
