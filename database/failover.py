@@ -203,7 +203,7 @@ async def fetch_render_active_services_count(instance_name: str | None = None) -
             async with http_session.get(
                 "https://api.render.com/v1/services?limit=50",
                 headers=headers,
-                timeout=aiohttp.ClientTimeout(total=5)
+                timeout=aiohttp.ClientTimeout(total=1.5)
             ) as resp:
                 if resp.status == 200:
                     data = await resp.json()

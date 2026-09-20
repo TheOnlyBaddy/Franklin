@@ -274,17 +274,19 @@ class OperationsCenterView(discord.ui.View):
 
     @discord.ui.button(label="🔄 Refresh", style=discord.ButtonStyle.secondary, custom_id="ops_refresh_btn", row=0)
     async def refresh_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
         try:
+            await interaction.response.defer()
             async with await get_session() as session:
                 snapshot = await fetch_telemetry_snapshot(self.bot, session)
                 embed = build_operations_center_embed(snapshot, self.bot)
             if interaction.message:
                 await interaction.message.edit(embed=embed, view=self)
-            await interaction.followup.send("⚡ Operations Center telemetry refreshed.", ephemeral=True)
         except Exception as e:
             log.error(f"Failed to refresh Operations Center via button: {e}")
-            await interaction.followup.send(f"❌ Failed to refresh telemetry: {e}", ephemeral=True)
+            try:
+                await interaction.followup.send(f"❌ Failed to refresh telemetry: {e}", ephemeral=True)
+            except Exception:
+                pass
 
     @discord.ui.button(label="🎛 Audio", style=discord.ButtonStyle.secondary, custom_id="ops_audio_btn", row=0)
     async def audio_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
