@@ -499,3 +499,53 @@ class VerifiedMember(Base):
 
     def __repr__(self) -> str:
         return f"<VerifiedMember user={self.user_id} verified_at={self.verified_at}>"
+
+
+# ── Personal Member Reminders ──────────────────────────────────
+class UserReminder(Base):
+    __tablename__ = "reminders"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    message: Mapped[str]         = mapped_column(Text, nullable=False)
+    remind_at: Mapped[datetime]  = mapped_column(DateTime, nullable=False, index=True)
+    status: Mapped[str]          = mapped_column(String(32), default="PENDING", nullable=False, index=True)  # PENDING | SENT | CANCELLED
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<UserReminder id={self.id} user={self.user_id} remind_at={self.remind_at}>"
+
+
+# ── Server Suggestions Ledger ──────────────────────────────────
+class ServerSuggestion(Base):
+    __tablename__ = "suggestions"
+
+    id: Mapped[int]                 = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]           = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    message_id: Mapped[int | None]  = mapped_column(BigInteger, nullable=True, unique=True, index=True)
+    user_id: Mapped[int]            = mapped_column(BigInteger, nullable=False, index=True)
+    suggestion_text: Mapped[str]    = mapped_column(Text, nullable=False)
+    status: Mapped[str]             = mapped_column(String(32), default="PENDING", nullable=False, index=True)  # PENDING | APPROVED | REJECTED
+    created_at: Mapped[datetime]    = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<ServerSuggestion id={self.id} user={self.user_id} status='{self.status}'>"
+
+
+# ── Server Polls Ledger ───────────────────────────────────────
+class ServerPoll(Base):
+    __tablename__ = "polls"
+
+    id: Mapped[int]                 = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]           = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    message_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    author_id: Mapped[int]          = mapped_column(BigInteger, nullable=False, index=True)
+    question: Mapped[str]           = mapped_column(String(256), nullable=False)
+    options_json: Mapped[str]       = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime]    = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<ServerPoll msg={self.message_id} question='{self.question}'>"

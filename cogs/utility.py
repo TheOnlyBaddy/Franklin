@@ -475,10 +475,31 @@ class UtilityCog(commands.Cog):
         embed.set_footer(text=f"Submitted by {ctx.author.display_name} ({ctx.author.id})")
 
         channel = ctx.guild.get_channel(CHANNEL_SUGGESTIONS)
+        msg_id = None
         if channel:
             msg = await channel.send(embed=embed)
             await msg.add_reaction("👍")
             await msg.add_reaction("👎")
+            msg_id = msg.id
+
+        # Save Suggestion to DB
+        try:
+            from database.db import get_session
+            from database.models import ServerSuggestion
+
+            async with get_session() as session:
+                sug_rec = ServerSuggestion(
+                    guild_id=ctx.guild.id if ctx.guild else 0,
+                    channel_id=channel.id if channel else 0,
+                    message_id=msg_id,
+                    user_id=ctx.author.id,
+                    suggestion_text=suggestion,
+                    status="PENDING",
+                )
+                session.add(sug_rec)
+                await session.commit()
+        except Exception as e:
+            log.warning(f"  ⚠️  Suggest DB    : Could not save suggestion to DB — {e}")
 
         await ctx.respond("✅ Your suggestion has been submitted. Thank you!", ephemeral=True)
         log.info(f"{ctx.author} submitted a suggestion: {suggestion[:50]}")
@@ -528,6 +549,26 @@ class UtilityCog(commands.Cog):
         for i in range(len(options)):
             await real_msg.add_reaction(number_emojis[i])
 
+        # Save Poll to DB
+        try:
+            from database.db import get_session
+            from database.models import ServerPoll
+            import json
+
+            async with get_session() as session:
+                poll_rec = ServerPoll(
+                    guild_id=ctx.guild.id if ctx.guild else 0,
+                    channel_id=real_msg.channel.id,
+                    message_id=real_msg.id,
+                    author_id=ctx.author.id,
+                    question=question,
+                    options_json=json.dumps(options),
+                )
+                session.add(poll_rec)
+                await session.commit()
+        except Exception as e:
+            log.warning(f"  ⚠️  Poll DB       : Could not save poll to DB — {e}")
+
         log.info(f"{ctx.author} created a poll: {question[:50]}")
 
     # ── /reminder ─────────────────────────────────────────────
@@ -565,6 +606,26 @@ class UtilityCog(commands.Cog):
 
         remind_at = datetime.utcnow() + delta
 
+        # Save Reminder to DB
+        rem_id = None
+        try:
+            from database.db import get_session
+            from database.models import UserReminder
+
+            async with get_session() as session:
+                rem_rec = UserReminder(
+                    guild_id=ctx.guild.id if ctx.guild else 0,
+                    user_id=ctx.author.id,
+                    message=message,
+                    remind_at=remind_at,
+                    status="PENDING",
+                )
+                session.add(rem_rec)
+                await session.commit()
+                rem_id = rem_rec.id
+        except Exception as e:
+            log.warning(f"  ⚠️  Reminder DB   : Could not save reminder to DB — {e}")
+
         await ctx.respond(
             f"✅ Reminder set! I'll DM you in **{duration}** about:\n> {message}",
             ephemeral=True,
@@ -572,7 +633,7 @@ class UtilityCog(commands.Cog):
 
         # Schedule the reminder
         self.bot.loop.create_task(
-            self._send_reminder(ctx.author, delta, message, remind_at)
+            self._send_reminder(ctx.author, delta, message, remind_at, rem_id)
         )
         log.info(f"Reminder set for {ctx.author} in {duration}: {message[:50]}")
 
@@ -582,6 +643,7 @@ class UtilityCog(commands.Cog):
         delta: timedelta,
         message: str,
         remind_at: datetime,
+        reminder_db_id: int | None = None,
     ) -> None:
         await asyncio.sleep(delta.total_seconds())
 
@@ -598,6 +660,23 @@ class UtilityCog(commands.Cog):
             log.info(f"Sent reminder to {user}: {message[:50]}")
         except discord.Forbidden:
             log.info(f"Could not DM reminder to {user} — DMs disabled")
+
+        if reminder_db_id:
+            try:
+                from database.db import get_session
+                from database.models import UserReminder
+                from sqlalchemy import select
+
+                async with get_session() as session:
+                    res = await session.execute(
+                        select(UserReminder).where(UserReminder.id == reminder_db_id)
+                    )
+                    rec = res.scalar_one_or_none()
+                    if rec:
+                        rec.status = "SENT"
+                        await session.commit()
+            except Exception as e:
+                log.warning(f"  ⚠️  Reminder DB   : Could not update reminder status to SENT — {e}")
 
 
 
