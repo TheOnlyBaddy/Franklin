@@ -309,11 +309,29 @@ def resolve_game_ping_role(guild: discord.Guild | None, game_name: str) -> str:
     if "gta" in clean_game or "grand theft auto" in clean_game:
         r_id = getattr(Roles, "GTA", 0)
         if r_id: target_role = guild.get_role(r_id)
-    elif "valorant" in clean_game:
+    elif "valorant" in clean_game or "valo" in clean_game:
         r_id = getattr(Roles, "VALORANT", 0)
         if r_id: target_role = guild.get_role(r_id)
     elif "minecraft" in clean_game:
         r_id = getattr(Roles, "MINECRAFT", 0)
+        if r_id: target_role = guild.get_role(r_id)
+    elif "duty" in clean_game or "cod" in clean_game or "warzone" in clean_game:
+        r_id = getattr(Roles, "COD", 0)
+        if r_id: target_role = guild.get_role(r_id)
+    elif "apex" in clean_game:
+        r_id = getattr(Roles, "APEX", 0)
+        if r_id: target_role = guild.get_role(r_id)
+    elif "counter" in clean_game or "cs" in clean_game:
+        r_id = getattr(Roles, "CS", 0)
+        if r_id: target_role = guild.get_role(r_id)
+    elif "fortnite" in clean_game:
+        r_id = getattr(Roles, "FORTNITE", 0)
+        if r_id: target_role = guild.get_role(r_id)
+    elif "rocket" in clean_game or "league" in clean_game:
+        r_id = getattr(Roles, "ROCKET_LEAGUE", 0)
+        if r_id: target_role = guild.get_role(r_id)
+    elif "overwatch" in clean_game:
+        r_id = getattr(Roles, "OVERWATCH", 0)
         if r_id: target_role = guild.get_role(r_id)
 
     # Search roles in guild by name if not resolved by ID

@@ -228,6 +228,12 @@ class Roles:
     GTA          = _int("ROLE_GTA")
     VALORANT     = _int("ROLE_VALORANT")
     MINECRAFT    = _int("ROLE_MINECRAFT")
+    COD          = _int("ROLE_COD")
+    APEX         = _int("ROLE_APEX")
+    CS           = _int("ROLE_CS")
+    FORTNITE     = _int("ROLE_FORTNITE")
+    ROCKET_LEAGUE = _int("ROLE_ROCKET_LEAGUE")
+    OVERWATCH    = _int("ROLE_OVERWATCH")
     BROADCASTER  = _int("ROLE_BROADCASTER")
     CREATOR      = _int("ROLE_CREATOR")
     SETUP_BARON  = _int("ROLE_SETUP_BARON")
@@ -692,6 +698,12 @@ ROLE_ALIASES: dict[str, list[str]] = {
     "GTA": ["grand theft auto", "gta"],
     "VALORANT": ["valorant", "valo"],
     "MINECRAFT": ["minecraft"],
+    "COD": ["call of duty", "cod", "warzone"],
+    "APEX": ["apex legends", "apex"],
+    "CS": ["counter strike", "counter-strike", "cs2", "csgo", "cs"],
+    "FORTNITE": ["fortnite"],
+    "ROCKET_LEAGUE": ["rocket league", "rl"],
+    "OVERWATCH": ["overwatch", "ow2"],
     "BROADCASTER": ["broadcaster", "the broadcaster"],
     "CREATOR": ["creator"],
     "SETUP_BARON": ["setup baron", "the setup baron"],

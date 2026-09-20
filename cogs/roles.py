@@ -50,6 +50,12 @@ GAME_ROLES = [
     (Roles.GTA, "🚗", "Grand Theft Auto"),
     (Roles.VALORANT, "🎯", "Valorant"),
     (Roles.MINECRAFT, "⛏️", "Minecraft"),
+    (Roles.COD, "💥", "Call of Duty"),
+    (Roles.APEX, "🏆", "Apex Legends"),
+    (Roles.CS, "💣", "Counter-Strike"),
+    (Roles.FORTNITE, "🪂", "Fortnite"),
+    (Roles.ROCKET_LEAGUE, "⚽", "Rocket League"),
+    (Roles.OVERWATCH, "🛡️", "Overwatch"),
 ]
 
 PLATFORM_ROLES = [
@@ -167,6 +173,12 @@ def sync_role_constants():
         (Roles.GTA, "🚗", "Grand Theft Auto"),
         (Roles.VALORANT, "🎯", "Valorant"),
         (Roles.MINECRAFT, "⛏️", "Minecraft"),
+        (Roles.COD, "💥", "Call of Duty"),
+        (Roles.APEX, "🏆", "Apex Legends"),
+        (Roles.CS, "💣", "Counter-Strike"),
+        (Roles.FORTNITE, "🪂", "Fortnite"),
+        (Roles.ROCKET_LEAGUE, "⚽", "Rocket League"),
+        (Roles.OVERWATCH, "🛡️", "Overwatch"),
     ])
 
     PLATFORM_ROLES.clear()
