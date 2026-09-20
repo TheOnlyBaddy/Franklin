@@ -25,8 +25,8 @@ log = logging.getLogger("architect.leveling")
 
 # ── Config ────────────────────────────────────────────────────
 XP_COOLDOWN        = 60
-XP_MIN             = 15
-XP_MAX             = 25
+XP_MIN             = 5
+XP_MAX             = 12
 
 
 def get_rank_board_channel(guild: discord.Guild | None) -> discord.TextChannel | None:
@@ -90,7 +90,7 @@ def sync_level_roles():
 def xp_for_level(level: int) -> int:
     if level == 0:
         return 0
-    return int(100 * (level ** 1.5))
+    return int(250 * (level ** 1.85))
 
 
 def level_from_xp(total_xp: int) -> int:

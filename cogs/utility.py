@@ -435,7 +435,7 @@ class UtilityCog(commands.Cog):
             description=(
                 f"**Mastermind:** {ctx.author.mention}\n"
                 f"**Target:** `{target}`\n"
-                "**Estimated Payout:** `100 - 500 XP`\n\n"
+                "**Estimated Payout:** `30 - 150 XP`\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Click **💰 Join Crew** to participate in the raid!"
             ),
@@ -486,10 +486,10 @@ class UtilityCog(commands.Cog):
             title="📜  Active Syndicate Quests & Bounties",
             description=(
                 "Complete daily and weekly quests to earn XP and rank up in The Richmen's Estate!\n\n"
-                "**1. 💬 Estate Talker** — Send 25 chat messages in `#lounge` (`+50 XP`)\n"
-                "**2. 🛒 Gear Connoisseur** — Post or recommend a gear pick using `/gear` (`+100 XP`)\n"
-                "**3. 🎵 High Fidelity** — Listen to Franklin Records radio station for 15 minutes (`+75 XP`)\n"
-                "**4. 🎮 Squad Leader** — Form a squad using `/squad` (`+80 XP`)\n\n"
+                "**1. 💬 Estate Talker** — Send 25 chat messages in `#lounge` (`+15 XP`)\n"
+                "**2. 🛒 Gear Connoisseur** — Post or recommend a gear pick using `/gear` (`+30 XP`)\n"
+                "**3. 🎵 High Fidelity** — Listen to Franklin Records radio station for 15 minutes (`+20 XP`)\n"
+                "**4. 🎮 Squad Leader** — Form a squad using `/squad` (`+25 XP`)\n\n"
                 "💡 *Tip: Use `/claim` daily to collect your activity bonus!*"
             ),
             colour=0x2ECC71,
@@ -510,7 +510,7 @@ class UtilityCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         # Award XP in DB
-        reward_xp = 100
+        reward_xp = 25
         try:
             from database import db
             from database.models import MemberXP
