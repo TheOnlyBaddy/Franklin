@@ -144,44 +144,106 @@ async def safe_purge_channel(channel: discord.abc.Messageable) -> int:
     return purged_total
 
 
-async def perform_server_reboot(guild: discord.Guild, progress_callback=None) -> dict[str, int]:
+async def check_channel_has_content(channel: discord.abc.Messageable) -> bool:
     """
-    Clears the content of all text channels and voice channel text chats in the guild.
-    Does not delete or nuke any channel (retains IDs, settings, permissions, etc.).
-    Waits for each channel to finish purging completely before moving to the next.
-    Optionally calls progress_callback(channel_name, current_idx, total_count) before purging each channel.
-    Returns a dictionary of purged channel names and count of messages removed.
+    Checks if a text or VC channel has any text messages or active/archived threads.
+    Returns True if content is present, False if completely empty.
+    """
+    # 1. Check active threads
+    if hasattr(channel, "threads"):
+        try:
+            if len(channel.threads) > 0:
+                return True
+        except Exception:
+            pass
+
+    # 2. Check archived threads
+    if hasattr(channel, "archived_threads"):
+        try:
+            async for _ in channel.archived_threads(limit=1):
+                return True
+        except Exception:
+            pass
+
+    # 3. Check message history for at least 1 message
+    try:
+        batch = await channel.history(limit=1).flatten()
+        if batch and len(batch) > 0:
+            return True
+    except discord.Forbidden:
+        raise
+    except Exception as e:
+        log.debug(f"Error checking history for {getattr(channel, 'name', channel)}: {e}")
+
+    return False
+
+
+async def perform_server_reboot(guild: discord.Guild, progress_callback=None) -> dict[str, dict]:
+    """
+    Checks all text channels, voice channel text chats, and stage channels in the guild for content.
+    If a channel has text/thread content, purges it completely.
+    If a channel is empty (no messages/threads), skips purging and records it as skipped/empty.
+    Returns a dictionary mapping channel labels to result dictionaries:
+        {"status": "cleared"|"skipped"|"forbidden"|"error", "count": int}
     """
     results = {}
-    log.warning(f"⚠️ Starting full server reboot clear in: {guild.name}")
+    log.warning(f"⚠️ Starting full server reboot check & reset in: {guild.name}")
 
-    # Combine text channels and voice channels (which have built-in text chat)
-    all_channels = list(guild.text_channels) + list(guild.voice_channels)
+    # Combine all text, voice, stage, and forum channels in guild
+    all_channels = [
+        ch for ch in guild.channels
+        if isinstance(ch, (discord.TextChannel, discord.VoiceChannel, discord.StageChannel, discord.ForumChannel))
+    ]
     total_count = len(all_channels)
 
     for idx, channel in enumerate(all_channels, 1):
-        prefix = "🔊 " if isinstance(channel, discord.VoiceChannel) else "#"
+        prefix = "🔊 " if isinstance(channel, discord.VoiceChannel) else ("🎙️ " if isinstance(channel, discord.StageChannel) else "#")
         label = f"{prefix}{channel.name}"
 
         if progress_callback:
             try:
-                await progress_callback(channel.name, idx, total_count)
+                await progress_callback(channel.name, idx, total_count, "🔍 Checking for content...")
             except Exception as e:
                 log.debug(f"Progress callback exception: {e}")
 
         try:
-            log.info(f"Reboot Purging ({idx}/{total_count}): {label} ({channel.id}) — waiting for full clear...")
+            # Step 1: Inspect channel for content before attempting purge
+            has_content = await check_channel_has_content(channel)
+
+            if not has_content:
+                log.info(f"⏭️ Skipped {label} ({idx}/{total_count}) — Channel is empty with no content.")
+                results[label] = {"status": "skipped", "count": 0}
+                if progress_callback:
+                    try:
+                        await progress_callback(channel.name, idx, total_count, "⏭️ Skipped (Empty)")
+                    except Exception:
+                        pass
+                continue
+
+            # Step 2: Content found — proceed to purge
+            log.info(f"🗑️ Purging {label} ({idx}/{total_count}) — content found, clearing channel...")
+            if progress_callback:
+                try:
+                    await progress_callback(channel.name, idx, total_count, "🗑️ Purging content...")
+                except Exception:
+                    pass
+
             purged = await safe_purge_channel(channel)
-            results[label] = purged
-            if purged >= 0:
-                log.info(f"✅ Cleared {label} ({purged} messages purged). Channel is now completely clear.")
-            # Pause to ensure Discord state settles before proceeding to next channel
+            if purged > 0:
+                results[label] = {"status": "cleared", "count": purged}
+                log.info(f"✅ Cleared {label} ({purged} messages purged).")
+            else:
+                results[label] = {"status": "skipped", "count": 0}
+                log.info(f"⏭️ Skipped {label} (0 messages purged).")
+
             await asyncio.sleep(0.5)
+
         except discord.Forbidden:
-            results[label] = -1
-            log.error(f"❌ Permission Denied: Cannot purge {label}")
+            results[label] = {"status": "forbidden", "count": -1}
+            log.error(f"❌ Permission Denied: Cannot access/purge {label}")
         except Exception as e:
-            results[label] = -2
-            log.error(f"❌ Error purging {label}: {e}")
+            results[label] = {"status": "error", "count": -2}
+            log.error(f"❌ Error checking/purging {label}: {e}")
 
     return results
+

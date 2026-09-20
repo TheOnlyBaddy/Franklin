@@ -881,14 +881,14 @@ class AdminCog(commands.Cog):
 
     @discord.slash_command(
         name="reset",
-        description="Reset server by clearing all message contents. Executive Dot Role only.",
+        description="Check text & VC channels for content, purge non-empty channels, and report skipped empty channels.",
         default_member_permissions=discord.Permissions(administrator=True),
     )
     @is_dot_role()
     async def reset(self, ctx: discord.ApplicationContext) -> None:
         """
-        Securely reset the server by purging all channel messages.
-        Includes full dual-button confirm dialog.
+        Securely reset the server by inspecting text & VC channels for content.
+        Purges non-empty channels, skips empty channels, and logs a full report.
         """
         class ConfirmResetView(discord.ui.View):
             def __init__(self, cog):
@@ -904,7 +904,7 @@ class AdminCog(commands.Cog):
                 # Edit original message immediately to remove buttons and show initial progress state
                 init_embed = discord.Embed(
                     title="⏳  SERVER RESET IN PROGRESS",
-                    description="Initializing channel purge sequence... Please wait.",
+                    description="Scanning text & VC channels for content... Please wait.",
                     colour=0xFEE75C,
                 )
                 await interaction.response.edit_message(embed=init_embed, view=None)
@@ -914,7 +914,7 @@ class AdminCog(commands.Cog):
                 import time
                 last_edit_time = [0.0]
 
-                async def progress_update(channel_name: str, current_idx: int, total_count: int):
+                async def progress_update(channel_name: str, current_idx: int, total_count: int, status_text: str = "Checking for content..."):
                     now = time.time()
                     # Throttle Discord API edits (at most once every 1.5s or on final channel)
                     if now - last_edit_time[0] >= 1.5 or current_idx == total_count:
@@ -926,9 +926,10 @@ class AdminCog(commands.Cog):
                         prog_embed = discord.Embed(
                             title="⏳  SERVER RESET IN PROGRESS",
                             description=(
-                                f"Currently Purging: **#{channel_name}** ({current_idx}/{total_count})\n\n"
+                                f"**Current Channel ({current_idx}/{total_count}):** #{channel_name}\n"
+                                f"**Status:** {status_text}\n\n"
                                 f"`[{bar}]` **{pct}%**\n\n"
-                                f"*(Please stay on this page. All channels are being purged safely.)*"
+                                f"*(Scanning text & VC channels. Empty channels will be skipped and reported.)*"
                             ),
                             colour=0xFEE75C,
                         )
@@ -941,41 +942,57 @@ class AdminCog(commands.Cog):
                 from utils.reboot_cleaner import perform_server_reboot
                 results = await perform_server_reboot(interaction.guild, progress_callback=progress_update)
                 
-                log.info(f"  ✅  Server Reset    : Server reset completed by @{ctx.author.name} — cleared {len(results)} channels")
+                total_scanned = len(results)
+                cleared_channels = sum(1 for res in results.values() if res["status"] == "cleared")
+                skipped_channels = sum(1 for res in results.values() if res["status"] == "skipped")
+                total_purged_messages = sum(res["count"] for res in results.values() if res["count"] > 0)
+                denied_count = sum(1 for res in results.values() if res["status"] == "forbidden")
+                error_count = sum(1 for res in results.values() if res["status"] == "error")
 
-                total_purged_messages = sum(count for count in results.values() if count > 0)
-                denied_count = sum(1 for count in results.values() if count == -1)
+                log.info(
+                    f"  ✅  Server Reset    : Reset completed by @{ctx.author.name} — "
+                    f"scanned {total_scanned}, cleared {cleared_channels}, skipped {skipped_channels} empty"
+                )
                 
                 short_summary = (
-                    f"• **Total Channels Scanned:** `{len(results)}` channels\n"
-                    f"• **Total Messages Removed:** `{total_purged_messages}` messages\n"
-                    f"• **Permission Denied Errors:** `{denied_count}`\n"
+                    f"• **Total Channels Scanned:** `{total_scanned}` text & VC channels\n"
+                    f"• **Channels Cleared:** `{cleared_channels}` channels (`{total_purged_messages}` messages removed)\n"
+                    f"• **Channels Skipped (Empty):** `{skipped_channels}` channels\n"
+                    f"• **Permission Denied / Errors:** `{denied_count + error_count}`\n"
                     f"• **System Status:** `100% Reset & Reinitialized`"
                 )
                 
-                # Log incident with detailed channel breakdown to incident-logs
+                # Detailed channel status breakdown for incident logs
                 full_summary = []
-                for ch_name, count in results.items():
-                    if count >= 0:
-                        full_summary.append(f"• **{ch_name}**: Cleared {count} messages")
-                    elif count == -1:
+                for ch_name, data in results.items():
+                    st = data["status"]
+                    cnt = data["count"]
+                    if st == "cleared":
+                        full_summary.append(f"• **{ch_name}**: 🗑️ Cleared {cnt} message(s)")
+                    elif st == "skipped":
+                        full_summary.append(f"• **{ch_name}**: ⏭️ Skipped (Empty — No content found)")
+                    elif st == "forbidden":
                         full_summary.append(f"• **{ch_name}**: ❌ Permission Denied")
                     else:
                         full_summary.append(f"• **{ch_name}**: ⚠️ Error occurred")
                         
-                full_summary_text = "\n".join(full_summary[:25]) + ("\n...and more channels" if len(full_summary) > 25 else "")
+                full_summary_text = "\n".join(full_summary[:30]) + ("\n...and more channels" if len(full_summary) > 30 else "")
                 
                 log_embed = server_log(
-                    "Server Reset Cleared",
-                    f"**By:** {ctx.author.mention}\n**Channels Cleared:** {len(results)}\n**Messages Removed:** {total_purged_messages}\n\n{full_summary_text}",
+                    "Server Reset Report",
+                    f"**Initiated By:** {ctx.author.mention}\n"
+                    f"**Total Scanned:** {total_scanned} channels\n"
+                    f"**Cleared:** {cleared_channels} channels ({total_purged_messages} messages removed)\n"
+                    f"**Skipped (Empty):** {skipped_channels} channels\n\n"
+                    f"**Detailed Channel Breakdown:**\n{full_summary_text}",
                     0xE74C3C,
                 )
                 await post_incident(ctx.guild, log_embed)
                 
-                # Final edit on the EXACT same message with short summary
+                # Final response edit with summary
                 final_embed = discord.Embed(
                     title="✅  SERVER RESET COMPLETE",
-                    description=f"All **{len(results)}** channels have been purged and cleared successfully.\n\n**Purge Summary:**\n{short_summary}",
+                    description=f"Scanned **{total_scanned}** text & VC channels successfully.\n\n**Purge Summary:**\n{short_summary}",
                     colour=0x2ECC71,
                 )
                 final_embed.set_footer(text="The Richmen's Estate · Executive Reset", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
@@ -1002,10 +1019,12 @@ class AdminCog(commands.Cog):
         embed = discord.Embed(
             title="⚠️  CRITICAL WARNING: SERVER RESET",
             description=(
-                "**You are about to clear the message history of ALL text channels.**\n\n"
-                "• This **will not** delete or nuke any channels.\n"
-                "• All permissions, channel IDs, webhooks, and settings will remain completely intact.\n"
-                "• **ALL messages and chat logs will be permanently deleted.** This action is irreversible.\n\n"
+                "**You are about to inspect and reset ALL text and VC channels in the server.**\n\n"
+                "• **Content Inspection:** The bot will check every text and VC channel for messages or active threads.\n"
+                "• **Selective Purging:** Channels containing text will be **purged and cleared**.\n"
+                "• **Smart Skipping:** Empty channels with no content will be **skipped** and recorded in the audit log.\n"
+                "• All channel permissions, settings, webhooks, and channel IDs remain completely intact.\n"
+                "• **Purged messages cannot be recovered.**\n\n"
                 "Are you absolutely sure you want to proceed?"
             ),
             colour=0xE74C3C,
