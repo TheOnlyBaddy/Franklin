@@ -435,7 +435,7 @@ class UtilityCog(commands.Cog):
             description=(
                 f"**Mastermind:** {ctx.author.mention}\n"
                 f"**Target:** `{target}`\n"
-                "**Estimated Payout:** `10,000 - 50,000 XP`\n\n"
+                "**Estimated Payout:** `100 - 500 XP`\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Click **💰 Join Crew** to participate in the raid!"
             ),
@@ -486,10 +486,10 @@ class UtilityCog(commands.Cog):
             title="📜  Active Syndicate Quests & Bounties",
             description=(
                 "Complete daily and weekly quests to earn XP and rank up in The Richmen's Estate!\n\n"
-                "**1. 💬 Estate Talker** — Send 25 chat messages in `#lounge` (`+250 XP`)\n"
-                "**2. 🛒 Gear Connoisseur** — Post or recommend a gear pick using `/gear` (`+500 XP`)\n"
-                "**3. 🎵 High Fidelity** — Listen to Franklin Records radio station for 15 minutes (`+350 XP`)\n"
-                "**4. 🎮 Squad Leader** — Form a squad using `/squad` (`+400 XP`)\n\n"
+                "**1. 💬 Estate Talker** — Send 25 chat messages in `#lounge` (`+50 XP`)\n"
+                "**2. 🛒 Gear Connoisseur** — Post or recommend a gear pick using `/gear` (`+100 XP`)\n"
+                "**3. 🎵 High Fidelity** — Listen to Franklin Records radio station for 15 minutes (`+75 XP`)\n"
+                "**4. 🎮 Squad Leader** — Form a squad using `/squad` (`+80 XP`)\n\n"
                 "💡 *Tip: Use `/claim` daily to collect your activity bonus!*"
             ),
             colour=0x2ECC71,
@@ -509,12 +509,32 @@ class UtilityCog(commands.Cog):
         """Claim daily activity reward."""
         await ctx.defer(ephemeral=True)
 
+        # Award XP in DB
+        reward_xp = 100
+        try:
+            from database import db
+            from database.models import MemberXP
+            from sqlalchemy import select
+
+            async with await db.get_session() as session:
+                stmt = select(MemberXP).where(MemberXP.user_id == ctx.author.id)
+                res = await session.execute(stmt)
+                record = res.scalar_one_or_none()
+                if not record:
+                    record = MemberXP(user_id=ctx.author.id, total_xp=reward_xp, last_xp_at=datetime.utcnow())
+                    session.add(record)
+                else:
+                    record.total_xp += reward_xp
+                await session.commit()
+        except Exception as e:
+            log.debug(f"Notice awarding claim XP: {e}")
+
         embed = discord.Embed(
             title="🎁  Daily Syndicate Reward Claimed",
             description=(
                 f"Congratulations {ctx.author.mention}!\n\n"
-                "You have claimed your daily Estate Activity Reward:\n"
-                "✨ **+500 XP**\n"
+                f"You have claimed your daily Estate Activity Reward:\n"
+                f"✨ **+{reward_xp} XP**\n"
                 "🔥 **Streak Maintained!**\n\n"
                 "Check back tomorrow for your next claim!"
             ),
