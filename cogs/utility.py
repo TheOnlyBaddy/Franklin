@@ -203,10 +203,7 @@ class SquadDetailsModal(discord.ui.Modal):
                     f"{footer_note}"
                 )
 
-                all_member_pings = " ".join([f"<@{uid}>" for uid in self.members])
-                new_content_msg = f"🎮 {role_ping} — <@{self.host_id}> is forming a **{selected_game}** squad with {all_member_pings}!"
-
-                await btn_interaction.message.edit(content=new_content_msg, embed=embed, view=self)
+                await btn_interaction.message.edit(embed=embed, view=self)
                 await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s **{selected_game}** squad!", ephemeral=True)
 
                 # Update DB record
@@ -253,8 +250,10 @@ class SquadDetailsModal(discord.ui.Modal):
                     log.warning(f"  ⚠️  Squad DM      : Could not send join DM to host {self.host_id} — {e}")
 
         view = JoinSquadView(host_id=host.id, initial_ids=initial_member_ids)
-        all_initial_pings = " ".join([f"<@{uid}>" for uid in initial_member_ids])
-        content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad with {all_initial_pings}!"
+        if tagged_pings:
+            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad! (Inviting: {tagged_pings})"
+        else:
+            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad!"
 
         # Send public LFG card into the channel
         lfg_msg = await interaction.channel.send(
