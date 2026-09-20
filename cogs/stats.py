@@ -100,9 +100,12 @@ async def fetch_telemetry_snapshot(bot: discord.Bot, session) -> TelemetrySnapsh
         effective_concurrent = max(api_detected or 0, configured_apps, 1)
         allocated_hours = limit_hours // effective_concurrent if effective_concurrent > 1 else limit_hours
         pct = min(100.0, (current_secs / (allocated_hours * 3600)) * 100)
-        node_runtime = f"{pct:.1f}% ({current_hrs}h {current_mins:02d}m / {allocated_hours}h)"
+        filled = int(round(10 * pct / 100))
+        bar = "█" * filled + "░" * (10 - filled)
+        node_runtime = f"`[{bar}]` **{pct:.1f}%**\n`({current_hrs}h {current_mins:02d}m / {allocated_hours}h)`"
     else:
-        node_runtime = "Unlimited — Local Hardware"
+        bar = "█" * 10
+        node_runtime = f"`[{bar}]` **100%**\n`Unlimited — Local Hardware`"
 
     # 4. Network / Gateway
     ping = round(bot.latency * 1000) if bot.latency is not None and not (bot.latency != bot.latency) else 0
