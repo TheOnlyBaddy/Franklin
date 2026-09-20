@@ -1,41 +1,46 @@
-# Privacy Policy for Franklin
+# Privacy Policy for Franklin & Music Services
 
 **Effective Date:** September 20, 2026
 
-This Privacy Policy explains how **Franklin** ("the Bot") collects, uses, stores, and protects user and server data when you interact with the Bot on Discord.
+This Privacy Policy explains how **Franklin** (including **Franklin Records** and Music Bot services, collectively referred to as "the Bot") collects, uses, stores, and protects user, server, and audio data when you interact with the Bot on Discord.
 
 ---
 
 ## 1. Information We Collect
-To function properly and provide features such as ticket management, squad requests, giveaways, server stats, AFK status, and moderation logs, Franklin collects and processes the following data:
 
-- **Discord User IDs & Usernames:** To identify users, manage AFK status, track streaks, assign tickets, and log giveaway/squad participants.
-- **Discord Guild (Server) IDs & Channel IDs:** To map server settings, announcements, polls, tickets, starboard entries, and configuration settings.
-- **Message IDs & Content (when relevant):** Temporarily processed for command handling, ticket creation, starboard tracking, and custom announcements.
-- **Timestamp Data:** To calculate reminders, AFK durations, ticket resolution times, and giveaway entry times.
+### A. General Server & User Data
+- **Discord User IDs & Usernames:** Used to track command invocations, squad rosters, ticket ownership, giveaway entries, AFK states, and leveling progress.
+- **Guild (Server) & Channel IDs:** Used to maintain server configurations, ticket settings, starboard channels, news feeds, and music playback control channels.
+- **Message Content & Timestamps:** Processed temporarily to execute slash commands, process announcements, handle tickets, and post embeds.
+
+### B. Voice & Music Player Data
+- **Voice Channel & Voice State Data:** Temporary processing of Voice Channel IDs and member counts in voice channels to facilitate connecting, playing audio, and auto-disconnecting when channels become empty.
+- **Music Queue Data:** Track titles, search queries, audio stream URLs, and requested-by User IDs stored in temporary memory while a music session is active.
+- **Zero Voice Recording Guarantee:** The Bot operates strictly in outbound audio transmission mode. The Bot **NEVER records, listens to, transcribes, stores, or transmits user voice conversations or microphone inputs**.
 
 ## 2. How We Use Information
-We use the collected information solely for the following purposes:
-- Operating and maintaining the Bot's core features (giveaways, tickets, news announcements, squad creation, starboard, AFK checks).
-- Storing server-specific configurations and preferences in our database.
-- Ensuring compliance with Discord's Developer Terms and Community Guidelines.
+We use the collected information exclusively to:
+- Connect to voice channels and stream user-requested audio tracks, playlists, or radio streams.
+- Manage server-specific settings, automated moderation tools, giveaways, and ticket systems.
+- Maintain smooth operation, prevent abuse, and comply with Discord Developer Policies.
 
-## 3. Data Storage & Security
-- All persistent data is stored securely in an isolated database system.
-- We do not sell, rent, trade, or transfer any user or server data to third parties.
-- Sensitive credentials (tokens, secret keys) are securely managed using environment variables and are never stored in public repositories.
+## 3. Data Storage, Retention & Protection
+- **Persistent Data:** Server settings, user streaks, and tickets are stored securely in an isolated database environment.
+- **Transient Data:** Music queues, voice states, and active audio player controls are kept in temporary volatile memory and cleared when playback ends or the bot restarts.
+- **No Data Selling:** We do not sell, rent, lease, or share any user or server data with third-party advertisers.
 
-## 4. Data Retention & Deletion
-- Data is retained only for as long as necessary to provide Franklin's services.
-- **Data Deletion Requests:** Server owners or individual users may request the complete deletion of their stored data (e.g., ticket records, user preferences) by opening an issue on our [GitHub Repository](https://github.com/TheOnlyBaddy/architect-discord-bot) or contacting the bot developer.
-- If Franklin is removed (kicked/banned) from a server, server configurations may be purged automatically or upon request.
+## 4. Third-Party Services
+Franklin integrates with external platforms to deliver functionality:
+- **Discord API:** Subject to [Discord's Privacy Policy](https://discord.com/privacy).
+- **Audio Providers (e.g., YouTube, Spotify, Radio Streams):** Search queries or URLs are fetched dynamically to retrieve public audio streams. No private user identity data is transmitted to these providers.
 
-## 5. Third-Party Services
-Franklin operates on top of the Discord platform. Discord's handling of data is governed by the [Discord Privacy Policy](https://discord.com/privacy).
+## 5. Data Deletion & User Rights
+- Users or Server Owners can request the full deletion of any stored persistent data (e.g., server configurations, tickets) by submitting an issue on our [GitHub Repository](https://github.com/TheOnlyBaddy/architect-discord-bot) or contacting the developer.
+- Disconnecting or removing the Bot from a server halts all data collection immediately.
 
-## 6. Changes to This Privacy Policy
-We may update this Privacy Policy from time to time. Any changes will be posted to this repository with an updated effective date.
+## 6. Updates to This Privacy Policy
+We may revise this Privacy Policy periodically to reflect new features or regulatory requirements. Any updates will be published to our official repository with an updated effective date.
 
 ## 7. Contact Us
-If you have any questions or privacy concerns regarding Franklin, please contact us at:
+For any privacy questions or concerns regarding Franklin or its music services, contact us at:
 - GitHub: [https://github.com/TheOnlyBaddy/architect-discord-bot](https://github.com/TheOnlyBaddy/architect-discord-bot)
