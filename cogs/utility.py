@@ -74,6 +74,109 @@ def resolve_game_ping_role(guild: discord.Guild | None, game_name: str) -> str:
     return target_role.mention if target_role else f"**@{game_name}**"
 
 
+class SquadModal(discord.ui.Modal):
+    def __init__(self):
+        super().__init__(title="🎮 Create LFG Squad Invitation")
+        self.add_item(
+            discord.ui.InputText(
+                label="Game Title",
+                placeholder="e.g. Valorant, GTA V, Call of Duty, Minecraft, Apex, CS2...",
+                required=True,
+                max_length=100,
+            )
+        )
+        self.add_item(
+            discord.ui.InputText(
+                label="Total Party Size Needed",
+                placeholder="Number of players required (e.g. 4)",
+                default="4",
+                required=False,
+                max_length=3,
+            )
+        )
+        self.add_item(
+            discord.ui.InputText(
+                label="Squad Note / Activity Details",
+                placeholder="e.g. Competitive Ranked, need 2 players with mic!",
+                default="Looking for squad members!",
+                style=discord.InputTextStyle.long,
+                required=False,
+                max_length=500,
+            )
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        selected_game = self.children[0].value.strip() if self.children[0].value else "Custom Game"
+        party_size_raw = self.children[1].value.strip() if self.children[1].value else "4"
+        note_input = self.children[2].value.strip() if self.children[2].value else "Looking for squad members!"
+
+        try:
+            party_size = int(party_size_raw)
+            if party_size < 2:
+                party_size = 2
+            elif party_size > 100:
+                party_size = 100
+        except ValueError:
+            party_size = 4
+
+        role_ping = resolve_game_ping_role(interaction.guild, selected_game)
+
+        embed = discord.Embed(
+            title=f"🎮  Squad Request — {selected_game}",
+            description=(
+                f"**Host:** {interaction.user.mention}\n"
+                f"**Game:** `{selected_game}`\n"
+                f"**Party Size:** `1 / {party_size}` Players\n\n"
+                f"📝 **Details:** {note_input}\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                "Click the button below to join the squad!"
+            ),
+            colour=0x3498DB,
+            timestamp=datetime.utcnow(),
+        )
+        embed.set_footer(text="The Richmen's Estate · Squad Finder")
+        if interaction.user.display_avatar:
+            embed.set_thumbnail(url=interaction.user.display_avatar.url)
+
+        class JoinSquadView(discord.ui.View):
+            def __init__(self, host_id: int):
+                super().__init__(timeout=86400)
+                self.host_id = host_id
+                self.members = [host_id]
+
+            @discord.ui.button(label="Join Squad", style=discord.ButtonStyle.success, emoji="🎮")
+            async def join_callback(self, button: discord.ui.Button, btn_interaction: discord.Interaction):
+                if btn_interaction.user.id in self.members:
+                    await btn_interaction.response.send_message("✅ You are already in this squad!", ephemeral=True)
+                    return
+                if len(self.members) >= party_size:
+                    await btn_interaction.response.send_message("❌ Squad is already full!", ephemeral=True)
+                    return
+
+                self.members.append(btn_interaction.user.id)
+                member_mentions = ", ".join([f"<@{uid}>" for uid in self.members])
+                embed.description = (
+                    f"**Host:** <@{self.host_id}>\n"
+                    f"**Game:** `{selected_game}`\n"
+                    f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
+                    f"👥 **Squad Members:** {member_mentions}\n\n"
+                    f"📝 **Details:** {note_input}\n\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━\n"
+                    "Click the button below to join the squad!"
+                )
+                await btn_interaction.message.edit(embed=embed, view=self)
+                await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s `{selected_game}` squad!", ephemeral=True)
+
+        view = JoinSquadView(host_id=interaction.user.id)
+        content_msg = f"🎮 {role_ping} — {interaction.user.mention} is forming a **{selected_game}** squad!"
+        await interaction.response.send_message(
+            content=content_msg,
+            embed=embed,
+            view=view,
+            allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False),
+        )
+
+
 class UtilityCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
@@ -353,87 +456,11 @@ class UtilityCog(commands.Cog):
 
     @discord.slash_command(
         name="squad",
-        description="Post a Squad Finder LFG invitation for multiplayer games.",
+        description="Launch LFG Squad Creation form to recruit teammates.",
     )
-    async def squad_cmd(
-        self,
-        ctx: discord.ApplicationContext,
-        game: discord.Option(
-            str,
-            "Select game or choose 'Other'",
-            choices=[
-                "Grand Theft Auto (GTA V)",
-                "Valorant",
-                "Minecraft",
-                "Call of Duty (COD)",
-                "Apex Legends",
-                "Counter-Strike (CS2)",
-                "Rocket League",
-                "Overwatch 2",
-                "Fortnite",
-                "Other / Custom Game",
-            ],
-            required=True,
-        ),
-        party_size: discord.Option(int, "Total party size needed (default: 4)", required=False, default=4),
-        note: discord.Option(str, "Squad note or activity description", required=False, default="Looking for squad members!"),
-        custom_game: discord.Option(str, "If 'Other', specify game title here", required=False, default=None),
-    ) -> None:
-        """Create an interactive LFG Squad invitation card with role mentions."""
-        await ctx.defer(ephemeral=False)
-
-        selected_game = custom_game.strip() if (game == "Other / Custom Game" and custom_game) else game
-        role_ping = resolve_game_ping_role(ctx.guild, selected_game)
-
-        embed = discord.Embed(
-            title=f"🎮  Squad Request — {selected_game}",
-            description=(
-                f"**Host:** {ctx.author.mention}\n"
-                f"**Game:** `{selected_game}`\n"
-                f"**Party Size:** `1 / {party_size}` Players\n\n"
-                f"📝 **Details:** {note}\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━\n"
-                "Click the button below to join the squad!"
-            ),
-            colour=0x3498DB,
-            timestamp=datetime.utcnow(),
-        )
-        embed.set_footer(text="The Richmen's Estate · Squad Finder")
-        if ctx.author.display_avatar:
-            embed.set_thumbnail(url=ctx.author.display_avatar.url)
-
-        class JoinSquadView(discord.ui.View):
-            def __init__(self, host_id: int):
-                super().__init__(timeout=86400)
-                self.host_id = host_id
-                self.members = [host_id]
-
-            @discord.ui.button(label="Join Squad", style=discord.ButtonStyle.success, emoji="🎮")
-            async def join_callback(self, button: discord.ui.Button, interaction: discord.Interaction):
-                if interaction.user.id in self.members:
-                    await interaction.response.send_message("✅ You are already in this squad!", ephemeral=True)
-                    return
-                if len(self.members) >= party_size:
-                    await interaction.response.send_message("❌ Squad is already full!", ephemeral=True)
-                    return
-
-                self.members.append(interaction.user.id)
-                member_mentions = ", ".join([f"<@{uid}>" for uid in self.members])
-                embed.description = (
-                    f"**Host:** <@{self.host_id}>\n"
-                    f"**Game:** `{selected_game}`\n"
-                    f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
-                    f"👥 **Squad Members:** {member_mentions}\n\n"
-                    f"📝 **Details:** {note}\n\n"
-                    "━━━━━━━━━━━━━━━━━━━━━━\n"
-                    "Click the button below to join the squad!"
-                )
-                await interaction.message.edit(embed=embed, view=self)
-                await interaction.response.send_message(f"🎉 You joined {ctx.author.mention}'s `{selected_game}` squad!", ephemeral=True)
-
-        view = JoinSquadView(host_id=ctx.author.id)
-        content_msg = f"🎮 {role_ping} — {ctx.author.mention} is forming a **{selected_game}** squad!"
-        await ctx.respond(content=content_msg, embed=embed, view=view, allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False))
+    async def squad_cmd(self, ctx: discord.ApplicationContext) -> None:
+        """Open the interactive LFG Squad Creation Modal directly."""
+        await ctx.send_modal(SquadModal())
 
     # ── /stage & /qna ─────────────────────────────────────────
 
