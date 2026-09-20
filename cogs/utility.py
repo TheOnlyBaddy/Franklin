@@ -89,7 +89,7 @@ class SquadModal(discord.ui.Modal):
             discord.ui.InputText(
                 label="Total Party Size Needed",
                 placeholder="Number of players required (e.g. 4)",
-                default="4",
+                value="4",
                 required=False,
                 max_length=3,
             )
@@ -106,7 +106,7 @@ class SquadModal(discord.ui.Modal):
             discord.ui.InputText(
                 label="Squad Note / Activity Details",
                 placeholder="e.g. Competitive Ranked, need 2 players with mic!",
-                default="Looking for squad members!",
+                value="Looking for squad members!",
                 style=discord.InputTextStyle.long,
                 required=False,
                 max_length=500,
