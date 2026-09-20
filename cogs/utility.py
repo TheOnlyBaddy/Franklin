@@ -209,6 +209,26 @@ class SquadDetailsModal(discord.ui.Modal):
                 await btn_interaction.message.edit(content=new_content_msg, embed=embed, view=self)
                 await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s **{selected_game}** squad!", ephemeral=True)
 
+                # Update DB record
+                try:
+                    from database.db import get_session
+                    from database.models import SquadRequestData
+                    from sqlalchemy import select
+                    import json
+
+                    async with get_session() as session:
+                        res = await session.execute(
+                            select(SquadRequestData).where(SquadRequestData.message_id == btn_interaction.message.id)
+                        )
+                        squad_rec = res.scalar_one_or_none()
+                        if squad_rec:
+                            squad_rec.member_ids_json = json.dumps(self.members)
+                            if is_full:
+                                squad_rec.status = "FULL"
+                            await session.commit()
+                except Exception as e:
+                    log.warning(f"  ⚠️  Squad DB      : Could not update squad DB record — {e}")
+
                 # Send DM notification to the Host
                 try:
                     host_user = btn_interaction.guild.get_member(self.host_id) if btn_interaction.guild else None
@@ -237,12 +257,36 @@ class SquadDetailsModal(discord.ui.Modal):
         content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad with {all_initial_pings}!"
 
         # Send public LFG card into the channel
-        await interaction.channel.send(
+        lfg_msg = await interaction.channel.send(
             content=content_msg,
             embed=embed,
             view=view,
             allowed_mentions=discord.AllowedMentions(roles=True, users=True, everyone=False),
         )
+
+        # Save Squad Request to DB
+        try:
+            from database.db import get_session
+            from database.models import SquadRequestData
+            import json
+
+            async with get_session() as session:
+                new_squad_rec = SquadRequestData(
+                    guild_id=interaction.guild.id if interaction.guild else 0,
+                    channel_id=interaction.channel.id,
+                    message_id=lfg_msg.id,
+                    host_id=host.id,
+                    game_name=selected_game,
+                    party_size=party_size,
+                    details=note_text,
+                    status="FULL" if len(initial_member_ids) >= party_size else "OPEN",
+                    member_ids_json=json.dumps(initial_member_ids),
+                )
+                session.add(new_squad_rec)
+                await session.commit()
+                log.info(f"  🎮  Squad DB      : Saved squad request #{lfg_msg.id} for {selected_game} by @{host.name}")
+        except Exception as e:
+            log.warning(f"  ⚠️  Squad DB      : Could not save squad to DB — {e}")
 
         # Update control center message
         success_embed = discord.Embed(

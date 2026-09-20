@@ -756,6 +756,32 @@ class GiveawaySetupView(discord.ui.View):
                 "channel_id": target.id,
             }
 
+            # Save Giveaway to DB
+            try:
+                from database.db import get_session
+                from database.models import GiveawayData
+
+                ends_dt = datetime.fromtimestamp(end_ts, tz=timezone.utc)
+                async with get_session() as session:
+                    gw_rec = GiveawayData(
+                        guild_id=interaction.guild.id if interaction.guild else 0,
+                        channel_id=target.id,
+                        message_id=msg.id,
+                        host_id=interaction.user.id,
+                        prize=self.config_data.prize,
+                        description=self.config_data.description,
+                        winner_count=self.config_data.winner_count,
+                        ends_at=ends_dt,
+                        status="ACTIVE",
+                        entrant_ids_json="[]",
+                        winner_ids_json="[]",
+                    )
+                    session.add(gw_rec)
+                    await session.commit()
+                    log.info(f"  🎁  Giveaway DB   : Saved giveaway #{msg.id} ('{self.config_data.prize}') to DB")
+            except Exception as e:
+                log.warning(f"  ⚠️  Giveaway DB   : Could not save giveaway to DB — {e}")
+
             await interaction.followup.send(f"✅ **Giveaway Successfully Launched in {target.mention}!**", ephemeral=True)
 
             self.cog.bot.loop.create_task(

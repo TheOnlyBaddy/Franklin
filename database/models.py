@@ -347,3 +347,65 @@ class GearReaction(Base):
 
     def __repr__(self) -> str:
         return f"<GearReaction msg={self.product_message_id} user={self.user_id} type={self.reaction_type}>"
+
+
+# ── Active & Concluded Giveaways ──────────────────────────────────
+class GiveawayData(Base):
+    __tablename__ = "giveaways"
+
+    id: Mapped[int]                 = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]           = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    message_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    host_id: Mapped[int]            = mapped_column(BigInteger, nullable=False)
+    prize: Mapped[str]              = mapped_column(String(256), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    winner_count: Mapped[int]       = mapped_column(Integer, default=1, nullable=False)
+    ends_at: Mapped[datetime]       = mapped_column(DateTime, nullable=False, index=True)
+    status: Mapped[str]             = mapped_column(String(32), default="ACTIVE", nullable=False, index=True)  # ACTIVE | CONCLUDED | CANCELLED
+    entrant_ids_json: Mapped[str]   = mapped_column(Text, default="[]", nullable=False)
+    winner_ids_json: Mapped[str]    = mapped_column(Text, default="[]", nullable=False)
+    created_at: Mapped[datetime]    = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<GiveawayData msg={self.message_id} prize='{self.prize}' status='{self.status}'>"
+
+
+# ── Squad Requests & LFG Sessions ──────────────────────────────
+class SquadRequestData(Base):
+    __tablename__ = "squad_requests"
+
+    id: Mapped[int]                 = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]           = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    message_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    host_id: Mapped[int]            = mapped_column(BigInteger, nullable=False, index=True)
+    game_name: Mapped[str]          = mapped_column(String(128), nullable=False)
+    party_size: Mapped[int]         = mapped_column(Integer, default=5, nullable=False)
+    details: Mapped[str | None]     = mapped_column(Text, nullable=True)
+    status: Mapped[str]             = mapped_column(String(32), default="OPEN", nullable=False, index=True)  # OPEN | FULL | CANCELLED
+    member_ids_json: Mapped[str]    = mapped_column(Text, default="[]", nullable=False)
+    created_at: Mapped[datetime]    = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<SquadRequestData msg={self.message_id} game='{self.game_name}' status='{self.status}'>"
+
+
+# ── Server Announcements & Estate News Ledger ───────────────────
+class AnnouncementRecord(Base):
+    __tablename__ = "announcements_record"
+
+    id: Mapped[int]                 = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]           = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    message_id: Mapped[int | None]  = mapped_column(BigInteger, nullable=True, index=True)
+    author_id: Mapped[int]          = mapped_column(BigInteger, nullable=False, index=True)
+    category: Mapped[str]           = mapped_column(String(32), default="ANNOUNCEMENT", nullable=False)  # ANNOUNCEMENT | ESTATE_NEWS
+    title: Mapped[str]              = mapped_column(String(256), nullable=False)
+    content: Mapped[str]            = mapped_column(Text, nullable=False)
+    image_url: Mapped[str | None]   = mapped_column(Text, nullable=True)
+    pings: Mapped[str | None]       = mapped_column(String(256), nullable=True)
+    created_at: Mapped[datetime]    = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<AnnouncementRecord id={self.id} title='{self.title}' category='{self.category}'>"
