@@ -135,7 +135,11 @@ class SquadDetailsModal(discord.ui.Modal):
             if m.id not in initial_member_ids:
                 initial_member_ids.append(m.id)
 
-        initial_mentions_str = ", ".join([f"<@{uid}>" for uid in initial_member_ids])
+        initial_lines = [
+            f"{idx}. <@{uid}>" + (" *(Host)*" if uid == host.id else "")
+            for idx, uid in enumerate(initial_member_ids, 1)
+        ]
+        initial_list_str = "\n".join(initial_lines)
 
         embed = discord.Embed(
             title=f"🎮  Squad Request — {selected_game}",
@@ -143,7 +147,7 @@ class SquadDetailsModal(discord.ui.Modal):
                 f"**Host:** {host.mention}\n"
                 f"**Game:** `{selected_game}`\n"
                 f"**Party Size:** `{len(initial_member_ids)} / {party_size}` Players\n\n"
-                f"👥 **Current Teammates:** {initial_mentions_str}\n\n"
+                f"👥 **Current Teammates:**\n{initial_list_str}\n\n"
                 f"📝 **Details:** {note_text}\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Click the button below to join the squad!"
@@ -171,12 +175,16 @@ class SquadDetailsModal(discord.ui.Modal):
                     return
 
                 self.members.append(btn_interaction.user.id)
-                member_mentions = ", ".join([f"<@{uid}>" for uid in self.members])
+                member_lines = [
+                    f"{idx}. <@{uid}>" + (" *(Host)*" if uid == self.host_id else "")
+                    for idx, uid in enumerate(self.members, 1)
+                ]
+                member_list_str = "\n".join(member_lines)
                 embed.description = (
                     f"**Host:** <@{self.host_id}>\n"
                     f"**Game:** `{selected_game}`\n"
                     f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
-                    f"👥 **Current Teammates:** {member_mentions}\n\n"
+                    f"👥 **Current Teammates:**\n{member_list_str}\n\n"
                     f"📝 **Details:** {note_text}\n\n"
                     "━━━━━━━━━━━━━━━━━━━━━━\n"
                     "Click the button below to join the squad!"
@@ -300,7 +308,11 @@ class SquadSetupView(discord.ui.View):
         )
 
         all_initial = [self.config.host] + [m for m in self.config.tagged_members if m.id != self.config.host.id]
-        teammates_str = ", ".join([m.mention for m in all_initial])
+        preview_lines = [
+            f"{idx}. {m.mention}" + (" *(Host)*" if m.id == self.config.host.id else "")
+            for idx, m in enumerate(all_initial, 1)
+        ]
+        preview_list_str = "\n".join(preview_lines)
 
         embed = discord.Embed(
             title=f"🎮  Squad Request — {selected_game}",
@@ -308,7 +320,7 @@ class SquadSetupView(discord.ui.View):
                 f"**Host:** {self.config.host.mention}\n"
                 f"**Game:** `{selected_game}`\n"
                 f"**Party Size:** `{len(all_initial)} / {self.config.party_size}` Players\n\n"
-                f"👥 **Current Teammates:** {teammates_str}\n\n"
+                f"👥 **Current Teammates:**\n{preview_list_str}\n\n"
                 f"📝 **Details:** {self.config.note}\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Click the button below to join the squad!"
