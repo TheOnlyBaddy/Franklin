@@ -126,18 +126,24 @@ class SquadDetailsModal(discord.ui.Modal):
         selected_game = self.config.effective_game
         role_ping = resolve_game_ping_role(interaction.guild, selected_game)
         tagged_pings = " ".join([m.mention for m in self.config.tagged_members])
-        invited_line = f"📣 **Invited Teammates:** {tagged_pings}\n\n" if tagged_pings else ""
         party_size = self.config.party_size
         note_text = self.config.note
         host = self.config.host
+
+        initial_member_ids = [host.id]
+        for m in self.config.tagged_members:
+            if m.id not in initial_member_ids:
+                initial_member_ids.append(m.id)
+
+        initial_mentions_str = ", ".join([f"<@{uid}>" for uid in initial_member_ids])
 
         embed = discord.Embed(
             title=f"🎮  Squad Request — {selected_game}",
             description=(
                 f"**Host:** {host.mention}\n"
                 f"**Game:** `{selected_game}`\n"
-                f"**Party Size:** `1 / {party_size}` Players\n\n"
-                f"{invited_line}"
+                f"**Party Size:** `{len(initial_member_ids)} / {party_size}` Players\n\n"
+                f"👥 **Current Teammates:** {initial_mentions_str}\n\n"
                 f"📝 **Details:** {note_text}\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Click the button below to join the squad!"
@@ -150,10 +156,10 @@ class SquadDetailsModal(discord.ui.Modal):
             embed.set_thumbnail(url=host.display_avatar.url)
 
         class JoinSquadView(discord.ui.View):
-            def __init__(self, host_id: int):
+            def __init__(self, host_id: int, initial_ids: list[int]):
                 super().__init__(timeout=86400)
                 self.host_id = host_id
-                self.members = [host_id]
+                self.members = list(initial_ids)
 
             @discord.ui.button(label="Join Squad", style=discord.ButtonStyle.success, emoji="🎮")
             async def join_callback(self, button: discord.ui.Button, btn_interaction: discord.Interaction):
@@ -170,8 +176,7 @@ class SquadDetailsModal(discord.ui.Modal):
                     f"**Host:** <@{self.host_id}>\n"
                     f"**Game:** `{selected_game}`\n"
                     f"**Party Size:** `{len(self.members)} / {party_size}` Players\n\n"
-                    f"👥 **Squad Members:** {member_mentions}\n\n"
-                    f"{invited_line}"
+                    f"👥 **Current Teammates:** {member_mentions}\n\n"
                     f"📝 **Details:** {note_text}\n\n"
                     "━━━━━━━━━━━━━━━━━━━━━━\n"
                     "Click the button below to join the squad!"
@@ -179,9 +184,9 @@ class SquadDetailsModal(discord.ui.Modal):
                 await btn_interaction.message.edit(embed=embed, view=self)
                 await btn_interaction.response.send_message(f"🎉 You joined <@{self.host_id}>'s `{selected_game}` squad!", ephemeral=True)
 
-        view = JoinSquadView(host_id=host.id)
+        view = JoinSquadView(host_id=host.id, initial_ids=initial_member_ids)
         if tagged_pings:
-            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad! Inviting: {tagged_pings}"
+            content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad with {tagged_pings}!"
         else:
             content_msg = f"🎮 {role_ping} — {host.mention} is forming a **{selected_game}** squad!"
 
@@ -294,15 +299,16 @@ class SquadSetupView(discord.ui.View):
             f"**Tagged Teammates:** {tagged_pings if tagged_pings else 'None'}"
         )
 
-        invited_line = f"📣 **Invited Teammates:** {tagged_pings}\n\n" if tagged_pings else ""
+        all_initial = [self.config.host] + [m for m in self.config.tagged_members if m.id != self.config.host.id]
+        teammates_str = ", ".join([m.mention for m in all_initial])
 
         embed = discord.Embed(
             title=f"🎮  Squad Request — {selected_game}",
             description=(
                 f"**Host:** {self.config.host.mention}\n"
                 f"**Game:** `{selected_game}`\n"
-                f"**Party Size:** `1 / {self.config.party_size}` Players\n\n"
-                f"{invited_line}"
+                f"**Party Size:** `{len(all_initial)} / {self.config.party_size}` Players\n\n"
+                f"👥 **Current Teammates:** {teammates_str}\n\n"
                 f"📝 **Details:** {self.config.note}\n\n"
                 "━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Click the button below to join the squad!"
