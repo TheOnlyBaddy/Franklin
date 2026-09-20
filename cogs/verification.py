@@ -148,6 +148,21 @@ class VerifyButton(discord.ui.View):
         claim_ch = guild.get_channel(Channels.CLAIM_STATUS)
         claim_mention = claim_ch.mention if claim_ch else "💎・claim-your-status"
 
+        # Save VerifiedMember to DB
+        try:
+            from database.db import get_session
+            from database.models import VerifiedMember
+
+            async with get_session() as session:
+                v_rec = VerifiedMember(
+                    guild_id=guild.id,
+                    user_id=member.id,
+                )
+                session.add(v_rec)
+                await session.commit()
+        except Exception as e:
+            log.warning(f"  ⚠️  Verify DB     : Could not save verified member to DB — {e}")
+
         await interaction.followup.send(
             f"✅ You have been verified. Welcome to The Richmen's Estate — the doors are open.\n\n"
             f"⚠️ **Don't forget to claim your status in {claim_mention} as they are important too!**",

@@ -427,3 +427,75 @@ class TicketRecord(Base):
 
     def __repr__(self) -> str:
         return f"<TicketRecord thread={self.thread_id} user={self.user_id} status='{self.status}'>"
+
+
+# ── AFK Member Status Persistence ────────────────────────────────
+class UserAFK(Base):
+    __tablename__ = "afk_status"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    reason: Mapped[str]          = mapped_column(String(256), default="AFK", nullable=False)
+    afk_since: Mapped[datetime]  = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "user_id", name="uq_afk_user_guild"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<UserAFK user={self.user_id} reason='{self.reason}'>"
+
+
+# ── Starboard Entries ───────────────────────────────────────────
+class StarboardEntry(Base):
+    __tablename__ = "starboard_entries"
+
+    id: Mapped[int]               = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    orig_message_id: Mapped[int]  = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    star_message_id: Mapped[int]  = mapped_column(BigInteger, nullable=False, index=True)
+    author_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    star_count: Mapped[int]       = mapped_column(Integer, default=1, nullable=False)
+    created_at: Mapped[datetime]  = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<StarboardEntry orig={self.orig_message_id} star_msg={self.star_message_id} count={self.star_count}>"
+
+
+# ── Member Daily Message Streaks ──────────────────────────────────
+class UserStreak(Base):
+    __tablename__ = "user_streaks"
+
+    id: Mapped[int]               = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]          = mapped_column(BigInteger, nullable=False, index=True)
+    current_streak: Mapped[int]   = mapped_column(Integer, default=0, nullable=False)
+    max_streak: Mapped[int]       = mapped_column(Integer, default=0, nullable=False)
+    last_date_str: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    today_claimed: Mapped[bool]   = mapped_column(Boolean, default=False, nullable=False)
+    updated_at: Mapped[datetime]  = mapped_column(DateTime, default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "user_id", name="uq_streak_user_guild"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<UserStreak user={self.user_id} streak={self.current_streak}>"
+
+
+# ── Verified Members Ledger ─────────────────────────────────────
+class VerifiedMember(Base):
+    __tablename__ = "verified_members"
+
+    id: Mapped[int]               = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]          = mapped_column(BigInteger, nullable=False, index=True)
+    verified_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "user_id", name="uq_verified_user_guild"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<VerifiedMember user={self.user_id} verified_at={self.verified_at}>"
