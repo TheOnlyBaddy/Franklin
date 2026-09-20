@@ -552,21 +552,6 @@ class AdminCog(commands.Cog):
             msg = await response.original_response()
             setup_view.message = msg
 
-    @discord.slash_command(
-        name="news",
-        description="Compose and post news or announcements in the current or target channel. Soldier+ only.",
-        default_member_permissions=discord.Permissions(mention_everyone=True),
-    )
-    @is_staff()
-    async def news_cmd(
-        self,
-        ctx: discord.ApplicationContext,
-        target_channel: discord.Option(discord.TextChannel, "Target channel to post news (default: current channel)", required=False, default=None),
-        image: discord.Option(discord.Attachment, "Image or banner attachment (optional)", required=False, default=None),
-    ) -> None:
-        """Compose and post news or announcements in current or specified channel."""
-        await self.announce(ctx, target_channel=target_channel, image=image)
-
     # ── /lock ─────────────────────────────────────────────────
 
     @discord.slash_command(
