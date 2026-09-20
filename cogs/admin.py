@@ -444,9 +444,31 @@ class AnnouncementSetupView(discord.ui.View):
             if file:
                 kwargs["file"] = file
 
-            await target.send(**kwargs)
+            pub_msg = await target.send(**kwargs)
             await interaction.followup.send(f"✅ Announcement posted successfully to {target.mention}!", ephemeral=True)
             log.info(f"  🛠️  Staff Action    : @{interaction.user.name} posted announcement to #{target.name}: '{self.config_data.title}'")
+
+            # Save AnnouncementRecord to DB
+            try:
+                from database.db import get_session
+                from database.models import AnnouncementRecord
+
+                async with get_session() as session:
+                    ann_rec = AnnouncementRecord(
+                        guild_id=interaction.guild.id if interaction.guild else 0,
+                        channel_id=target.id,
+                        message_id=pub_msg.id,
+                        author_id=interaction.user.id,
+                        category="ANNOUNCEMENT",
+                        title=self.config_data.title,
+                        content=self.config_data.content or "",
+                        image_url=self.config_data.image_url,
+                        pings=content,
+                    )
+                    session.add(ann_rec)
+                    await session.commit()
+            except Exception as e:
+                log.warning(f"  ⚠️  Staff Action    : Could not save announcement record to DB — {e}")
 
             # Disable controls on main setup view
             self.disable_all_items()

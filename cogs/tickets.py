@@ -100,6 +100,24 @@ async def create_support_ticket(interaction: discord.Interaction) -> None:
         log_embed.set_footer(text="The Richmen's · Est. 2024")
         await log_channel.send(embed=log_embed)
 
+    # Save TicketRecord to DB
+    try:
+        from database.db import get_session
+        from database.models import TicketRecord
+
+        async with get_session() as session:
+            t_rec = TicketRecord(
+                guild_id=guild.id,
+                channel_id=channel.id,
+                thread_id=thread.id,
+                user_id=member.id,
+                status="OPEN",
+            )
+            session.add(t_rec)
+            await session.commit()
+    except Exception as e:
+        log.warning(f"  ⚠️  Ticket DB     : Could not save ticket to DB — {e}")
+
     await interaction.followup.send(
         f"✅ Your ticket has been opened: {thread.mention}",
         ephemeral=True,

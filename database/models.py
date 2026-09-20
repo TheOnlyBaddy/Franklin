@@ -409,3 +409,21 @@ class AnnouncementRecord(Base):
 
     def __repr__(self) -> str:
         return f"<AnnouncementRecord id={self.id} title='{self.title}' category='{self.category}'>"
+
+
+# ── Concierge Support Tickets ──────────────────────────────────
+class TicketRecord(Base):
+    __tablename__ = "tickets"
+
+    id: Mapped[int]                 = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]           = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    thread_id: Mapped[int]          = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    user_id: Mapped[int]            = mapped_column(BigInteger, nullable=False, index=True)
+    status: Mapped[str]             = mapped_column(String(32), default="OPEN", nullable=False, index=True)  # OPEN | CLOSED
+    closed_by_id: Mapped[int | None]= mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime]    = mapped_column(DateTime, default=func.now(), nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    def __repr__(self) -> str:
+        return f"<TicketRecord thread={self.thread_id} user={self.user_id} status='{self.status}'>"
