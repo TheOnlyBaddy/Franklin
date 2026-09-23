@@ -571,7 +571,7 @@ class ArchitectBot(discord.Bot):
             return
         cmd_name = getattr(ctx.command, "qualified_name", str(ctx.command))
         vc = getattr(ctx.author, "voice", None)
-        if vc and vc.channel and (isinstance(ctx.channel, discord.VoiceChannel) or cmd_name in ("play", "music", "records", "record", "tts", "radio")):
+        if vc and vc.channel and (isinstance(ctx.channel, discord.VoiceChannel) or any(kw in cmd_name for kw in ("play", "music", "records", "record", "tts", "radio"))):
             channel_name = vc.channel.name
         else:
             channel_name = getattr(ctx.channel, "name", "DM")
@@ -661,7 +661,7 @@ class ArchitectBot(discord.Bot):
                 )
                 log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for live status telemetry")
             elif isinstance(original_error, ChannelRestrictionError):
-                if cmd_name == "tts":
+                if cmd_name.startswith("tts"):
                     embed = discord.Embed(
                         title="🗣️  TTS Command Restricted",
                         description="The **`/tts`** command can only be used inside **Voice Channel text chats** while connected to voice.",
@@ -921,7 +921,7 @@ async def main() -> None:
             raise ChannelRestrictionError()
 
         # 3. /tts (Text-to-Speech): Strictly restricted to Voice Channel text chats
-        if cmd_name == "tts":
+        if cmd_name.startswith("tts"):
             if isinstance(ctx.channel, discord.VoiceChannel):
                 return True
             raise ChannelRestrictionError()
