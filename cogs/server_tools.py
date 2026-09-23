@@ -307,12 +307,16 @@ class ServerToolsCog(commands.Cog):
                 ch = member.guild.get_channel(CH_INCIDENT_LOGS)
                 if ch:
                     act_emoji = "👢" if cfg.age_action == "KICK" else ("🔨" if cfg.age_action == "BAN" else "⚠️")
+                    has_custom_avatar = member.avatar is not None
+                    avatar_str = "🟢 Custom Avatar" if has_custom_avatar else "⚠️ Default Avatar (No Custom Profile Picture)"
+
                     embed = discord.Embed(
-                        title=f"{act_emoji}  Account Age Security Action",
+                        title=f"{act_emoji}  Account Security & Alt Risk Flag",
                         description=(
                             f"**User:** {member.mention} (`{member.id}`)\n"
                             f"**Account Created:** <t:{int(created_at.timestamp())}:R> ({account_age_days} days ago)\n"
                             f"**Required Minimum:** `{cfg.min_account_age_days} days`\n"
+                            f"**Profile Status:** {avatar_str}\n"
                             f"**Action Taken:** `{cfg.age_action}`"
                         ),
                         colour=0xE67E22 if cfg.age_action == "FLAG" else 0xE74C3C,
