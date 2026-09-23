@@ -1,0 +1,548 @@
+# ============================================================
+#  THE ARCHITECT BOT — cogs/automod.py
+#  Advanced Auto-Mod, Warn Escalation, TempBans, ModStats & Shadowmute
+# ============================================================
+
+import logging
+import asyncio
+import re
+from datetime import datetime, timezone, timedelta
+from collections import deque
+import discord
+from discord.ext import commands, tasks
+from sqlalchemy import select, func
+
+import config
+from config import Channels
+from database.db import get_session
+from database.models import (
+    AutoModConfig, TempBanRecord, Warning, ModerationAction, TicketRecord
+)
+from utils.checks import is_staff, is_moderator, is_godfather
+from utils.embeds import permission_denied_embed
+
+log = logging.getLogger("architect.automod")
+
+CH_INCIDENT_LOGS = Channels.INCIDENT_LOGS
+
+# Regex for zalgo / combining unicode noise & zero-width characters
+ZALGO_REGEX = re.compile(r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f\u200b-\u200f\u202a-\u202e]")
+
+
+def parse_duration(duration_str: str) -> timedelta | None:
+    """Parse time string like 10m, 2h, 7d into timedelta."""
+    unit = duration_str[-1].lower()
+    try:
+        val = int(duration_str[:-1])
+    except ValueError:
+        return None
+
+    if unit == "m":
+        return timedelta(minutes=val)
+    elif unit == "h":
+        return timedelta(hours=val)
+    elif unit == "d":
+        return timedelta(days=val)
+    return None
+
+
+class AutoModCog(commands.Cog):
+
+    def __init__(self, bot: discord.Bot):
+        self.bot = bot
+        # Per-user message history for repeat spam detection: dict[user_id, deque[(datetime, msg_content)]]
+        self._user_msg_history: dict[int, deque] = {}
+        self.temp_ban_checker.start()
+
+    def cog_unload(self):
+        self.temp_ban_checker.cancel()
+
+    async def _get_automod_config(self, guild_id: int) -> AutoModConfig:
+        """Fetch or initialize AutoModConfig for a guild."""
+        async with await get_session() as session:
+            result = await session.execute(
+                select(AutoModConfig).where(AutoModConfig.guild_id == guild_id)
+            )
+            cfg = result.scalar_one_or_none()
+            if not cfg:
+                cfg = AutoModConfig(
+                    guild_id=guild_id,
+                    mention_limit=5,
+                    caps_percentage=70,
+                    repeat_spam_limit=3,
+                    zalgo_filter_enabled=True,
+                    warn_escalation_enabled=True,
+                )
+                session.add(cfg)
+                await session.commit()
+                await session.refresh(cfg)
+            return cfg
+
+    # ── TempBan Expiration Loop ────────────────────────────────
+
+    @tasks.loop(seconds=60)
+    async def temp_ban_checker(self):
+        """Background task checking for expired temporary bans and unbanning users."""
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        try:
+            async with await get_session() as session:
+                res = await session.execute(
+                    select(TempBanRecord).where(
+                        TempBanRecord.active == True,
+                        TempBanRecord.unban_at <= now_utc
+                    )
+                )
+                expired_bans = res.scalars().all()
+
+                for record in expired_bans:
+                    guild = self.bot.get_guild(record.guild_id)
+                    if guild:
+                        try:
+                            user = await self.bot.fetch_user(record.user_id)
+                            await guild.unban(user, reason=f"Auto-TempBan Expired (Original: {record.reason})")
+                            log.info(f"  🔓 TempBan Expired: Unbanned {user} ({user.id}) in {guild.name}")
+
+                            # Dispatch notice to incident log
+                            ch = guild.get_channel(CH_INCIDENT_LOGS)
+                            if ch:
+                                embed = discord.Embed(
+                                    title="🔓  TEMPORARY BAN EXPIRED",
+                                    description=(
+                                        f"**User:** {user.mention} (`{user.id}`)\n"
+                                        f"**Original Reason:** {record.reason}\n"
+                                        f"**Status:** Unbanned automatically by TempBan Scheduler"
+                                    ),
+                                    colour=0x2ECC71,
+                                    timestamp=datetime.utcnow(),
+                                )
+                                await ch.send(embed=embed)
+                        except Exception as e:
+                            log.error(f"Failed to unban user {record.user_id} in {guild.name}: {e}")
+
+                    record.active = False
+
+                if expired_bans:
+                    await session.commit()
+        except Exception as e:
+            log.error(f"Error in temp_ban_checker loop: {e}")
+
+    @temp_ban_checker.before_loop
+    async def before_temp_ban_checker(self):
+        await self.bot.wait_until_ready()
+
+    # ── Auto-Mod Message Listener ──────────────────────────────
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        if not message.guild or message.author.bot:
+            return
+
+        # Skip staff members from auto-mod checks
+        if isinstance(message.author, discord.Member):
+            if any(r.name in {"The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Dot"} for r in message.author.roles):
+                return
+
+        cfg = await self._get_automod_config(message.guild.id)
+        now = datetime.now(timezone.utc)
+
+        # 1. MENTION SPAM CHECK
+        if cfg.mention_limit > 0:
+            total_mentions = len(message.mentions) + len(message.role_mentions)
+            if total_mentions >= cfg.mention_limit:
+                try:
+                    await message.delete()
+                    if isinstance(message.author, discord.Member):
+                        await message.author.timeout(until=timedelta(minutes=15), reason=f"AutoMod: Mention Spam ({total_mentions} mentions)")
+                    log.warning(f"AutoMod Mention Spam: {message.author} deleted in #{message.channel.name}")
+
+                    ch = message.guild.get_channel(CH_INCIDENT_LOGS)
+                    if ch:
+                        embed = discord.Embed(
+                            title="🛡️ AutoMod: Mention Spam Detected",
+                            description=f"**User:** {message.author.mention}\n**Mentions:** `{total_mentions}`\n**Action:** Message deleted & 15m Timeout",
+                            colour=0xE74C3C,
+                            timestamp=datetime.utcnow(),
+                        )
+                        await ch.send(embed=embed)
+                    return
+                except Exception as e:
+                    log.error(f"Failed to execute mention spam protection: {e}")
+
+        # 2. CAPS SPAM CHECK
+        if cfg.caps_percentage > 0 and len(message.content) >= 10:
+            letters = [c for c in message.content if c.isalpha()]
+            if letters:
+                caps = [c for c in letters if c.isupper()]
+                caps_pct = (len(caps) / len(letters)) * 100
+                if caps_pct >= cfg.caps_percentage:
+                    try:
+                        await message.delete()
+                        await message.channel.send(f"⚠️ {message.author.mention}, please avoid excessive CAPITAL LETTERS.", delete_after=6)
+                        log.info(f"AutoMod Caps Spam: {message.author} ({caps_pct:.1f}% caps)")
+                        return
+                    except Exception as e:
+                        log.error(f"Failed to execute caps spam protection: {e}")
+
+        # 3. REPEATED TEXT SPAM CHECK
+        if cfg.repeat_spam_limit > 0 and message.content:
+            uid = message.author.id
+            if uid not in self._user_msg_history:
+                self._user_msg_history[uid] = deque()
+
+            history = self._user_msg_history[uid]
+            history.append((now, message.content.strip().lower()))
+
+            # Clean entries older than 10 seconds
+            cutoff = now - timedelta(seconds=10)
+            while history and history[0][0] < cutoff:
+                history.popleft()
+
+            # Check matching identical messages
+            same_msgs = [text for _, text in history if text == message.content.strip().lower()]
+            if len(same_msgs) >= cfg.repeat_spam_limit:
+                try:
+                    await message.delete()
+                    if isinstance(message.author, discord.Member):
+                        await message.author.timeout(until=timedelta(minutes=30), reason="AutoMod: Repeated Text Spam")
+                    log.warning(f"AutoMod Repeat Spam: {message.author} deleted in #{message.channel.name}")
+
+                    ch = message.guild.get_channel(CH_INCIDENT_LOGS)
+                    if ch:
+                        embed = discord.Embed(
+                            title="🛡️ AutoMod: Repeated Text Spam Detected",
+                            description=f"**User:** {message.author.mention}\n**Repeats:** `{len(same_msgs)} times in 10s`\n**Action:** Message deleted & 30m Timeout",
+                            colour=0xE74C3C,
+                            timestamp=datetime.utcnow(),
+                        )
+                        await ch.send(embed=embed)
+                    return
+                except Exception as e:
+                    log.error(f"Failed to execute repeat spam protection: {e}")
+
+        # 4. ZALGO / INVISIBLE CHARACTER FILTER
+        if cfg.zalgo_filter_enabled and message.content:
+            if ZALGO_REGEX.search(message.content):
+                try:
+                    await message.delete()
+                    await message.channel.send(f"⚠️ {message.author.mention}, zero-width or Zalgo characters are not allowed.", delete_after=6)
+                    log.info(f"AutoMod Zalgo Filter: Deleted message from {message.author}")
+                    return
+                except Exception as e:
+                    log.error(f"Failed to execute Zalgo filter: {e}")
+
+    # ── Slash Commands ─────────────────────────────────────────
+
+    automod_group = discord.SlashCommandGroup(
+        "automod",
+        "Configure automated spam filters and warning escalation.",
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
+
+    @automod_group.command(name="status", description="View active AutoMod spam filters and escalation rules.")
+    async def automod_status(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=True)
+        cfg = await self._get_automod_config(ctx.guild.id)
+
+        mentions_str = f"`{cfg.mention_limit}+ mentions`" if cfg.mention_limit > 0 else "🔴 Disabled"
+        caps_str = f"`>{cfg.caps_percentage}% uppercase`" if cfg.caps_percentage > 0 else "🔴 Disabled"
+        repeat_str = f"`{cfg.repeat_spam_limit}+ identical msgs in 10s`" if cfg.repeat_spam_limit > 0 else "🔴 Disabled"
+        zalgo_str = "🟢 Enabled" if cfg.zalgo_filter_enabled else "🔴 Disabled"
+        escalation_str = "🟢 Enabled (3w=1h, 5w=24h, 7w=Kick, 10w=Ban)" if cfg.warn_escalation_enabled else "🔴 Disabled"
+
+        embed = discord.Embed(
+            title="🛡️  AUTOMOD & SPAM DEFENSE CONTROL CENTER",
+            colour=0xC9A84C,
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.add_field(name="Mention Spam Filter", value=mentions_str, inline=True)
+        embed.add_field(name="Caps Spam Filter", value=caps_str, inline=True)
+        embed.add_field(name="Repeat Spam Filter", value=repeat_str, inline=True)
+        embed.add_field(name="Zalgo / Unicode Noise", value=zalgo_str, inline=True)
+        embed.add_field(name="Warn Escalation Matrix", value=escalation_str, inline=False)
+
+        embed.set_footer(text="The Richmen's Estate · AutoMod Engine")
+        await ctx.respond(embed=embed, ephemeral=True)
+
+    @automod_group.command(name="config", description="Configure AutoMod filter thresholds and toggles.")
+    async def automod_config(
+        self,
+        ctx: discord.ApplicationContext,
+        mention_limit: discord.Option(int, "Max allowed mentions in single msg (0 to disable)", min_value=0, max_value=20, required=True),
+        caps_percentage: discord.Option(int, "Max allowed CAPS percentage (0 to disable, e.g. 70)", min_value=0, max_value=100, required=True),
+        repeat_spam_limit: discord.Option(int, "Max identical messages in 10s (0 to disable, e.g. 3)", min_value=0, max_value=10, required=True),
+        enable_zalgo_filter: discord.Option(bool, "Enable Zalgo / Zero-width character filter", required=True),
+        enable_warn_escalation: discord.Option(bool, "Enable automated warning escalation matrix", required=True),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        async with await get_session() as session:
+            res = await session.execute(
+                select(AutoModConfig).where(AutoModConfig.guild_id == ctx.guild.id)
+            )
+            cfg = res.scalar_one_or_none()
+            if not cfg:
+                cfg = AutoModConfig(guild_id=ctx.guild.id)
+                session.add(cfg)
+
+            cfg.mention_limit = mention_limit
+            cfg.caps_percentage = caps_percentage
+            cfg.repeat_spam_limit = repeat_spam_limit
+            cfg.zalgo_filter_enabled = enable_zalgo_filter
+            cfg.warn_escalation_enabled = enable_warn_escalation
+            await session.commit()
+
+        embed = discord.Embed(
+            title="✅ AutoMod Settings Updated",
+            description=(
+                f"• **Mention Limit:** `{mention_limit}`\n"
+                f"• **Caps Threshold:** `{caps_percentage}%`\n"
+                f"• **Repeat Limit:** `{repeat_spam_limit}`\n"
+                f"• **Zalgo Filter:** `{enable_zalgo_filter}`\n"
+                f"• **Warn Escalation:** `{enable_warn_escalation}`"
+            ),
+            colour=0x2ECC71,
+        )
+        await ctx.respond(embed=embed, ephemeral=True)
+
+    # ── /tempban Command ───────────────────────────────────────
+
+    @discord.slash_command(
+        name="tempban",
+        description="Temporarily ban a user for a specific duration (e.g. 10m, 2h, 7d). Staff only.",
+        default_member_permissions=discord.Permissions(ban_members=True),
+    )
+    async def tempban(
+        self,
+        ctx: discord.ApplicationContext,
+        member: discord.Option(discord.Member, "Member to temporarily ban", required=True),
+        duration: discord.Option(str, "Ban duration: 10m, 2h, 7d, etc.", required=True),
+        reason: discord.Option(str, "Reason for temporary ban", required=False, default="Temporary ban by staff"),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+
+        if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Dot"} for r in ctx.author.roles):
+            embed = permission_denied_embed(
+                command_name="tempban",
+                required_rank="Lawyer or above (Staff)",
+                member=ctx.author,
+                eligible_ranks=["The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Dot"],
+            )
+            await ctx.respond(embed=embed, ephemeral=True)
+            return
+
+        delta = parse_duration(duration)
+        if not delta:
+            await ctx.respond("❌ Invalid duration format! Use e.g. `30m` (30 minutes), `12h` (12 hours), `7d` (7 days).", ephemeral=True)
+            return
+
+        unban_time = datetime.now(timezone.utc).replace(tzinfo=None) + delta
+        unban_ts = int(unban_time.replace(tzinfo=timezone.utc).timestamp())
+
+        # Save record in database
+        async with await get_session() as session:
+            record = TempBanRecord(
+                guild_id=ctx.guild.id,
+                user_id=member.id,
+                moderator_id=ctx.author.id,
+                reason=reason,
+                unban_at=unban_time,
+                active=True,
+            )
+            session.add(record)
+            await session.commit()
+
+        # Send DM notice & Ban
+        try:
+            await member.send(f"⛔ You have been temporarily banned from **{ctx.guild.name}** for **{duration}**.\n**Reason:** {reason}\n**Unban Time:** <t:{unban_ts}:F>")
+        except Exception:
+            pass
+
+        try:
+            await member.ban(reason=f"TempBan ({duration}) by {ctx.author}: {reason}", delete_message_days=1)
+        except Exception as e:
+            await ctx.respond(f"❌ Failed to ban member: {e}", ephemeral=True)
+            return
+
+        embed = discord.Embed(
+            title="🔨  TEMPORARY BAN ISSUED",
+            description=(
+                f"**Target:** {member.mention} (`{member.id}`)\n"
+                f"**Duration:** `{duration}` (Unbans <t:{unban_ts}:R>)\n"
+                f"**Reason:** {reason}\n"
+                f"**Moderator:** {ctx.author.mention}"
+            ),
+            colour=0xE74C3C,
+            timestamp=datetime.utcnow(),
+        )
+        await ctx.respond(embed=embed, ephemeral=True)
+
+        ch = ctx.guild.get_channel(CH_INCIDENT_LOGS)
+        if ch:
+            await ch.send(embed=embed)
+
+    # ── /modstats Command ──────────────────────────────────────
+
+    @discord.slash_command(
+        name="modstats",
+        description="View staff moderation activity metrics and leaderboard. Staff only.",
+        default_member_permissions=discord.Permissions(manage_messages=True),
+    )
+    async def modstats(
+        self,
+        ctx: discord.ApplicationContext,
+        staff_member: discord.Option(discord.Member, "Specific staff member to inspect (optional)", required=False, default=None),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+
+        target = staff_member or ctx.author
+
+        async with await get_session() as session:
+            # Query target staff counts
+            warn_res = await session.execute(
+                select(func.count()).select_from(Warning).where(Warning.moderator_id == target.id)
+            )
+            warns_count = warn_res.scalar() or 0
+
+            mod_res = await session.execute(
+                select(ModerationAction.action, func.count())
+                .where(ModerationAction.moderator_id == target.id)
+                .group_by(ModerationAction.action)
+            )
+            mod_counts = {action: count for action, count in mod_res.all()}
+
+            tb_res = await session.execute(
+                select(func.count()).select_from(TempBanRecord).where(TempBanRecord.moderator_id == target.id)
+            )
+            tempban_count = tb_res.scalar() or 0
+
+            tkt_res = await session.execute(
+                select(func.count()).select_from(TicketRecord).where(TicketRecord.claimed_by_id == target.id)
+            )
+            tickets_count = tkt_res.scalar() or 0
+
+        embed = discord.Embed(
+            title=f"📊  STAFF MODERATION METRICS — {target.display_name}",
+            colour=0xC9A84C,
+            timestamp=datetime.now(timezone.utc),
+        )
+        if target.display_avatar:
+            embed.set_thumbnail(url=target.display_avatar.url)
+
+        embed.add_field(name="⚠️ Warnings Issued", value=f"**`{warns_count}`**", inline=True)
+        embed.add_field(name="🔇 Mutes / Timeouts", value=f"**`{mod_counts.get('mute', 0)}`**", inline=True)
+        embed.add_field(name="👢 Kicks Executed", value=f"**`{mod_counts.get('kick', 0)}`**", inline=True)
+        embed.add_field(name="🔨 Permanent Bans", value=f"**`{mod_counts.get('ban', 0)}`**", inline=True)
+        embed.add_field(name="⏱️ TempBans Issued", value=f"**`{tempban_count}`**", inline=True)
+        embed.add_field(name="🎫 Tickets Resolved", value=f"**`{tickets_count}`**", inline=True)
+
+        embed.set_footer(text="The Richmen's Estate · Staff Metrics")
+        await ctx.respond(embed=embed, ephemeral=True)
+
+    # ── /shadowmute & /unshadowmute Commands ───────────────────
+
+    @discord.slash_command(
+        name="shadowmute",
+        description="Isolate a member from public text channels for private staff review. Staff only.",
+        default_member_permissions=discord.Permissions(manage_roles=True),
+    )
+    async def shadowmute(
+        self,
+        ctx: discord.ApplicationContext,
+        member: discord.Option(discord.Member, "Member to isolate", required=True),
+        reason: discord.Option(str, "Reason for isolation", required=False, default="Shadowmute isolation"),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+
+        if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Dot"} for r in ctx.author.roles):
+            await ctx.respond("❌ Command restricted to staff.", ephemeral=True)
+            return
+
+        # 1. Timeout member in Discord
+        try:
+            await member.timeout(until=timedelta(days=1), reason=f"Shadowmute by {ctx.author}: {reason}")
+        except Exception as e:
+            log.warning(f"Could not timeout member during shadowmute: {e}")
+
+        # 2. Create or fetch isolation channel
+        cat = discord.utils.find(lambda c: "records room" in c.name.lower() or "staff" in c.name.lower(), ctx.guild.categories)
+        iso_name = f"shadowmute-{member.name}".lower()
+        iso_ch = discord.utils.get(ctx.guild.text_channels, name=iso_name)
+
+        if not iso_ch:
+            overwrites = {
+                ctx.guild.default_role: discord.PermissionOverwrite(read_messages=False),
+                member: discord.PermissionOverwrite(read_messages=True, send_messages=True),
+                ctx.guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True),
+            }
+            # Give staff roles read access
+            for r in ctx.guild.roles:
+                if r.name in {"The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Dot"}:
+                    overwrites[r] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
+
+            try:
+                iso_ch = await ctx.guild.create_text_channel(
+                    name=iso_name,
+                    category=cat,
+                    overwrites=overwrites,
+                    topic=f"🔒 Private isolation room for {member.display_name}. Reason: {reason}",
+                    reason=f"Shadowmute isolation for {member}"
+                )
+            except Exception as e:
+                await ctx.respond(f"❌ Failed to create isolation channel: {e}", ephemeral=True)
+                return
+
+        embed = discord.Embed(
+            title="🔒  MEMBER ISOLATION ACTIVATED",
+            description=(
+                f"**Member:** {member.mention} (`{member.id}`)\n"
+                f"**Reason:** {reason}\n"
+                f"**Isolation Channel:** {iso_ch.mention}\n\n"
+                "The member has been timed out in public channels and moved into private staff review."
+            ),
+            colour=0xE67E22,
+            timestamp=datetime.utcnow(),
+        )
+        await ctx.respond(embed=embed, ephemeral=True)
+
+        # Notify isolation channel
+        iso_embed = discord.Embed(
+            title="🔒  SHADOWMUTE STAFF REVIEW",
+            description=(
+                f"Hello {member.mention},\n\n"
+                f"You have been temporarily isolated from public server channels by staff.\n"
+                f"**Reason:** {reason}\n\n"
+                "Please remain in this channel while staff reviews your situation."
+            ),
+            colour=0xE67E22,
+        )
+        await iso_ch.send(content=member.mention, embed=iso_embed)
+
+    @discord.slash_command(
+        name="unshadowmute",
+        description="Lift shadowmute isolation and restore member permissions. Staff only.",
+        default_member_permissions=discord.Permissions(manage_roles=True),
+    )
+    async def unshadowmute(
+        self,
+        ctx: discord.ApplicationContext,
+        member: discord.Option(discord.Member, "Member to un-isolate", required=True),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+
+        try:
+            await member.remove_timeout(reason=f"Unshadowmute by {ctx.author}")
+        except Exception:
+            pass
+
+        iso_name = f"shadowmute-{member.name}".lower()
+        iso_ch = discord.utils.get(ctx.guild.text_channels, name=iso_name)
+        if iso_ch:
+            try:
+                await iso_ch.delete(reason=f"Shadowmute lifted by {ctx.author}")
+            except Exception as e:
+                log.warning(f"Could not delete isolation channel {iso_ch.name}: {e}")
+
+        await ctx.respond(f"✅ Shadowmute lifted for {member.mention}. Standard permissions restored.", ephemeral=True)
+
+
+def setup(bot: discord.Bot):
+    bot.add_cog(AutoModCog(bot))

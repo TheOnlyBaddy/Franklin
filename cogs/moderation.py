@@ -212,70 +212,60 @@ async def apply_escalation(
 ) -> str:
     """
     Apply automatic punishment based on warning strike count.
-    Returns a string describing what action was taken.
+    3 Strikes: 1 Hour Timeout
+    5 Strikes: 24 Hour Timeout
+    7 Strikes: Server Kick
+    10+ Strikes: Server Ban
     """
     action_taken = "Warning logged."
 
-    if strike == 2:
-        # 1 hour timeout
+    if strike == 3:
         until = datetime.now(timezone.utc) + timedelta(hours=1)
         try:
-            await member.timeout(until, reason=f"Strike 2 auto-timeout | {reason}")
-            action_taken = "Auto-timeout applied for 1 hour."
+            await member.timeout(until, reason=f"Strike 3 auto-timeout | {reason}")
+            action_taken = "Auto-timeout applied for 1 hour (Strike 3)."
         except discord.Forbidden:
             action_taken = "Warning logged. (Could not apply timeout — check permissions)"
 
-    elif strike == 3:
-        # 24 hour timeout
+    elif strike == 5:
         until = datetime.now(timezone.utc) + timedelta(hours=24)
         try:
-            await member.timeout(until, reason=f"Strike 3 auto-timeout | {reason}")
-            action_taken = "Auto-timeout applied for 24 hours."
+            await member.timeout(until, reason=f"Strike 5 auto-timeout | {reason}")
+            action_taken = "Auto-timeout applied for 24 hours (Strike 5)."
         except discord.Forbidden:
             action_taken = "Warning logged. (Could not apply timeout — check permissions)"
 
-    elif strike == 4:
-        # Kick
+    elif strike == 7:
         try:
             await member.send(
                 embed=discord.Embed(
-                    title="You have been kicked from The Richmen's Estate.",
-                    description=(
-                        f"**Reason:** {reason}\n"
-                        f"**Strike:** 4 of 5\n\n"
-                        "You may rejoin with an invite link.\n"
-                        "One more strike will result in a permanent ban."
-                    ),
+                    title="⚠️ You have been kicked from The Richmen's Estate.",
+                    description=f"**Reason:** Strike 7 Escalation | {reason}\nYou may rejoin with a valid invite link.",
                     colour=0xE74C3C,
                 )
             )
         except discord.Forbidden:
             pass
         try:
-            await member.kick(reason=f"Strike 4 auto-kick | {reason}")
-            action_taken = "Auto-kick applied. Member may rejoin."
+            await member.kick(reason=f"Strike 7 auto-kick | {reason}")
+            action_taken = "Auto-kick applied (Strike 7). Member may rejoin."
         except discord.Forbidden:
             action_taken = "Warning logged. (Could not kick — check permissions)"
 
-    elif strike >= 5:
-        # Permanent ban
+    elif strike >= 10:
         try:
             await member.send(
                 embed=discord.Embed(
-                    title="You have been permanently banned from The Richmen's Estate.",
-                    description=(
-                        f"**Reason:** {reason}\n"
-                        f"**Strike:** 5\n\n"
-                        "This action is permanent."
-                    ),
+                    title="⛔ You have been permanently banned from The Richmen's Estate.",
+                    description=f"**Reason:** Strike 10 Escalation | {reason}\nThis action is permanent.",
                     colour=0xE74C3C,
                 )
             )
         except discord.Forbidden:
             pass
         try:
-            await member.ban(reason=f"Strike 5 auto-ban | {reason}", delete_message_days=0)
-            action_taken = "Permanent ban applied."
+            await member.ban(reason=f"Strike 10 auto-ban | {reason}", delete_message_days=1)
+            action_taken = "Permanent ban applied (Strike 10)."
         except discord.Forbidden:
             action_taken = "Warning logged. (Could not ban — check permissions)"
 

@@ -567,3 +567,37 @@ class ServerAntiRaidConfig(Base):
 
     def __repr__(self) -> str:
         return f"<ServerAntiRaidConfig guild={self.guild_id} threshold={self.join_threshold}/{self.time_window}s action='{self.raid_action}'>"
+
+
+# ── AutoMod & Spam Configuration ──────────────────────────────
+class AutoModConfig(Base):
+    __tablename__ = "automod_configs"
+
+    id: Mapped[int]                     = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]               = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    mention_limit: Mapped[int]          = mapped_column(Integer, default=5, nullable=False)        # 0 = disabled
+    caps_percentage: Mapped[int]        = mapped_column(Integer, default=70, nullable=False)       # 0 = disabled, e.g. 70 = >70% caps
+    repeat_spam_limit: Mapped[int]      = mapped_column(Integer, default=3, nullable=False)        # 0 = disabled, e.g. 3 = 3 identical msgs
+    zalgo_filter_enabled: Mapped[bool]  = mapped_column(Boolean, default=True, nullable=False)
+    warn_escalation_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_at: Mapped[datetime]        = mapped_column(DateTime, default=func.now(), onupdate=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<AutoModConfig guild={self.guild_id} mentions={self.mention_limit} caps={self.caps_percentage}%>"
+
+
+# ── Temporary Bans Ledger ──────────────────────────────────────
+class TempBanRecord(Base):
+    __tablename__ = "temp_bans"
+
+    id: Mapped[int]               = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]          = mapped_column(BigInteger, nullable=False, index=True)
+    moderator_id: Mapped[int]     = mapped_column(BigInteger, nullable=False)
+    reason: Mapped[str]           = mapped_column(Text, nullable=False)
+    unban_at: Mapped[datetime]    = mapped_column(DateTime, nullable=False, index=True)
+    active: Mapped[bool]          = mapped_column(Boolean, default=True, nullable=False, index=True)
+    created_at: Mapped[datetime]  = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<TempBanRecord user={self.user_id} unban_at={self.unban_at} active={self.active}>"
