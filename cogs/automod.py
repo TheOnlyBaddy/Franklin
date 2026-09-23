@@ -241,6 +241,11 @@ class AutoModCog(commands.Cog):
     @automod_group.command(name="status", description="View active AutoMod spam filters and escalation rules.")
     async def automod_status(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)
+
+        if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Enforcer", "Soldier", "Associate", "Prospect", "Dot"} for r in ctx.author.roles):
+            await ctx.respond("❌ Command restricted to staff.", ephemeral=True)
+            return
+
         cfg = await self._get_automod_config(ctx.guild.id)
 
         mentions_str = f"`{cfg.mention_limit}+ mentions`" if cfg.mention_limit > 0 else "🔴 Disabled"
