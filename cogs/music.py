@@ -643,7 +643,8 @@ def build_music_commands_info_embed() -> discord.Embed:
             "**Commands:**\n"
             "• `/music` or `/records` — Summon Franklin Records to your current Voice Channel (defaults to join)\n"
             "• `/music song:<song>` — Stream tracks directly (YouTube, SoundCloud, URLs)\n"
-            "• `/music action:<choice>` — Control playback (`pause`, `resume`, `skip`, `stop`, `queue`, `nowplaying`, `loop`, `leave`)\n\n"
+            "• `/music leave:leave` — Disconnect Franklin Records from the Voice Channel\n"
+            "• `/music action:<choice>` — Control playback (`pause`, `resume`, `skip`, `stop`, `queue`, `nowplaying`, `loop`)\n\n"
             "💡 **How to Listen:** Connect to any general VC, head to `#music-commands` (or that VC's chat), and run `/music song:<query>`!\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "### 📻 2. GTA V 24/7 RADIO STATIONS\n"
@@ -662,7 +663,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             "• Connect to any Voice Channel, click its speech bubble icon, and run `/tts`!\n"
             "• Messages sent in that VC chat are read aloud in HD natural AI voice.\n"
             "• Set your preferred voice anytime: `/tts language:<name>` (35+ voices).\n"
-            "• Disconnect Franklin anytime with `/leave`, `/tts leave`, `/music leave`, or `/records leave`."
+            "• Disconnect Franklin anytime with `/tts leave:leave` or `/music leave:leave`."
         ),
         colour=ESTATE_GOLD
     )
@@ -988,95 +989,127 @@ class MusicCog(commands.Cog):
 
     # ── Franklin Records Slash Commands (/music & /records) ───────────
 
-    music = discord.SlashCommandGroup("music", "Franklin Records — High-Fidelity Music in any Voice Channel.")
-
-    @music.command(name="leave", description="Disconnect Franklin Records from the Voice Channel.")
-    async def music_cmd_leave(self, ctx: discord.ApplicationContext):
-        log.info(f"✅ [ACTION] /music leave by @{ctx.author}")
-        await self.music_leave(ctx)
-
-    @music.command(name="play", description="Play or stream a song from YouTube/SoundCloud.")
-    async def music_cmd_play(
+    @discord.slash_command(
+        name="music",
+        description="Franklin Records — High-Fidelity Music in any Voice Channel (Defaults to join).",
+    )
+    async def music(
         self,
         ctx: discord.ApplicationContext,
-        song: discord.Option(str, "Song title or URL to stream", required=True),
+        leave: discord.Option(
+            str,
+            "Disconnect Franklin Records from the Voice Channel",
+            choices=["leave"],
+            required=False,
+            default=None,
+        ) = None,
+        song: discord.Option(
+            str,
+            "Song title or URL to stream (YouTube, SoundCloud, direct audio)",
+            required=False,
+            default=None,
+        ) = None,
+        action: discord.Option(
+            str,
+            "Playback control action",
+            choices=["pause", "resume", "skip", "stop", "queue", "nowplaying", "loop"],
+            required=False,
+            default=None,
+        ) = None,
     ):
-        log.info(f"✅ [ACTION] /music play by @{ctx.author}: {song}")
-        await self.music_play(ctx, song=song)
+        """Play music, control playback, disconnect, or summon Franklin Records (defaults to join)."""
+        if leave:
+            log.info(f"✅ [ACTION] /music leave by @{ctx.author}")
+            await self.music_leave(ctx)
+            return
 
-    @music.command(name="pause", description="Pause current playback.")
-    async def music_cmd_pause(self, ctx: discord.ApplicationContext):
-        await self.music_pause(ctx)
+        if song:
+            log.info(f"✅ [ACTION] /music play by @{ctx.author}: {song}")
+            await self.music_play(ctx, song=song)
+            return
 
-    @music.command(name="resume", description="Resume current playback.")
-    async def music_cmd_resume(self, ctx: discord.ApplicationContext):
-        await self.music_resume(ctx)
+        if action:
+            log.info(f"✅ [ACTION] /music action={action} by @{ctx.author}")
+            if action == "pause":
+                await self.music_pause(ctx)
+            elif action == "resume":
+                await self.music_resume(ctx)
+            elif action == "skip":
+                await self.music_skip(ctx)
+            elif action == "stop":
+                await self.music_stop(ctx)
+            elif action == "queue":
+                await self.music_queue(ctx)
+            elif action == "nowplaying":
+                await self.music_nowplaying(ctx)
+            elif action == "loop":
+                await self.music_loop(ctx)
+            return
 
-    @music.command(name="skip", description="Skip current playing track.")
-    async def music_cmd_skip(self, ctx: discord.ApplicationContext):
-        await self.music_skip(ctx)
+        # Default action: Join Voice Channel
+        log.info(f"✅ [ACTION] /music (default join) by @{ctx.author}")
+        await self.music_join(ctx)
 
-    @music.command(name="stop", description="Stop playback and clear music queue.")
-    async def music_cmd_stop(self, ctx: discord.ApplicationContext):
-        await self.music_stop(ctx)
-
-    @music.command(name="queue", description="View current track queue.")
-    async def music_cmd_queue(self, ctx: discord.ApplicationContext):
-        await self.music_queue(ctx)
-
-    @music.command(name="nowplaying", description="View currently playing track.")
-    async def music_cmd_nowplaying(self, ctx: discord.ApplicationContext):
-        await self.music_nowplaying(ctx)
-
-    @music.command(name="loop", description="Toggle loop mode.")
-    async def music_cmd_loop(self, ctx: discord.ApplicationContext):
-        await self.music_loop(ctx)
-
-    # ── Franklin Records Shortcut Group (/records) ────────────────────
-
-    records = discord.SlashCommandGroup("records", "Franklin Records shortcuts.")
-
-    @records.command(name="leave", description="Disconnect Franklin Records from the Voice Channel.")
-    async def records_cmd_leave(self, ctx: discord.ApplicationContext):
-        log.info(f"✅ [ACTION] /records leave by @{ctx.author}")
-        await self.music_leave(ctx)
-
-    @records.command(name="play", description="Play or stream a song from YouTube/SoundCloud.")
-    async def records_cmd_play(
+    @discord.slash_command(
+        name="records",
+        description="Franklin Records shortcut (Defaults to joining your Voice Channel).",
+    )
+    async def records(
         self,
         ctx: discord.ApplicationContext,
-        song: discord.Option(str, "Song title or URL to stream", required=True),
+        leave: discord.Option(
+            str,
+            "Disconnect Franklin Records from the Voice Channel",
+            choices=["leave"],
+            required=False,
+            default=None,
+        ) = None,
+        song: discord.Option(
+            str,
+            "Song title or URL to stream (YouTube, SoundCloud, direct audio)",
+            required=False,
+            default=None,
+        ) = None,
+        action: discord.Option(
+            str,
+            "Playback control action",
+            choices=["pause", "resume", "skip", "stop", "queue", "nowplaying", "loop"],
+            required=False,
+            default=None,
+        ) = None,
     ):
-        log.info(f"✅ [ACTION] /records play by @{ctx.author}: {song}")
-        await self.music_play(ctx, song=song)
+        """Play music, control playback, disconnect, or summon Franklin Records (defaults to join)."""
+        if leave:
+            log.info(f"✅ [ACTION] /records leave by @{ctx.author}")
+            await self.music_leave(ctx)
+            return
 
-    @records.command(name="pause", description="Pause current playback.")
-    async def records_cmd_pause(self, ctx: discord.ApplicationContext):
-        await self.music_pause(ctx)
+        if song:
+            log.info(f"✅ [ACTION] /records play by @{ctx.author}: {song}")
+            await self.music_play(ctx, song=song)
+            return
 
-    @records.command(name="resume", description="Resume current playback.")
-    async def records_cmd_resume(self, ctx: discord.ApplicationContext):
-        await self.music_resume(ctx)
+        if action:
+            log.info(f"✅ [ACTION] /records action={action} by @{ctx.author}")
+            if action == "pause":
+                await self.music_pause(ctx)
+            elif action == "resume":
+                await self.music_resume(ctx)
+            elif action == "skip":
+                await self.music_skip(ctx)
+            elif action == "stop":
+                await self.music_stop(ctx)
+            elif action == "queue":
+                await self.music_queue(ctx)
+            elif action == "nowplaying":
+                await self.music_nowplaying(ctx)
+            elif action == "loop":
+                await self.music_loop(ctx)
+            return
 
-    @records.command(name="skip", description="Skip current playing track.")
-    async def records_cmd_skip(self, ctx: discord.ApplicationContext):
-        await self.music_skip(ctx)
-
-    @records.command(name="stop", description="Stop playback and clear music queue.")
-    async def records_cmd_stop(self, ctx: discord.ApplicationContext):
-        await self.music_stop(ctx)
-
-    @records.command(name="queue", description="View current track queue.")
-    async def records_cmd_queue(self, ctx: discord.ApplicationContext):
-        await self.music_queue(ctx)
-
-    @records.command(name="nowplaying", description="View currently playing track.")
-    async def records_cmd_nowplaying(self, ctx: discord.ApplicationContext):
-        await self.music_nowplaying(ctx)
-
-    @records.command(name="loop", description="Toggle loop mode.")
-    async def records_cmd_loop(self, ctx: discord.ApplicationContext):
-        await self.music_loop(ctx)
+        # Default action: Join Voice Channel
+        log.info(f"✅ [ACTION] /records (default join) by @{ctx.author}")
+        await self.music_join(ctx)
 
     # ── Franklin Records Underlying Functions ─────────────────────────
 
@@ -1099,8 +1132,8 @@ class MusicCog(commands.Cog):
                     f"**Franklin Records** has joined <#{target_vc.id}> and is self-deafened! 🎧\n\n"
                     f"**Bound Text Chat:** <#{ctx.channel.id}>{chat_label}\n"
                     f"**Requested By:** {ctx.author.mention}\n\n"
-                    "• Use `/music play <query>` here to stream tracks\n"
-                    "• Use `/music leave` to disconnect"
+                    "• Use `/music song:<query>` here to stream tracks\n"
+                    "• Use `/music leave:leave` to disconnect"
                 ),
                 colour=ESTATE_GOLD
             )
