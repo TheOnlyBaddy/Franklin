@@ -601,3 +601,24 @@ class TempBanRecord(Base):
 
     def __repr__(self) -> str:
         return f"<TempBanRecord user={self.user_id} unban_at={self.unban_at} active={self.active}>"
+
+
+# ── User Rank Card Customization ──────────────────────────────
+class UserRankCardConfig(Base):
+    __tablename__ = "user_rank_card_configs"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int]         = mapped_column(BigInteger, nullable=False, index=True)
+    theme: Mapped[str]           = mapped_column(String(64), default="default", nullable=False)
+    accent_color: Mapped[str]    = mapped_column(String(16), default="default", nullable=False)
+    border_style: Mapped[str]    = mapped_column(String(32), default="blocks", nullable=False)
+    background_url: Mapped[str]  = mapped_column(String(512), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("guild_id", "user_id", name="uq_rank_card_user"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<UserRankCardConfig user={self.user_id} theme='{self.theme}' style='{self.border_style}'>"

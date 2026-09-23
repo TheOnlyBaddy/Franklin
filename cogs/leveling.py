@@ -16,7 +16,7 @@ from config import Channels, Roles
 from discord.ext import commands, tasks
 from sqlalchemy import select, func
 from database.db import get_session
-from database.models import MemberXP
+from database.models import MemberXP, UserRankCardConfig
 from utils.embeds import level_up as levelup_embed, rank_card as rank_card_embed
 from utils.checks import is_staff, is_moderator
 from cogs.xp_events import set_xp_multiplier, get_xp_multiplier_info, XPEventsCog
@@ -131,6 +131,144 @@ def role_for_level(level: int) -> tuple[int, str]:
         if level >= threshold:
             return LEVEL_ROLES[threshold]
     return LEVEL_ROLES[0]
+
+
+# ── Card Theme & Style Constants & Views ──────────────────────
+THEME_LEVEL_REQUIREMENTS = {
+    "gold": 0,
+    "emerald": 5,
+    "neon": 15,
+    "cyberpunk": 25,
+    "obsidian": 30,
+    "royal": 35,
+    "crimson": 40,
+}
+
+THEME_NAMES = {
+    "gold": "Gold Standard (Level 0)",
+    "emerald": "Emerald (Level 5)",
+    "neon": "Midnight Neon (Level 15)",
+    "cyberpunk": "Cyberpunk (Level 25)",
+    "obsidian": "Obsidian Dark (Level 30)",
+    "royal": "Royal Velvet (Level 35)",
+    "crimson": "Crimson Flame (Level 40)",
+}
+
+STYLE_NAMES = {
+    "blocks": "Standard Blocks (█)",
+    "sparks": "Sparks (⚡)",
+    "diamonds": "Diamonds (💎)",
+    "flames": "Flames (🔥)",
+    "stars": "Stars (⭐)",
+}
+
+
+class RankCardThemeSelect(discord.ui.Select):
+    def __init__(self, user_level: int, current_theme: str):
+        options = []
+        for theme_key, required_lvl in THEME_LEVEL_REQUIREMENTS.items():
+            unlocked = user_level >= required_lvl
+            label = THEME_NAMES[theme_key]
+            options.append(
+                discord.SelectOption(
+                    label=label,
+                    value=theme_key,
+                    description="Unlocked" if unlocked else f"Requires Level {required_lvl}",
+                    default=(theme_key == current_theme),
+                    emoji="✅" if unlocked else "🔒"
+                )
+            )
+        super().__init__(
+            placeholder="Select a card theme...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+        self.user_level = user_level
+
+    async def callback(self, interaction: discord.Interaction):
+        selected_theme = self.values[0]
+        req_lvl = THEME_LEVEL_REQUIREMENTS.get(selected_theme, 0)
+        if self.user_level < req_lvl:
+            await interaction.response.send_message(
+                f"❌ You need to reach **Level {req_lvl}** to unlock the {THEME_NAMES[selected_theme]} theme!",
+                ephemeral=True
+            )
+            return
+
+        async with await get_session() as session:
+            result = await session.execute(
+                select(UserRankCardConfig).where(
+                    UserRankCardConfig.guild_id == interaction.guild_id,
+                    UserRankCardConfig.user_id == interaction.user.id,
+                )
+            )
+            card_cfg = result.scalar_one_or_none()
+            if not card_cfg:
+                card_cfg = UserRankCardConfig(
+                    guild_id=interaction.guild_id,
+                    user_id=interaction.user.id,
+                    theme=selected_theme,
+                )
+                session.add(card_cfg)
+            else:
+                card_cfg.theme = selected_theme
+            await session.commit()
+
+        await interaction.response.send_message(
+            f"🎨 Theme updated to **{THEME_NAMES[selected_theme]}**!",
+            ephemeral=True
+        )
+
+
+class RankCardStyleSelect(discord.ui.Select):
+    def __init__(self, current_style: str):
+        options = [
+            discord.SelectOption(label="Standard Blocks (█)", value="blocks", default=(current_style == "blocks"), emoji="█"),
+            discord.SelectOption(label="Sparks (⚡)", value="sparks", default=(current_style == "sparks"), emoji="⚡"),
+            discord.SelectOption(label="Diamonds (💎)", value="diamonds", default=(current_style == "diamonds"), emoji="💎"),
+            discord.SelectOption(label="Flames (🔥)", value="flames", default=(current_style == "flames"), emoji="🔥"),
+            discord.SelectOption(label="Stars (⭐)", value="stars", default=(current_style == "stars"), emoji="⭐"),
+        ]
+        super().__init__(
+            placeholder="Select progress bar style...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        selected_style = self.values[0]
+        async with await get_session() as session:
+            result = await session.execute(
+                select(UserRankCardConfig).where(
+                    UserRankCardConfig.guild_id == interaction.guild_id,
+                    UserRankCardConfig.user_id == interaction.user.id,
+                )
+            )
+            card_cfg = result.scalar_one_or_none()
+            if not card_cfg:
+                card_cfg = UserRankCardConfig(
+                    guild_id=interaction.guild_id,
+                    user_id=interaction.user.id,
+                    border_style=selected_style,
+                )
+                session.add(card_cfg)
+            else:
+                card_cfg.border_style = selected_style
+            await session.commit()
+
+        await interaction.response.send_message(
+            f"✨ Progress bar style updated to **{STYLE_NAMES.get(selected_style, selected_style)}**!",
+            ephemeral=True
+        )
+
+
+class RankCardCustomizerView(discord.ui.View):
+    def __init__(self, user_level: int, current_theme: str, current_style: str):
+        super().__init__(timeout=180)
+        self.add_item(RankCardThemeSelect(user_level, current_theme))
+        self.add_item(RankCardStyleSelect(current_style))
 
 
 class LevelingCog(commands.Cog):
@@ -508,6 +646,14 @@ class LevelingCog(commands.Cog):
             )
             server_rank = rank_result.scalar() + 1
 
+            card_result = await session.execute(
+                select(UserRankCardConfig).where(
+                    UserRankCardConfig.guild_id == ctx.guild.id,
+                    UserRankCardConfig.user_id == target.id,
+                )
+            )
+            card_cfg = card_result.scalar_one_or_none()
+
         level, xp_current, xp_needed = xp_progress(record.total_xp)
         _, role_name = role_for_level(level)
         embed = rank_card_embed(
@@ -518,8 +664,195 @@ class LevelingCog(commands.Cog):
             total_xp=record.total_xp,
             rank=server_rank,
             role_name=role_name,
+            theme=card_cfg.theme if card_cfg else "default",
+            accent_color=card_cfg.accent_color if card_cfg else "default",
+            border_style=card_cfg.border_style if card_cfg else "blocks",
+            background_url=card_cfg.background_url if card_cfg else None,
         )
         await ctx.respond(embed=embed)
+
+    # ── /rankcard ─────────────────────────────────────────────
+
+    rankcard = discord.SlashCommandGroup("rankcard", "Customize your /rank status card.")
+
+    @rankcard.command(name="customize", description="Customize your rank card theme and progress style.")
+    async def rankcard_customize(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=True)
+        async with await get_session() as session:
+            xp_result = await session.execute(
+                select(MemberXP).where(
+                    MemberXP.guild_id == ctx.guild.id,
+                    MemberXP.user_id == ctx.author.id,
+                )
+            )
+            xp_rec = xp_result.scalar_one_or_none()
+            user_lvl = xp_rec.current_level if xp_rec else 0
+
+            card_result = await session.execute(
+                select(UserRankCardConfig).where(
+                    UserRankCardConfig.guild_id == ctx.guild.id,
+                    UserRankCardConfig.user_id == ctx.author.id,
+                )
+            )
+            card_cfg = card_result.scalar_one_or_none()
+            cur_theme = card_cfg.theme if card_cfg else "gold"
+            cur_style = card_cfg.border_style if card_cfg else "blocks"
+
+        embed = discord.Embed(
+            title="🎨  Rank Card Customizer",
+            description=(
+                f"Customize how your `/rank` card looks!\n\n"
+                f"**Your Current Level:** Level {user_lvl}\n"
+                f"**Active Theme:** `{THEME_NAMES.get(cur_theme, cur_theme)}`\n"
+                f"**Active Style:** `{STYLE_NAMES.get(cur_style, cur_style)}`\n\n"
+                f"Use the drop-down menus below to pick your unlocked themes and progress bar styles."
+            ),
+            colour=0xC9A84C
+        )
+        view = RankCardCustomizerView(user_lvl, cur_theme, cur_style)
+        await ctx.respond(embed=embed, view=view, ephemeral=True)
+
+    @rankcard.command(name="background", description="Set a custom background image URL for your rank card (Level 20+).")
+    async def rankcard_background(
+        self,
+        ctx: discord.ApplicationContext,
+        url: discord.Option(str, "Image URL (http:// or https://), or 'none' to remove", required=True),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        async with await get_session() as session:
+            xp_result = await session.execute(
+                select(MemberXP).where(
+                    MemberXP.guild_id == ctx.guild.id,
+                    MemberXP.user_id == ctx.author.id,
+                )
+            )
+            xp_rec = xp_result.scalar_one_or_none()
+            user_lvl = xp_rec.current_level if xp_rec else 0
+
+            if user_lvl < 20:
+                await ctx.respond(
+                    embed=discord.Embed(
+                        description="❌ You must be **Level 20** or higher to set a custom background image!",
+                        colour=0xE63946
+                    ),
+                    ephemeral=True
+                )
+                return
+
+            card_result = await session.execute(
+                select(UserRankCardConfig).where(
+                    UserRankCardConfig.guild_id == ctx.guild.id,
+                    UserRankCardConfig.user_id == ctx.author.id,
+                )
+            )
+            card_cfg = card_result.scalar_one_or_none()
+
+            if url.lower() == "none":
+                if card_cfg:
+                    card_cfg.background_url = None
+                    await session.commit()
+                await ctx.respond(embed=discord.Embed(description="🖼️ Custom background image removed.", colour=0x50C878), ephemeral=True)
+                return
+
+            if not (url.startswith("http://") or url.startswith("https://")):
+                await ctx.respond(
+                    embed=discord.Embed(description="❌ Invalid URL! Must start with `http://` or `https://`.", colour=0xE63946),
+                    ephemeral=True
+                )
+                return
+
+            if not card_cfg:
+                card_cfg = UserRankCardConfig(
+                    guild_id=ctx.guild.id,
+                    user_id=ctx.author.id,
+                    background_url=url,
+                )
+                session.add(card_cfg)
+            else:
+                card_cfg.background_url = url
+            await session.commit()
+
+        embed = discord.Embed(description="🖼️ Custom background image updated successfully!", colour=0x50C878)
+        embed.set_image(url=url)
+        await ctx.respond(embed=embed, ephemeral=True)
+
+    @rankcard.command(name="color", description="Set a custom accent color for your rank card (Hex code, e.g. #FF5733).")
+    async def rankcard_color(
+        self,
+        ctx: discord.ApplicationContext,
+        hex_color: discord.Option(str, "Hex color code (e.g. #FF5733), or 'default' to reset", required=True),
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        async with await get_session() as session:
+            xp_result = await session.execute(
+                select(MemberXP).where(
+                    MemberXP.guild_id == ctx.guild.id,
+                    MemberXP.user_id == ctx.author.id,
+                )
+            )
+            xp_rec = xp_result.scalar_one_or_none()
+            user_lvl = xp_rec.current_level if xp_rec else 0
+
+            if user_lvl < 10:
+                await ctx.respond(
+                    embed=discord.Embed(description="❌ You must be **Level 10** or higher to set custom accent colors!", colour=0xE63946),
+                    ephemeral=True
+                )
+                return
+
+            card_result = await session.execute(
+                select(UserRankCardConfig).where(
+                    UserRankCardConfig.guild_id == ctx.guild.id,
+                    UserRankCardConfig.user_id == ctx.author.id,
+                )
+            )
+            card_cfg = card_result.scalar_one_or_none()
+
+            if hex_color.lower() == "default":
+                if card_cfg:
+                    card_cfg.accent_color = "default"
+                    await session.commit()
+                await ctx.respond(embed=discord.Embed(description="🎨 Accent color reset to theme default.", colour=0x50C878), ephemeral=True)
+                return
+
+            val = hex_color.lstrip("#")
+            if len(val) != 6:
+                await ctx.respond(embed=discord.Embed(description="❌ Invalid hex color! Format must be like `#FF5733`.", colour=0xE63946), ephemeral=True)
+                return
+            try:
+                col_int = int(val, 16)
+            except ValueError:
+                await ctx.respond(embed=discord.Embed(description="❌ Invalid hex color!", colour=0xE63946), ephemeral=True)
+                return
+
+            if not card_cfg:
+                card_cfg = UserRankCardConfig(
+                    guild_id=ctx.guild.id,
+                    user_id=ctx.author.id,
+                    accent_color=f"#{val.upper()}",
+                )
+                session.add(card_cfg)
+            else:
+                card_cfg.accent_color = f"#{val.upper()}"
+            await session.commit()
+
+        await ctx.respond(embed=discord.Embed(description=f"🎨 Accent color updated to `#{val.upper()}`!", colour=col_int), ephemeral=True)
+
+    @rankcard.command(name="reset", description="Reset your rank card customization to default settings.")
+    async def rankcard_reset(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=True)
+        async with await get_session() as session:
+            result = await session.execute(
+                select(UserRankCardConfig).where(
+                    UserRankCardConfig.guild_id == ctx.guild.id,
+                    UserRankCardConfig.user_id == ctx.author.id,
+                )
+            )
+            card_cfg = result.scalar_one_or_none()
+            if card_cfg:
+                await session.delete(card_cfg)
+                await session.commit()
+        await ctx.respond(embed=discord.Embed(description="🔄 Rank card customization reset to defaults.", colour=0x50C878), ephemeral=True)
 
     # ── /leaderboard ──────────────────────────────────────────
 

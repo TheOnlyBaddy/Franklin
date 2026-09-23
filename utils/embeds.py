@@ -403,18 +403,51 @@ def rank_card(
     total_xp: int,
     rank: int,
     role_name: str,
+    theme: str = "default",
+    accent_color: str = "default",
+    border_style: str = "blocks",
+    background_url: str | None = None,
 ) -> discord.Embed:
-    """Rank status card — returned by /rank command."""
-    e = _base(Colours.DARK_GOLD if level >= 35 else Colours.GOLD)
+    """Rank status card — returned by /rank command with customization support."""
+    theme_colors = {
+        "gold": Colours.GOLD,
+        "emerald": 0x50C878,
+        "neon": 0x00F0FF,
+        "cyberpunk": 0xFF0055,
+        "obsidian": 0x2A2A2A,
+        "royal": 0x7B2CBF,
+        "crimson": 0xE63946,
+    }
+
+    # Determine embed color
+    embed_colour = Colours.DARK_GOLD if level >= 35 else Colours.GOLD
+    if accent_color and accent_color.startswith("#"):
+        try:
+            embed_colour = int(accent_color.lstrip("#"), 16)
+        except ValueError:
+            pass
+    elif theme in theme_colors:
+        embed_colour = theme_colors[theme]
+
+    e = _base(embed_colour)
     e.title = f"📊  {member.display_name}'s Status"
+
+    bar_styles = {
+        "blocks": ("█", "░"),
+        "sparks": ("⚡", "·"),
+        "diamonds": ("💎", "◇"),
+        "flames": ("🔥", "·"),
+        "stars": ("⭐", "·"),
+    }
+    fill_char, empty_char = bar_styles.get(border_style, ("█", "░"))
 
     # Progress bar — 20 blocks
     if level >= 40:
-        bar = "█" * 20
+        bar = fill_char * 20
         progress_text = "👑  **MAX LEVEL REACHED**"
     else:
         filled = int((xp_current / xp_needed * 20)) if xp_needed else 20
-        bar = "█" * filled + "░" * (20 - filled)
+        bar = fill_char * filled + empty_char * (20 - filled)
         progress_text = f"{xp_current:,} / {xp_needed:,} XP"
 
     e.description = (
@@ -427,6 +460,8 @@ def rank_card(
     )
     if member.display_avatar:
         e.set_thumbnail(url=member.display_avatar.url)
+    if background_url and (background_url.startswith("http://") or background_url.startswith("https://")):
+        e.set_image(url=background_url)
     return e
 
 
