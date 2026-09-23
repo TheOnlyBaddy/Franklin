@@ -549,3 +549,21 @@ class ServerPoll(Base):
 
     def __repr__(self) -> str:
         return f"<ServerPoll msg={self.message_id} question='{self.question}'>"
+
+
+# ── Server Anti-Raid Configuration ───────────────────────────
+class ServerAntiRaidConfig(Base):
+    __tablename__ = "anti_raid_configs"
+
+    id: Mapped[int]                    = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]              = mapped_column(BigInteger, nullable=False, unique=True, index=True)
+    enabled: Mapped[bool]              = mapped_column(Boolean, default=True, nullable=False)
+    join_threshold: Mapped[int]        = mapped_column(Integer, default=10, nullable=False)   # Joins within time window
+    time_window: Mapped[int]           = mapped_column(Integer, default=60, nullable=False)   # Time window in seconds
+    raid_action: Mapped[str]           = mapped_column(String(32), default="LOCKDOWN", nullable=False) # LOCKDOWN | KICK | BAN
+    min_account_age_days: Mapped[int]  = mapped_column(Integer, default=0, nullable=False)    # 0 = disabled, >0 = min age in days
+    age_action: Mapped[str]            = mapped_column(String(32), default="FLAG", nullable=False)    # FLAG | KICK | BAN
+    updated_at: Mapped[datetime]       = mapped_column(DateTime, default=func.now(), onupdate=func.now(), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<ServerAntiRaidConfig guild={self.guild_id} threshold={self.join_threshold}/{self.time_window}s action='{self.raid_action}'>"
