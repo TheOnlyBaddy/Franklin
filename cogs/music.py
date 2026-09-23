@@ -995,27 +995,23 @@ class MusicCog(commands.Cog):
     async def music(
         self,
         ctx: discord.ApplicationContext,
-        action: discord.Option(
+        leave: discord.Option(
             str,
-            "Action to perform (defaults to join)",
-            choices=[
-                "join",
-                "play",
-                "pause",
-                "resume",
-                "skip",
-                "stop",
-                "queue",
-                "nowplaying",
-                "loop",
-                "leave",
-            ],
+            "Disconnect Franklin Records from Voice Channel",
+            choices=["leave", "disconnect"],
             required=False,
-            default="join",
-        ) = "join",
+            default=None,
+        ) = None,
         song: discord.Option(
             str,
             "Song title or URL (YouTube/SoundCloud) to stream",
+            required=False,
+            default=None,
+        ) = None,
+        action: discord.Option(
+            str,
+            "Playback control (pause, resume, skip, stop, queue, nowplaying, loop)",
+            choices=["pause", "resume", "skip", "stop", "queue", "nowplaying", "loop"],
             required=False,
             default=None,
         ) = None,
@@ -1023,48 +1019,43 @@ class MusicCog(commands.Cog):
         if not await self._verify_music_channel(ctx):
             return
 
-        # If a song was provided, automatically default action to 'play'
-        if song and action == "join":
-            action = "play"
-
-        if action == "join":
-            log.info(f"✅ [ACTION] /music (join) by @{ctx.author} in #{getattr(ctx.author.voice.channel, 'name', 'VC')}")
-            await self.music_join(ctx)
-        elif action == "play":
-            if not song:
-                ctx.action_denied = True
-                log.warning(f"🚫 [REJECTED] /music by @{ctx.author} — Missing song title or URL")
-                await ctx.respond("❌ Please provide a song title or URL to play: `/music song:<title>`.", ephemeral=True)
-                return
-            log.info(f"✅ [ACTION] /music (play) by @{ctx.author} in #{getattr(ctx.author.voice.channel, 'name', 'VC')}: {song}")
-            await self.music_play(ctx, song=song)
-        elif action == "pause":
-            log.info(f"✅ [ACTION] /music (pause) by @{ctx.author}")
-            await self.music_pause(ctx)
-        elif action == "resume":
-            log.info(f"✅ [ACTION] /music (resume) by @{ctx.author}")
-            await self.music_resume(ctx)
-        elif action == "skip":
-            log.info(f"✅ [ACTION] /music (skip) by @{ctx.author}")
-            await self.music_skip(ctx)
-        elif action == "stop":
-            log.info(f"✅ [ACTION] /music (stop) by @{ctx.author}")
-            await self.music_stop(ctx)
-        elif action == "queue":
-            log.info(f"✅ [ACTION] /music (queue) by @{ctx.author}")
-            await self.music_queue(ctx)
-        elif action == "nowplaying":
-            log.info(f"✅ [ACTION] /music (nowplaying) by @{ctx.author}")
-            await self.music_nowplaying(ctx)
-        elif action == "loop":
-            log.info(f"✅ [ACTION] /music (loop) by @{ctx.author}")
-            await self.music_loop(ctx)
-        elif action == "leave":
+        if leave:
             log.info(f"✅ [ACTION] /music (leave) by @{ctx.author}")
             await self.music_leave(ctx)
-        else:
-            log.info(f"✅ [ACTION] /music (join) by @{ctx.author}")
-            await self.music_join(ctx)
+            return
+
+        if song:
+            log.info(f"✅ [ACTION] /music (play) by @{ctx.author} in #{getattr(ctx.author.voice.channel, 'name', 'VC')}: {song}")
+            await self.music_play(ctx, song=song)
+            return
+
+        if action:
+            if action == "pause":
+                log.info(f"✅ [ACTION] /music (pause) by @{ctx.author}")
+                await self.music_pause(ctx)
+            elif action == "resume":
+                log.info(f"✅ [ACTION] /music (resume) by @{ctx.author}")
+                await self.music_resume(ctx)
+            elif action == "skip":
+                log.info(f"✅ [ACTION] /music (skip) by @{ctx.author}")
+                await self.music_skip(ctx)
+            elif action == "stop":
+                log.info(f"✅ [ACTION] /music (stop) by @{ctx.author}")
+                await self.music_stop(ctx)
+            elif action == "queue":
+                log.info(f"✅ [ACTION] /music (queue) by @{ctx.author}")
+                await self.music_queue(ctx)
+            elif action == "nowplaying":
+                log.info(f"✅ [ACTION] /music (nowplaying) by @{ctx.author}")
+                await self.music_nowplaying(ctx)
+            elif action == "loop":
+                log.info(f"✅ [ACTION] /music (loop) by @{ctx.author}")
+                await self.music_loop(ctx)
+            return
+
+        # Default action when no parameters passed: JOIN VC
+        log.info(f"✅ [ACTION] /music (join) by @{ctx.author} in #{getattr(ctx.author.voice.channel, 'name', 'VC')}")
+        await self.music_join(ctx)
 
     @discord.slash_command(
         name="records",
@@ -1073,32 +1064,28 @@ class MusicCog(commands.Cog):
     async def records_cmd(
         self,
         ctx: discord.ApplicationContext,
-        action: discord.Option(
+        leave: discord.Option(
             str,
-            "Action to perform (defaults to join)",
-            choices=[
-                "join",
-                "play",
-                "pause",
-                "resume",
-                "skip",
-                "stop",
-                "queue",
-                "nowplaying",
-                "loop",
-                "leave",
-            ],
+            "Disconnect Franklin Records from Voice Channel",
+            choices=["leave", "disconnect"],
             required=False,
-            default="join",
-        ) = "join",
+            default=None,
+        ) = None,
         song: discord.Option(
             str,
             "Song title or URL (YouTube/SoundCloud) to stream",
             required=False,
             default=None,
         ) = None,
+        action: discord.Option(
+            str,
+            "Playback control (pause, resume, skip, stop, queue, nowplaying, loop)",
+            choices=["pause", "resume", "skip", "stop", "queue", "nowplaying", "loop"],
+            required=False,
+            default=None,
+        ) = None,
     ) -> None:
-        await self.music(ctx, action=action, song=song)
+        await self.music(ctx, leave=leave, song=song, action=action)
 
     # ── Franklin Records Underlying Functions ─────────────────────────
 
