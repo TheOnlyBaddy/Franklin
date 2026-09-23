@@ -479,14 +479,21 @@ class TTSCog(commands.Cog):
 
     @discord.slash_command(
         name="tts",
-        description="Summon Franklin to join Voice Channel for TTS or change your narrator voice.",
+        description="Summon Franklin to join Voice Channel for TTS, change language, or disconnect.",
     )
     async def tts(
         self,
         ctx: discord.ApplicationContext,
+        action: discord.Option(
+            str,
+            "Action to perform (defaults to join)",
+            choices=["join", "leave"],
+            required=False,
+            default="join",
+        ) = "join",
         language: discord.Option(
             str,
-            "Select narrator voice/language (e.g. Hindi, Japanese) or type 'leave' to disconnect",
+            "Select narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
             autocomplete=_language_autocomplete,
             required=False,
             default=None,
@@ -496,8 +503,8 @@ class TTSCog(commands.Cog):
 
         guild_id = ctx.guild.id
 
-        # ── 1. LEAVE Flow (if user passes 'leave' / 'disconnect' / 'stop') ──────
-        if language and language.strip().lower() in ("leave", "exit", "disconnect", "stop"):
+        # ── 1. LEAVE Flow ───────────────────────────────────────────
+        if action == "leave" or (language and language.strip().lower() in ("leave", "exit", "disconnect", "stop")):
             if guild_id not in self.sessions:
                 await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
                 return
