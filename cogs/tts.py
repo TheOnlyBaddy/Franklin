@@ -432,10 +432,6 @@ class TTSCog(commands.Cog):
 
     tts = discord.SlashCommandGroup("tts", "Franklin Voice Text-to-Speech system.")
 
-    @tts.command(name="join", description="Connect Franklin to your Voice Channel for TTS.")
-    async def tts_join(self, ctx: discord.ApplicationContext) -> None:
-        await self._tts_join_flow(ctx)
-
     @tts.command(name="leave", description="Disconnect Franklin from the Voice Channel.")
     async def tts_leave(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)
@@ -456,18 +452,27 @@ class TTSCog(commands.Cog):
         await ctx.respond("👋 Franklin has left the Voice Channel and TTS is deactivated.", ephemeral=True)
         log.info(f"✅ [ACTION] /tts leave by @{ctx.author} in guild {ctx.guild.name}")
 
-    @tts.command(name="language", description="Change your preferred TTS narrator voice.")
+    @tts.command(name="language", description="Connect Franklin for TTS or change narrator voice.")
     async def tts_language(
         self,
         ctx: discord.ApplicationContext,
         language: discord.Option(
             str,
-            "Select narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
+            "Select narrator voice/language (leave empty to use current voice)",
             autocomplete=_language_autocomplete,
-            required=True,
-        ),
+            required=False,
+            default=None,
+        ) = None,
     ) -> None:
-        await self.language(ctx, language=language)
+        if language:
+            voice_code = TTS_LANGUAGES.get(language)
+            if not voice_code:
+                match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
+                if match:
+                    voice_code = match
+            if voice_code:
+                await self._save_user_voice(ctx.author.id, voice_code)
+        await self._tts_join_flow(ctx)
 
     async def _tts_join_flow(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)

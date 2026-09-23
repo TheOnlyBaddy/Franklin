@@ -990,11 +990,6 @@ class MusicCog(commands.Cog):
 
     music = discord.SlashCommandGroup("music", "Franklin Records — High-Fidelity Music in any Voice Channel.")
 
-    @music.command(name="join", description="Summon Franklin Records to join your Voice Channel.")
-    async def music_cmd_join(self, ctx: discord.ApplicationContext):
-        log.info(f"✅ [ACTION] /music join by @{ctx.author}")
-        await self.music_join(ctx)
-
     @music.command(name="leave", description="Disconnect Franklin Records from the Voice Channel.")
     async def music_cmd_leave(self, ctx: discord.ApplicationContext):
         log.info(f"✅ [ACTION] /music leave by @{ctx.author}")
@@ -1040,11 +1035,6 @@ class MusicCog(commands.Cog):
     # ── Franklin Records Shortcut Group (/records) ────────────────────
 
     records = discord.SlashCommandGroup("records", "Franklin Records shortcuts.")
-
-    @records.command(name="join", description="Summon Franklin Records to join your Voice Channel.")
-    async def records_cmd_join(self, ctx: discord.ApplicationContext):
-        log.info(f"✅ [ACTION] /records join by @{ctx.author}")
-        await self.music_join(ctx)
 
     @records.command(name="leave", description="Disconnect Franklin Records from the Voice Channel.")
     async def records_cmd_leave(self, ctx: discord.ApplicationContext):
