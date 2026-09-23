@@ -428,55 +428,65 @@ class TTSCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    # ── Slash Command ─────────────────────────────────────────────
+    # ── Universal Leave Command ────────────────────────────────────
 
     @discord.slash_command(
         name="leave",
-        description="Disconnect Franklin from the Voice Channel.",
+        description="Disconnect Franklin from your Voice Channel (TTS, Music, or Radio).",
     )
-    async def leave(self, ctx: discord.ApplicationContext) -> None:
+    async def leave_cmd(self, ctx: discord.ApplicationContext) -> None:
+        """Universal leave command to disconnect Franklin from Voice Channels."""
         await ctx.defer(ephemeral=True)
         guild_id = ctx.guild.id
-
         disconnected = False
-        channel_name = None
 
+        # 1. Check & disconnect TTS session
         if guild_id in self.sessions:
-            channel_name = self.sessions[guild_id].vc.channel.name
+            vc_name = self.sessions[guild_id].vc.channel.name if (self.sessions[guild_id].vc and self.sessions[guild_id].vc.channel) else "Voice Channel"
             await self._stop_session(guild_id)
             disconnected = True
+            await ctx.respond(f"👋 Franklin has disconnected from **{vc_name}** (TTS deactivated).", ephemeral=True)
+            log.info(f"✅ [ACTION] /leave (TTS) by @{ctx.author} in guild {ctx.guild.name}")
+            return
 
-        if ctx.guild.voice_client and ctx.guild.voice_client.is_connected():
-            if not channel_name and ctx.guild.voice_client.channel:
-                channel_name = ctx.guild.voice_client.channel.name
+        # 2. Check & disconnect Music Player
+        music_cog = self.bot.get_cog("MusicCog")
+        if music_cog:
             try:
-                await ctx.guild.voice_client.disconnect()
-                disconnected = True
+                player = music_cog._get_franklin_player()
+                if player and player.is_connected(guild_id):
+                    await player.handle_leave(ctx)
+                    disconnected = True
+                    return
             except Exception as e:
-                log.error(f"Error disconnecting voice client in /leave: {e}")
+                log.warning(f"Error checking music player leave: {e}")
 
-        if disconnected:
-            log.info(f"✅ [ACTION] /leave executed by @{ctx.author} in guild {ctx.guild.name}")
-            embed = discord.Embed(
-                title="🛑  Voice Connection Terminated",
-                description=f"Franklin has disconnected from **{channel_name or 'the Voice Channel'}**.",
-                colour=0xC9A84C,
-            )
-            embed.set_footer(text="The Richmen's Estate · Voice System")
-            await ctx.respond(embed=embed, ephemeral=True)
-        else:
-            await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
+        # 3. Check & disconnect generic Guild Voice Client
+        if ctx.guild.voice_client and ctx.guild.voice_client.is_connected():
+            vc_name = ctx.guild.voice_client.channel.name if ctx.guild.voice_client.channel else "Voice Channel"
+            try:
+                await ctx.guild.voice_client.disconnect(force=True)
+            except Exception as e:
+                log.warning(f"Error disconnecting voice client: {e}")
+            disconnected = True
+            await ctx.respond(f"👋 Franklin has disconnected from **{vc_name}**.", ephemeral=True)
+            log.info(f"✅ [ACTION] /leave by @{ctx.author} in guild {ctx.guild.name}")
+            return
+
+        await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel in this server.", ephemeral=True)
+
+    # ── Slash Command /tts ─────────────────────────────────────────
 
     @discord.slash_command(
         name="tts",
-        description="Summon Franklin to join Voice Channel for TTS or change narrator language.",
+        description="Summon Franklin to join Voice Channel for TTS or change your narrator voice.",
     )
     async def tts(
         self,
         ctx: discord.ApplicationContext,
         language: discord.Option(
             str,
-            "Select your narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
+            "Select narrator voice/language (e.g. Hindi, Japanese) or type 'leave' to disconnect",
             autocomplete=_language_autocomplete,
             required=False,
             default=None,
@@ -485,6 +495,25 @@ class TTSCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         guild_id = ctx.guild.id
+
+        # ── 1. LEAVE Flow (if user passes 'leave' / 'disconnect' / 'stop') ──────
+        if language and language.strip().lower() in ("leave", "exit", "disconnect", "stop"):
+            if guild_id not in self.sessions:
+                await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
+                return
+
+            vc_name = self.sessions[guild_id].vc.channel.name if (self.sessions[guild_id].vc and self.sessions[guild_id].vc.channel) else "Voice Channel"
+            await self._stop_session(guild_id)
+
+            embed = discord.Embed(
+                title="🛑  TTS System Deactivated",
+                description=f"Franklin has disconnected from **{vc_name}**.",
+                colour=0xC9A84C,
+            )
+            embed.set_footer(text="The Richmen's Estate · TTS System")
+            await ctx.respond("👋 Franklin has left the Voice Channel and TTS is deactivated.", ephemeral=True)
+            log.info(f"✅ [ACTION] /tts (leave) by @{ctx.author} in guild {ctx.guild.name}")
+            return
 
         # ── 2. DEFAULT JOIN & VOICE CONFIGURATION Flow ─────────────
         if not ctx.author.voice or not ctx.author.voice.channel:

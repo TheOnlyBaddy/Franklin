@@ -924,7 +924,9 @@ async def main() -> None:
         if cmd_name == "tts":
             if isinstance(ctx.channel, discord.VoiceChannel):
                 return True
-            raise ChannelRestrictionError()
+        # 3b. /leave (Universal VC Disconnect): Allowed from any channel
+        if cmd_name == "leave":
+            return True
 
         # 4. /music & /records (Franklin Records): Restricted to #music-commands / #the-deck or Voice Channel chats
         is_music_cmd = ("music" in cmd_name or cmd_name in (
