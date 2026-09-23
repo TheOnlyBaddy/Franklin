@@ -428,53 +428,6 @@ class TTSCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    # ── Universal Leave Command ────────────────────────────────────
-
-    @discord.slash_command(
-        name="leave",
-        description="Disconnect Franklin from your Voice Channel (TTS, Music, or Radio).",
-    )
-    async def leave_cmd(self, ctx: discord.ApplicationContext) -> None:
-        """Universal leave command to disconnect Franklin from Voice Channels."""
-        await ctx.defer(ephemeral=True)
-        guild_id = ctx.guild.id
-        disconnected = False
-
-        # 1. Check & disconnect TTS session
-        if guild_id in self.sessions:
-            vc_name = self.sessions[guild_id].vc.channel.name if (self.sessions[guild_id].vc and self.sessions[guild_id].vc.channel) else "Voice Channel"
-            await self._stop_session(guild_id)
-            disconnected = True
-            await ctx.respond(f"👋 Franklin has disconnected from **{vc_name}** (TTS deactivated).", ephemeral=True)
-            log.info(f"✅ [ACTION] /leave (TTS) by @{ctx.author} in guild {ctx.guild.name}")
-            return
-
-        # 2. Check & disconnect Music Player
-        music_cog = self.bot.get_cog("MusicCog")
-        if music_cog:
-            try:
-                player = music_cog._get_franklin_player()
-                if player and player.is_connected(guild_id):
-                    await player.handle_leave(ctx)
-                    disconnected = True
-                    return
-            except Exception as e:
-                log.warning(f"Error checking music player leave: {e}")
-
-        # 3. Check & disconnect generic Guild Voice Client
-        if ctx.guild.voice_client and ctx.guild.voice_client.is_connected():
-            vc_name = ctx.guild.voice_client.channel.name if ctx.guild.voice_client.channel else "Voice Channel"
-            try:
-                await ctx.guild.voice_client.disconnect(force=True)
-            except Exception as e:
-                log.warning(f"Error disconnecting voice client: {e}")
-            disconnected = True
-            await ctx.respond(f"👋 Franklin has disconnected from **{vc_name}**.", ephemeral=True)
-            log.info(f"✅ [ACTION] /leave by @{ctx.author} in guild {ctx.guild.name}")
-            return
-
-        await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel in this server.", ephemeral=True)
-
     # ── Slash Command /tts ─────────────────────────────────────────
 
     @discord.slash_command(
