@@ -662,7 +662,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             "• Connect to any Voice Channel, click its speech bubble icon, and run `/tts`!\n"
             "• Messages sent in that VC chat are read aloud in HD natural AI voice.\n"
             "• Set your preferred voice anytime: `/tts language:<name>` (35+ voices).\n"
-            "• Disconnect Franklin anytime with `/tts leave:True`."
+            "• Disconnect Franklin anytime with `/leave`."
         ),
         colour=ESTATE_GOLD
     )
