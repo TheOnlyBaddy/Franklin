@@ -231,12 +231,25 @@ _render_service_id_cache: dict[str, str] = {}
 async def get_render_service_id(instance_name: str) -> str | None:
     """
     Fetches and caches the Render service ID for the given instance.
-    Matches by service name (case-insensitive) against the instance name
-    or its franklin-* / render-* variants.
+    First checks explicit environment variables (e.g. RENDER_SERVICE_ID_MAIN / RENDER_SERVICE_ID_1).
+    Falls back to querying the Render REST API to match by service name.
     """
     canon = canonical_instance_name(instance_name)
     if canon in _render_service_id_cache:
         return _render_service_id_cache[canon]
+
+    # 1. Check explicit environment variables
+    env_id_map = {
+        "render-main": os.getenv("RENDER_SERVICE_ID_MAIN", "") or os.getenv("RENDER_SERVICE_ID_1", ""),
+        "render-secondary": os.getenv("RENDER_SERVICE_ID_SECONDARY", "") or os.getenv("RENDER_SERVICE_ID_2", ""),
+        "render-baddy": os.getenv("RENDER_SERVICE_ID_BADDY", "") or os.getenv("RENDER_SERVICE_ID_3", ""),
+        "render-micheal": os.getenv("RENDER_SERVICE_ID_MICHEAL", "") or os.getenv("RENDER_SERVICE_ID_MICHAEL", "") or os.getenv("RENDER_SERVICE_ID_4", ""),
+    }
+    explicit_id = env_id_map.get(canon, "").strip()
+    if explicit_id:
+        _render_service_id_cache[canon] = explicit_id
+        log.info(f"📋 Render service ID for '{instance_name}' (from env): {explicit_id}")
+        return explicit_id
 
     api_key = get_render_api_key(instance_name)
     if not api_key:
@@ -566,20 +579,25 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
 
     log.info(f"Started heartbeat loop for active instance '{instance_name}'.")
 
-    # ── On startup as leader: suspend all lower-priority Render nodes ──────────
-    # This conserves their monthly quota — they'll be pre-warmed 1h before we
-    # need to hand over (see RENDER_PREWARM_HOURS logic in the loop below).
-    canon_self = canonical_instance_name(instance_name)
-    try:
-        cur_idx = FAILOVER_SEQUENCE.index(canon_self)
-        lower_nodes = FAILOVER_SEQUENCE[cur_idx + 1:]
-    except ValueError:
-        lower_nodes = []
-    for _node in lower_nodes:
-        if _node == "local":
-            continue
-        log.info(f"  💤  Cluster Suspend : '{instance_name}' is active — suspending lower-priority node '{_node}'...")
-        await suspend_render_service(_node)
+    # ── Standby node handling on leader startup ────────────────────────────────
+    # By default, lower-priority nodes remain running in DB standby mode so they
+    # can take over within 15 seconds if this leader crashes or exhausts quota.
+    # Auto-suspension is only performed if explicitly requested via FAILOVER_AUTO_SUSPEND=true.
+    auto_suspend_backups = os.getenv("FAILOVER_AUTO_SUSPEND", "false").lower() in ("true", "1", "yes")
+    if auto_suspend_backups:
+        canon_self = canonical_instance_name(instance_name)
+        try:
+            cur_idx = FAILOVER_SEQUENCE.index(canon_self)
+            lower_nodes = FAILOVER_SEQUENCE[cur_idx + 1:]
+        except ValueError:
+            lower_nodes = []
+        for _node in lower_nodes:
+            if _node == "local":
+                continue
+            log.info(f"  💤  Cluster Suspend : '{instance_name}' is active — suspending lower-priority node '{_node}'...")
+            await suspend_render_service(_node)
+    else:
+        log.info(f"  🛡️  Cluster Standby : Lower-priority nodes remain active in standby for instant zero-downtime failover.")
 
     # Track last seen month so we can detect rollover
     _last_month_seen: str = datetime.now(timezone.utc).strftime("%Y-%m")
@@ -631,8 +649,13 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                         )
                         h_rec = h_res.scalar_one_or_none()
 
-                        # ── Pre-warm: resume next node 1h before handover ──────────
-                        if h_rec and h_rec.seconds_this_month >= (RENDER_PREWARM_HOURS * 3600):
+                        import config
+                        configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
+                        prewarm_sec = int(max(4, RENDER_PREWARM_HOURS / configured_apps) * 3600)
+                        safety_sec = int(max(5, RENDER_SAFETY_FAILOVER_HOURS / configured_apps) * 3600)
+
+                        # ── Pre-warm: resume next node before handover ─────────────
+                        if h_rec and h_rec.seconds_this_month >= prewarm_sec:
                             canon_self = canonical_instance_name(instance_name)
                             try:
                                 cur_idx = FAILOVER_SEQUENCE.index(canon_self)
@@ -658,13 +681,26 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                                     await resume_render_service(next_node)
                                 break  # Only pre-warm the immediate next node
 
-                        if h_rec and h_rec.seconds_this_month >= (RENDER_SAFETY_FAILOVER_HOURS * 3600):
+                        if h_rec and h_rec.seconds_this_month >= safety_sec:
+                            used_hours = h_rec.seconds_this_month // 3600
                             log.warning(
-                                f"  🚨  Cluster Quota   : '{instance_name}' reached {h_rec.seconds_this_month // 3600}h safety limit — yielding leadership..."
+                                f"  🚨  Cluster Quota   : '{instance_name}' reached {used_hours}h safety limit (shared {configured_apps}x apps) — yielding leadership..."
                             )
+                            # Ensure next node is resumed
+                            canon_self = canonical_instance_name(instance_name)
+                            try:
+                                cur_idx = FAILOVER_SEQUENCE.index(canon_self)
+                                next_nodes = FAILOVER_SEQUENCE[cur_idx + 1:]
+                            except ValueError:
+                                next_nodes = []
+                            for next_node in next_nodes:
+                                if next_node != "local":
+                                    await resume_render_service(next_node)
+                                    break
+
                             # 1. Release the DB lock so the next node can take over immediately
                             await release_leadership()
-                            await record_host_telemetry("STANDBY")
+                            await record_host_telemetry("EXHAUSTED")
 
                             # 2. Gracefully disconnect radio/voice bots
                             if radio_bots:
@@ -685,10 +721,9 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                             # 3. Close the main bot
                             await bot.close()
 
-                            # 4. Suspend the Render service via API so Render does NOT
-                            #    auto-restart the container (which would loop: wake → preempt
-                            #    lower-priority node → quota still exceeded → yield → restart…)
-                            await suspend_render_service(instance_name)
+                            # 4. Suspend the Render service via API if self-suspend is desired
+                            if auto_suspend_backups or os.getenv("RENDER_SUSPEND_SELF_ON_EXHAUST", "true").lower() == "true":
+                                await suspend_render_service(instance_name)
                             break
 
                 elif lock and lock.leader_name != instance_name:
