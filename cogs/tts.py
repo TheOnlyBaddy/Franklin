@@ -428,21 +428,34 @@ class TTSCog(commands.Cog):
         embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
         await ctx.respond(embed=embed, ephemeral=True)
 
-    # ── Slash Command /tts ─────────────────────────────────────────
+    # ── Slash Command Group /tts ───────────────────────────────────
 
-    @discord.slash_command(
-        name="tts",
-        description="Summon Franklin to join Voice Channel for TTS, change language, or disconnect.",
-    )
-    async def tts(
+    tts = discord.SlashCommandGroup("tts", "Franklin Voice Text-to-Speech system.")
+
+    @tts.command(name="leave", description="Disconnect Franklin from the Voice Channel.")
+    async def tts_leave(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=True)
+        guild_id = ctx.guild.id
+        if guild_id not in self.sessions:
+            await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
+            return
+
+        vc_name = self.sessions[guild_id].vc.channel.name if (self.sessions[guild_id].vc and self.sessions[guild_id].vc.channel) else "Voice Channel"
+        await self._stop_session(guild_id)
+
+        embed = discord.Embed(
+            title="🛑  TTS System Deactivated",
+            description=f"Franklin has disconnected from **{vc_name}**.",
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · TTS System")
+        await ctx.respond("👋 Franklin has left the Voice Channel and TTS is deactivated.", ephemeral=True)
+        log.info(f"✅ [ACTION] /tts leave by @{ctx.author} in guild {ctx.guild.name}")
+
+    @tts.command(name="language", description="Connect Franklin for TTS or change narrator voice.")
+    async def tts_language(
         self,
         ctx: discord.ApplicationContext,
-        leave: discord.Option(
-            bool,
-            "Disconnect Franklin from the Voice Channel",
-            required=False,
-            default=False,
-        ) = False,
         language: discord.Option(
             str,
             "Select narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
@@ -452,28 +465,6 @@ class TTSCog(commands.Cog):
         ) = None,
     ) -> None:
         await ctx.defer(ephemeral=True)
-        guild_id = ctx.guild.id
-
-        # ── 1. LEAVE Flow ───────────────────────────────────────────
-        if leave:
-            if guild_id not in self.sessions:
-                await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
-                return
-
-            vc_name = self.sessions[guild_id].vc.channel.name if (self.sessions[guild_id].vc and self.sessions[guild_id].vc.channel) else "Voice Channel"
-            await self._stop_session(guild_id)
-
-            embed = discord.Embed(
-                title="🛑  TTS System Deactivated",
-                description=f"Franklin has disconnected from **{vc_name}**.",
-                colour=0xC9A84C,
-            )
-            embed.set_footer(text="The Richmen's Estate · TTS System")
-            await ctx.respond("👋 Franklin has left the Voice Channel and TTS is deactivated.", ephemeral=True)
-            log.info(f"✅ [ACTION] /tts leave by @{ctx.author} in guild {ctx.guild.name}")
-            return
-
-        # ── 2. DEFAULT JOIN & VOICE CONFIGURATION Flow ─────────────
         if language:
             voice_code = TTS_LANGUAGES.get(language)
             if not voice_code:
@@ -532,8 +523,8 @@ class TTSCog(commands.Cog):
                     f"**Your Voice:** {curr_voice} 🎙️\n"
                     f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
                     "• Send messages in this chat to hear them spoken\n"
-                    "• Change your voice with `/tts language:<name>`\n"
-                    "• Disconnect Franklin with `/tts leave:True`"
+                    "• Change your voice with `/tts language`\n"
+                    "• Disconnect Franklin with `/tts leave`"
                 )
                 embed = discord.Embed(
                     title="🎤  TTS System Active",
@@ -585,8 +576,8 @@ class TTSCog(commands.Cog):
                 f"**Your Voice:** {user_voice_display} 🎙️\n"
                 f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
                 f"• Type in this chat to speak out loud\n"
-                f"• Change your voice anytime with `/tts language:<name>`\n"
-                f"• Disconnect Franklin anytime with `/tts leave:True`"
+                f"• Change your voice anytime with `/tts language`\n"
+                f"• Disconnect Franklin anytime with `/tts leave`"
             ),
             colour=0xC9A84C,
         )
