@@ -643,7 +643,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             "**Commands:**\n"
             "• `/music` or `/records` — Summon Franklin Records to your current Voice Channel (defaults to join)\n"
             "• `/music song:<song>` — Stream tracks directly (YouTube, SoundCloud, URLs)\n"
-            "• `/music leave:leave` — Disconnect Franklin Records from the Voice Channel\n"
+            "• `/music leave:True` — Disconnect Franklin Records from the Voice Channel\n"
             "• `/music action:<choice>` — Control playback (`pause`, `resume`, `skip`, `stop`, `queue`, `nowplaying`, `loop`)\n\n"
             "💡 **How to Listen:** Connect to any general VC, head to `#music-commands` (or that VC's chat), and run `/music song:<query>`!\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -663,7 +663,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             "• Connect to any Voice Channel, click its speech bubble icon, and run `/tts`!\n"
             "• Messages sent in that VC chat are read aloud in HD natural AI voice.\n"
             "• Set your preferred voice anytime: `/tts language:<name>` (35+ voices).\n"
-            "• Disconnect Franklin anytime with `/tts leave:leave` or `/music leave:leave`."
+            "• Disconnect Franklin anytime with `/tts leave:True` or `/music leave:True`."
         ),
         colour=ESTATE_GOLD
     )
@@ -785,9 +785,8 @@ class MusicCog(commands.Cog):
         ) = None,
         action: discord.Option(
             str,
-            "Action to perform on this radio station (defaults to play)",
+            "Playback control action on this radio station",
             choices=[
-                "play",
                 "pause",
                 "resume",
                 "skip",
@@ -796,8 +795,8 @@ class MusicCog(commands.Cog):
                 "nowplaying",
             ],
             required=False,
-            default="play",
-        ) = "play",
+            default=None,
+        ) = None,
     ) -> None:
         target_bot = self._get_target_station(ctx)
         if not target_bot:
@@ -823,42 +822,44 @@ class MusicCog(commands.Cog):
             )
             return
 
-        log.info(f"✅ [ACTION] /play ({action}) by @{ctx.author} on {target_bot.station_name}")
+        log.info(f"✅ [ACTION] /play (song={song}, action={action}) by @{ctx.author} on {target_bot.station_name}")
 
-        if action == "play":
-            if not song:
-                if target_bot.current_song:
-                    embed = target_bot.get_player_embed(target_bot.current_song)
-                    view = RadioControlView(target_bot)
-                    await ctx.respond(embed=embed, view=view)
-                else:
-                    await ctx.respond(
-                        f"📻 Nothing is currently playing on **{target_bot.station_name}**.\n"
-                        f"• Use `/play song:<query>` to queue a track!",
-                        ephemeral=True
-                    )
-                return
+        if song:
             await target_bot.handle_play(ctx, song)
-        elif action == "pause":
-            await target_bot.handle_pause(ctx)
-        elif action == "resume":
-            await target_bot.handle_resume(ctx)
-        elif action == "skip":
-            await target_bot.handle_skip(ctx)
-        elif action == "stop":
-            await target_bot.handle_stop(ctx)
-        elif action == "queue":
-            embed = target_bot.get_queue_embed()
-            await ctx.respond(embed=embed)
-        elif action == "nowplaying":
-            if not target_bot.current_song:
-                await ctx.respond(f"📻 Nothing is currently playing on **{target_bot.station_name}**. Use `/play song:<title>` to tune in!", ephemeral=True)
-                return
+            return
+
+        if action:
+            if action == "pause":
+                await target_bot.handle_pause(ctx)
+            elif action == "resume":
+                await target_bot.handle_resume(ctx)
+            elif action == "skip":
+                await target_bot.handle_skip(ctx)
+            elif action == "stop":
+                await target_bot.handle_stop(ctx)
+            elif action == "queue":
+                embed = target_bot.get_queue_embed()
+                await ctx.respond(embed=embed)
+            elif action == "nowplaying":
+                if not target_bot.current_song:
+                    await ctx.respond(f"📻 Nothing is currently playing on **{target_bot.station_name}**. Use `/play song:<title>` to tune in!", ephemeral=True)
+                    return
+                embed = target_bot.get_player_embed(target_bot.current_song)
+                view = RadioControlView(target_bot)
+                await ctx.respond(embed=embed, view=view)
+            return
+
+        # Default action: show player / control panel or status
+        if target_bot.current_song:
             embed = target_bot.get_player_embed(target_bot.current_song)
             view = RadioControlView(target_bot)
             await ctx.respond(embed=embed, view=view)
         else:
-            await target_bot.handle_play(ctx, song)
+            await ctx.respond(
+                f"📻 Nothing is currently playing on **{target_bot.station_name}**.\n"
+                f"• Use `/play song:<query>` to queue a track!",
+                ephemeral=True
+            )
 
     @discord.slash_command(
         name="radio",
@@ -875,9 +876,8 @@ class MusicCog(commands.Cog):
         ) = None,
         action: discord.Option(
             str,
-            "Action to perform on this radio station (defaults to play)",
+            "Playback control action on this radio station",
             choices=[
-                "play",
                 "pause",
                 "resume",
                 "skip",
@@ -886,8 +886,8 @@ class MusicCog(commands.Cog):
                 "nowplaying",
             ],
             required=False,
-            default="play",
-        ) = "play",
+            default=None,
+        ) = None,
     ) -> None:
         await self.play_cmd(ctx, song=song, action=action)
 
@@ -996,19 +996,18 @@ class MusicCog(commands.Cog):
     async def music(
         self,
         ctx: discord.ApplicationContext,
-        leave: discord.Option(
-            str,
-            "Disconnect Franklin Records from the Voice Channel",
-            choices=["leave"],
-            required=False,
-            default=None,
-        ) = None,
         song: discord.Option(
             str,
             "Song title or URL to stream (YouTube, SoundCloud, direct audio)",
             required=False,
             default=None,
         ) = None,
+        leave: discord.Option(
+            bool,
+            "Disconnect Franklin Records from the Voice Channel",
+            required=False,
+            default=False,
+        ) = False,
         action: discord.Option(
             str,
             "Playback control action",
@@ -1057,19 +1056,18 @@ class MusicCog(commands.Cog):
     async def records(
         self,
         ctx: discord.ApplicationContext,
-        leave: discord.Option(
-            str,
-            "Disconnect Franklin Records from the Voice Channel",
-            choices=["leave"],
-            required=False,
-            default=None,
-        ) = None,
         song: discord.Option(
             str,
             "Song title or URL to stream (YouTube, SoundCloud, direct audio)",
             required=False,
             default=None,
         ) = None,
+        leave: discord.Option(
+            bool,
+            "Disconnect Franklin Records from the Voice Channel",
+            required=False,
+            default=False,
+        ) = False,
         action: discord.Option(
             str,
             "Playback control action",
@@ -1133,7 +1131,7 @@ class MusicCog(commands.Cog):
                     f"**Bound Text Chat:** <#{ctx.channel.id}>{chat_label}\n"
                     f"**Requested By:** {ctx.author.mention}\n\n"
                     "• Use `/music song:<query>` here to stream tracks\n"
-                    "• Use `/music leave:leave` to disconnect"
+                    "• Use `/music leave:True` to disconnect"
                 ),
                 colour=ESTATE_GOLD
             )

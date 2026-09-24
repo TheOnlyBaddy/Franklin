@@ -438,12 +438,11 @@ class TTSCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         leave: discord.Option(
-            str,
+            bool,
             "Disconnect Franklin from the Voice Channel",
-            choices=["leave"],
             required=False,
-            default=None,
-        ) = None,
+            default=False,
+        ) = False,
         language: discord.Option(
             str,
             "Select narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
@@ -534,7 +533,7 @@ class TTSCog(commands.Cog):
                     f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
                     "• Send messages in this chat to hear them spoken\n"
                     "• Change your voice with `/tts language:<name>`\n"
-                    "• Disconnect Franklin with `/tts leave:leave`"
+                    "• Disconnect Franklin with `/tts leave:True`"
                 )
                 embed = discord.Embed(
                     title="🎤  TTS System Active",
@@ -587,7 +586,7 @@ class TTSCog(commands.Cog):
                 f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
                 f"• Type in this chat to speak out loud\n"
                 f"• Change your voice anytime with `/tts language:<name>`\n"
-                f"• Disconnect Franklin anytime with `/tts leave:leave`"
+                f"• Disconnect Franklin anytime with `/tts leave:True`"
             ),
             colour=0xC9A84C,
         )
