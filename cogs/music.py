@@ -80,14 +80,28 @@ class FranklinRecordsControlView(discord.ui.View):
         status = "ENABLED 🔁" if self.player.loop_mode else "DISABLED ➡️"
         await interaction.response.send_message(f"Track loop is now **{status}**.", ephemeral=True)
 
-    @discord.ui.button(label="Queue", style=discord.ButtonStyle.secondary, emoji="📜", custom_id="fr_queue_view")
+    @discord.ui.button(label="Queue", style=discord.ButtonStyle.secondary, emoji="📜", custom_id="fr_queue_view", row=0)
     async def queue_button(self, button: discord.ui.Button, interaction: discord.Interaction):
         embed = self.player.get_queue_embed()
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @discord.ui.button(label="Stop", style=discord.ButtonStyle.danger, emoji="⏹️", custom_id="fr_stop")
+    @discord.ui.button(label="Leave", style=discord.ButtonStyle.danger, emoji="🔴", custom_id="fr_leave", row=1)
+    async def leave_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if not self.player.is_user_in_same_vc(interaction.user) and not is_staff(interaction.user):
+            await interaction.response.send_message("❌ You must be inside the same Voice Channel as Franklin Records to disconnect it.", ephemeral=True)
+            return
+
+        if not self.player.voice_client or not self.player.voice_client.is_connected():
+            await interaction.response.send_message("⚠️ Franklin Records is not connected to any Voice Channel.", ephemeral=True)
+            return
+
+        vc_name = self.player.current_channel.name if self.player.current_channel else "Voice Channel"
+        await self.player.disconnect(reason="manual")
+        await interaction.response.send_message(f"👋 **{self.player.name}** has left **{vc_name}**.", ephemeral=True)
+
+    @discord.ui.button(label="Stop", style=discord.ButtonStyle.danger, emoji="⏹️", custom_id="fr_stop", row=1)
     async def stop_button(self, button: discord.ui.Button, interaction: discord.Interaction):
-        if not self.player.is_user_in_same_vc(interaction.user):
+        if not self.player.is_user_in_same_vc(interaction.user) and not is_staff(interaction.user):
             await interaction.response.send_message("❌ You must be inside the same Voice Channel as Franklin Records.", ephemeral=True)
             return
 
@@ -641,10 +655,10 @@ def build_music_commands_info_embed() -> discord.Embed:
             f"📍 **Command Channel:** <#{config.Channels.MUSIC_COMMANDS}>\n"
             f"*(All Franklin Records commands must be run in <#{config.Channels.MUSIC_COMMANDS}>)*\n\n"
             "**Commands:**\n"
-            "• `/music song <song>` — Stream tracks directly (YouTube, SoundCloud, URLs)\n"
-            "• `/music leave` — Disconnect Franklin Records from the Voice Channel\n"
-            "• `/music action <choice>` — Control playback (`pause`, `resume`, `skip`, `stop`, `queue`, `nowplaying`, `loop`)\n\n"
-            "💡 **How to Listen:** Connect to any general VC, head to `#music-commands` (or that VC's chat), and run `/music song <query>`!\n\n"
+            "• `/music [song]` — Stream tracks directly (YouTube, SoundCloud, URLs) or summon with control panel\n"
+            "• `/records [song]` — Fast shortcut for Franklin Records\n"
+            "• Use interactive buttons on the player card to control playback, check queue, or click **[ 🔴 Leave ]** to disconnect.\n\n"
+            "💡 **How to Listen:** Connect to any general VC, head to `#music-commands` (or that VC's chat), and run `/music [song]`!\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "### 📻 2. GTA V 24/7 RADIO STATIONS\n"
             "Three dedicated, non-stop radio stations streaming 24 hours a day in reserved lounges!\n\n"
@@ -655,14 +669,13 @@ def build_music_commands_info_embed() -> discord.Embed:
             "📍 **How to Control Radio Stations:**\n"
             "1. Connect inside one of the 3 radio Voice Channels above.\n"
             "2. Click the **speech bubble icon** on the Voice Channel to open its built-in text chat.\n"
-            "3. Use `/play song <query>` directly inside that VC chat to add songs to the radio queue.\n"
-            "4. Use `/play action <choice>` (`pause`, `resume`, `skip`, `stop`, `queue`, `nowplaying`) to control playback.\n\n"
+            "3. Use `/play [song]` directly inside that VC chat to add songs to the radio queue.\n"
+            "4. Use interactive buttons on the radio card to pause, resume, skip, loop, or stop.\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "### 🎤 3. VOICE CHANNEL TEXT-TO-SPEECH (Franklin TTS)\n"
-            "• Connect to any Voice Channel, click its speech bubble icon, and run `/tts language`!\n"
+            "• Connect to any Voice Channel, click its speech bubble icon, and run `/tts [language]`!\n"
             "• Messages sent in that VC chat are read aloud in HD natural AI voice.\n"
-            "• Set your preferred voice anytime: `/tts language <name>` (35+ voices).\n"
-            "• Disconnect Franklin anytime with `/tts leave` or `/music leave`."
+            "• Click **[ 🌐 Language ]** on the control panel to choose your voice or **[ 🔴 Leave ]** to disconnect."
         ),
         colour=ESTATE_GOLD
     )
@@ -769,233 +782,110 @@ class MusicCog(commands.Cog):
 
     # ── GTA V 24/7 Radio Station Commands (/play & /radio) ────────────
 
-    play = discord.SlashCommandGroup("play", "The Music Locker — 24/7 GTA V Radio Stations player & station controls.")
-
-    @play.command(name="song", description="Play or stream a song on this 24/7 Radio Station.")
-    async def play_cmd_song(
+    @discord.slash_command(
+        name="play",
+        description="Stream music on designated 24/7 GTA V Radio Stations with interactive controls.",
+    )
+    async def play(
         self,
         ctx: discord.ApplicationContext,
         song: discord.Option(
             str,
             "Song title or URL (YouTube/SoundCloud) to stream on this 24/7 Radio Station",
-            required=True,
-        ),
+            required=False,
+            default=None,
+        ) = None,
     ) -> None:
         target_bot = self._get_target_station(ctx)
         if not target_bot:
             ctx.action_denied = True
-            log.warning(f"🚫 [DENIED] /play song by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Not in a designated 24/7 radio station voice channel")
+            log.warning(f"🚫 [DENIED] /play by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Not in a designated 24/7 radio station voice channel")
             await ctx.respond(
                 "❌ **Wrong Radio Station Channel!**\n"
                 "The `/play` command is for designated 24/7 Radio Voice Channels:\n"
                 f"• <#{config.RadioStations.RADIO_LOS_SANTOS['channel_id']}> (Radio Los Santos)\n"
                 f"• <#{config.RadioStations.WEST_COAST_CLASSICS['channel_id']}> (West Coast Classics)\n"
                 f"• <#{config.RadioStations.NON_STOP_POP_FM['channel_id']}> (Non-Stop-Pop FM)\n\n"
-                "💡 **To play music in ANY other voice channel**, use `/music song <title>` with **Franklin Records**!",
+                "💡 **To play music in ANY other voice channel**, use `/music [song]` with **Franklin Records**!",
                 ephemeral=True
             )
             return
 
         if not target_bot.is_in_assigned_vc(ctx.author):
             ctx.action_denied = True
-            log.warning(f"🚫 [DENIED] /play song by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Must be connected inside {target_bot.station_name}")
+            log.warning(f"🚫 [DENIED] /play by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Must be connected inside {target_bot.station_name}")
             await ctx.respond(
-                f"❌ You must be connected inside **{target_bot.station_name}** (<#{target_bot.channel_id}>) to stream songs!",
+                f"❌ You must be connected inside **{target_bot.station_name}** (<#{target_bot.channel_id}>) to control the radio!",
                 ephemeral=True
             )
             return
 
-        log.info(f"✅ [ACTION] /play song by @{ctx.author} on {target_bot.station_name}: {song}")
-        await target_bot.handle_play(ctx, song)
-
-    @play.command(name="action", description="Playback controls for this 24/7 Radio Station.")
-    async def play_cmd_action(
-        self,
-        ctx: discord.ApplicationContext,
-        action: discord.Option(
-            str,
-            "Playback control action",
-            choices=[
-                "pause",
-                "resume",
-                "skip",
-                "stop",
-                "queue",
-                "nowplaying",
-            ],
-            required=True,
-        ),
-    ) -> None:
-        target_bot = self._get_target_station(ctx)
-        if not target_bot:
-            ctx.action_denied = True
-            log.warning(f"🚫 [DENIED] /play action by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Not in a designated 24/7 radio station voice channel")
-            await ctx.respond(
-                "❌ **Wrong Radio Station Channel!**\n"
-                "The `/play` command is for designated 24/7 Radio Voice Channels:\n"
-                f"• <#{config.RadioStations.RADIO_LOS_SANTOS['channel_id']}> (Radio Los Santos)\n"
-                f"• <#{config.RadioStations.WEST_COAST_CLASSICS['channel_id']}> (West Coast Classics)\n"
-                f"• <#{config.RadioStations.NON_STOP_POP_FM['channel_id']}> (Non-Stop-Pop FM)\n\n"
-                "💡 **To play music in ANY other voice channel**, use `/music song <title>` with **Franklin Records**!",
-                ephemeral=True
-            )
-            return
-
-        if not target_bot.is_in_assigned_vc(ctx.author):
-            ctx.action_denied = True
-            log.warning(f"🚫 [DENIED] /play action by @{ctx.author} in #{getattr(ctx.channel, 'name', 'DM')} — Must be connected inside {target_bot.station_name}")
-            await ctx.respond(
-                f"❌ You must be connected inside **{target_bot.station_name}** (<#{target_bot.channel_id}>) to use station controls!",
-                ephemeral=True
-            )
-            return
-
-        log.info(f"✅ [ACTION] /play action={action} by @{ctx.author} on {target_bot.station_name}")
-        if action == "pause":
-            await target_bot.handle_pause(ctx)
-        elif action == "resume":
-            await target_bot.handle_resume(ctx)
-        elif action == "skip":
-            await target_bot.handle_skip(ctx)
-        elif action == "stop":
-            await target_bot.handle_stop(ctx)
-        elif action == "queue":
-            embed = target_bot.get_queue_embed()
-            await ctx.respond(embed=embed)
-        elif action == "nowplaying":
-            if not target_bot.current_song:
-                await ctx.respond(f"📻 Nothing is currently playing on **{target_bot.station_name}**. Use `/play song <title>` to tune in!", ephemeral=True)
-                return
-            embed = target_bot.get_player_embed(target_bot.current_song)
+        if song:
+            log.info(f"✅ [ACTION] /play song by @{ctx.author} on {target_bot.station_name}: {song}")
+            await target_bot.handle_play(ctx, song)
+        else:
+            log.info(f"✅ [ACTION] /play control panel by @{ctx.author} on {target_bot.station_name}")
+            if target_bot.current_song:
+                embed = target_bot.get_player_embed(target_bot.current_song)
+            else:
+                embed = target_bot.get_queue_embed()
             view = RadioControlView(target_bot)
             await ctx.respond(embed=embed, view=view)
 
-    # ── Radio Shortcut Group (/radio) ─────────────────────────────────
-
-    radio = discord.SlashCommandGroup("radio", "The Music Locker — 24/7 GTA V Radio Stations player & station controls.")
-
-    @radio.command(name="song", description="Play or stream a song on this 24/7 Radio Station.")
-    async def radio_cmd_song(
+    @discord.slash_command(
+        name="radio",
+        description="The Music Locker — 24/7 GTA V Radio Stations player & station controls.",
+    )
+    async def radio(
         self,
         ctx: discord.ApplicationContext,
         song: discord.Option(
             str,
             "Song title or URL (YouTube/SoundCloud) to stream on this 24/7 Radio Station",
-            required=True,
-        ),
+            required=False,
+            default=None,
+        ) = None,
     ) -> None:
-        await self.play_cmd_song(ctx, song=song)
-
-    @radio.command(name="action", description="Playback controls for this 24/7 Radio Station.")
-    async def radio_cmd_action(
-        self,
-        ctx: discord.ApplicationContext,
-        action: discord.Option(
-            str,
-            "Playback control action",
-            choices=[
-                "pause",
-                "resume",
-                "skip",
-                "stop",
-                "queue",
-                "nowplaying",
-            ],
-            required=True,
-        ),
-    ) -> None:
-        await self.play_cmd_action(ctx, action=action)
-
+        await self.play(ctx, song=song)
 
     # ── Franklin Records Slash Commands (/music & /records) ───────────
 
-    music = discord.SlashCommandGroup("music", "Franklin Records — High-Fidelity Music in any Voice Channel.")
-
-    @music.command(name="song", description="Play or stream a song from YouTube/SoundCloud/URL.")
-    async def music_cmd_song(
+    @discord.slash_command(
+        name="music",
+        description="Franklin Records — High-Fidelity Music & Control Panel in any Voice Channel.",
+    )
+    async def music(
         self,
         ctx: discord.ApplicationContext,
-        song: discord.Option(str, "Song title or URL (YouTube/SoundCloud) to stream", required=True),
-    ):
-        log.info(f"✅ [ACTION] /music song by @{ctx.author}: {song}")
-        await self.music_play(ctx, song=song)
-
-    @music.command(name="leave", description="Disconnect Franklin Records from the Voice Channel.")
-    async def music_cmd_leave(self, ctx: discord.ApplicationContext):
-        log.info(f"✅ [ACTION] /music leave by @{ctx.author}")
-        await self.music_leave(ctx)
-
-    @music.command(name="action", description="Control playback on Franklin Records.")
-    async def music_cmd_action(
-        self,
-        ctx: discord.ApplicationContext,
-        action: discord.Option(
+        song: discord.Option(
             str,
-            "Playback control action",
-            choices=["pause", "resume", "skip", "stop", "queue", "nowplaying", "loop"],
-            required=True,
-        ),
-    ):
-        log.info(f"✅ [ACTION] /music action={action} by @{ctx.author}")
-        if action == "pause":
-            await self.music_pause(ctx)
-        elif action == "resume":
-            await self.music_resume(ctx)
-        elif action == "skip":
-            await self.music_skip(ctx)
-        elif action == "stop":
-            await self.music_stop(ctx)
-        elif action == "queue":
-            await self.music_queue(ctx)
-        elif action == "nowplaying":
-            await self.music_nowplaying(ctx)
-        elif action == "loop":
-            await self.music_loop(ctx)
+            "Song title or URL (YouTube/SoundCloud) to stream",
+            required=False,
+            default=None,
+        ) = None,
+    ) -> None:
+        if song:
+            log.info(f"✅ [ACTION] /music play by @{ctx.author}: {song}")
+            await self.music_play(ctx, song=song)
+        else:
+            log.info(f"✅ [ACTION] /music summon/control by @{ctx.author}")
+            await self.music_join(ctx)
 
-    # ── Franklin Records Shortcut Group (/records) ────────────────────
-
-    records = discord.SlashCommandGroup("records", "Franklin Records shortcuts.")
-
-    @records.command(name="song", description="Play or stream a song from YouTube/SoundCloud/URL.")
-    async def records_cmd_song(
+    @discord.slash_command(
+        name="records",
+        description="Franklin Records — High-Fidelity Music & Control Panel in any Voice Channel.",
+    )
+    async def records(
         self,
         ctx: discord.ApplicationContext,
-        song: discord.Option(str, "Song title or URL (YouTube/SoundCloud) to stream", required=True),
-    ):
-        log.info(f"✅ [ACTION] /records song by @{ctx.author}: {song}")
-        await self.music_play(ctx, song=song)
-
-    @records.command(name="leave", description="Disconnect Franklin Records from the Voice Channel.")
-    async def records_cmd_leave(self, ctx: discord.ApplicationContext):
-        log.info(f"✅ [ACTION] /records leave by @{ctx.author}")
-        await self.music_leave(ctx)
-
-    @records.command(name="action", description="Control playback on Franklin Records.")
-    async def records_cmd_action(
-        self,
-        ctx: discord.ApplicationContext,
-        action: discord.Option(
+        song: discord.Option(
             str,
-            "Playback control action",
-            choices=["pause", "resume", "skip", "stop", "queue", "nowplaying", "loop"],
-            required=True,
-        ),
-    ):
-        log.info(f"✅ [ACTION] /records action={action} by @{ctx.author}")
-        if action == "pause":
-            await self.music_pause(ctx)
-        elif action == "resume":
-            await self.music_resume(ctx)
-        elif action == "skip":
-            await self.music_skip(ctx)
-        elif action == "stop":
-            await self.music_stop(ctx)
-        elif action == "queue":
-            await self.music_queue(ctx)
-        elif action == "nowplaying":
-            await self.music_nowplaying(ctx)
-        elif action == "loop":
-            await self.music_loop(ctx)
+            "Song title or URL (YouTube/SoundCloud) to stream",
+            required=False,
+            default=None,
+        ) = None,
+    ) -> None:
+        await self.music(ctx, song=song)
 
     # ── Franklin Records Underlying Functions ─────────────────────────
 
@@ -1013,18 +903,19 @@ class MusicCog(commands.Cog):
         if connected:
             chat_label = " *(Built-in VC Chat)*" if ctx.channel.id == target_vc.id else ""
             embed = discord.Embed(
-                title="🎙️  Franklin Records Connected",
+                title="🎙️  Franklin Records Control Panel",
                 description=(
                     f"**Franklin Records** has joined <#{target_vc.id}> and is self-deafened! 🎧\n\n"
                     f"**Bound Text Chat:** <#{ctx.channel.id}>{chat_label}\n"
                     f"**Requested By:** {ctx.author.mention}\n\n"
-                    "• Use `/music song <query>` here to stream tracks\n"
-                    "• Use `/music leave` to disconnect"
+                    "• Use `/music song:<title/URL>` to queue tracks\n"
+                    "• Use the interactive buttons below to control playback or disconnect"
                 ),
                 colour=ESTATE_GOLD
             )
-            embed.set_footer(text="Franklin Records · The Richmen's Estate")
-            await ctx.interaction.edit_original_response(embed=embed)
+            embed.set_footer(text="Franklin Records · The Richmen's Estate", icon_url=VINYL_LOGO_URL)
+            view = FranklinRecordsControlView(player)
+            await ctx.interaction.edit_original_response(embed=embed, view=view)
         else:
             await ctx.interaction.edit_original_response(content="❌ Franklin Records failed to connect to your Voice Channel.", embed=None)
 
