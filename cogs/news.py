@@ -608,12 +608,9 @@ class NewsCog(commands.Cog):
         cleaned = re.sub(r'<@&[0-9]+>', strip_other_roles, cleaned)
         cleaned = re.sub(r'@everyone\b|@here\b', '', cleaned, flags=re.IGNORECASE)
 
-        # Ensure mention_str appears EXACTLY once at the start
-        if mention_str not in cleaned:
+        # If no role mention was found and replaced in-line, prepend mention_str at the beginning
+        if not replaced:
             cleaned = f"{mention_str}\n{cleaned}".strip()
-        else:
-            parts = [p.strip() for p in cleaned.split(mention_str) if p.strip()]
-            cleaned = mention_str + ("\n" + "\n".join(parts) if parts else "")
 
         # Clean up excess spaces, extra @ symbols, and empty lines
         lines = []
