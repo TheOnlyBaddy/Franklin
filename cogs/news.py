@@ -411,14 +411,10 @@ class NewsCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self) -> None:
         if not self._seeded:
-            # Seed feeds in background to avoid blocking discord gateway startup
+            # Seed feeds and run raw news channel catchup in background
             self.bot.loop.create_task(self._seed_news_feeds())
+            self.bot.loop.create_task(self._catchup_all_raw_channels())
             self._seeded = True
-        
-        # Background polling loop disabled as Minecraft has migrated to real-time Discord channel mirroring
-        # if not self.news_poll_loop.is_running():
-        #     self.news_poll_loop.start()
-        pass
 
     def cog_unload(self) -> None:
         self.news_poll_loop.cancel()
@@ -644,8 +640,7 @@ class NewsCog(commands.Cog):
                 return result.scalar_one_or_none() is not None
         except Exception as e:
             log.error(f"Error checking published status for {game} / {article_id}: {e}")
-            # Safe fallback: return True so we don't accidentally double-post during DB issues
-            return True
+            return False
 
     async def _mark_article_published(self, game: str, article_id: str) -> None:
         """Mark an article as published in the database."""
@@ -867,9 +862,10 @@ class NewsCog(commands.Cog):
             msg = await response.original_response()
             setup_view.message = msg
 
-    @commands.Cog.listener()
-    async def on_message(self, message: discord.Message) -> None:
-        """Listen to all raw news channels and mirror them cleanly with a single role tag."""
+    # ── News Channel Mirroring & Catchup System ───────────────────
+
+    async def _process_mirror_message(self, message: discord.Message, force: bool = False) -> bool:
+        """Process and mirror a message from any configured raw news channel."""
         # 1. Game News Channels
         is_gta_weekly = message.channel.id == config.Channels.GTA_WEEKLY
         is_gta_normal = message.channel.id == config.Channels.GTA_NORMAL
@@ -886,13 +882,14 @@ class NewsCog(commands.Cog):
         is_game_feed = is_gta_weekly or is_gta_normal or is_valo_raw or is_minecraft_raw
 
         if not (is_gamer_feed or is_game_feed):
-            return
+            return False
 
-        # Deduplication check: skip if message ID was already processed in memory or database
+        # Deduplication check: skip if message ID was already processed in memory or database (unless forced)
         msg_id_key = f"mirror_msg_{message.id}"
-        if message.id in self._processing_messages or await self._is_article_published("mirroring", msg_id_key):
-            log.info(f"Skipping already mirrored raw news message {message.id}.")
-            return
+        if not force:
+            if message.id in self._processing_messages or await self._is_article_published("mirroring", msg_id_key):
+                log.info(f"Skipping already mirrored raw news message {message.id}.")
+                return False
 
         self._processing_messages.add(message.id)
         await self._mark_article_published("mirroring", msg_id_key)
@@ -953,7 +950,7 @@ class NewsCog(commands.Cog):
 
             if not target_channel_id:
                 log.warning(f"Target public channel for {feed_name} is not configured.")
-                return
+                return False
 
             target_channel = self.bot.get_channel(target_channel_id)
             if not target_channel:
@@ -961,7 +958,7 @@ class NewsCog(commands.Cog):
                     target_channel = await self.bot.fetch_channel(target_channel_id)
                 except Exception as e:
                     log.error(f"Failed to fetch public channel {target_channel_id} for {feed_name}: {e}")
-                    return
+                    return False
 
             log.info(f"  📰  News Feed       : Mirroring {feed_name} update from #{message.channel.name}...")
             try:
@@ -977,7 +974,7 @@ class NewsCog(commands.Cog):
                 has_substance = bool(embeds_to_send) or bool(files_to_send) or bool(raw_content.strip() and raw_content.strip() != mention_str.strip())
                 if not has_substance:
                     log.info(f"  📰  News Feed       : Skipping empty {feed_name} message.")
-                    return
+                    return False
 
                 for chunk in chunks[:-1]:
                     await target_channel.send(
@@ -996,9 +993,10 @@ class NewsCog(commands.Cog):
 
                 await target_channel.send(**last_kwargs)
                 log.info(f"  ✅  News Feed       : Broadcasted {feed_name} update to #{target_channel.name}")
+                return True
             except Exception as e:
                 log.error(f"  ❌  News Feed       : Failed to mirror {feed_name} message: {e}")
-            return
+                return False
 
         # Handle Game-Themed Feeds (GTA Normal, GTA Weekly, Valorant, Minecraft)
         if is_gta_normal:
@@ -1092,8 +1090,117 @@ class NewsCog(commands.Cog):
                         last_kwargs["files"] = files_to_send
                     await target_ch.send(**last_kwargs)
             log.info(f"  ✅  News Feed       : Broadcasted {char_key} update via {char['username']} character webhook.")
+            return True
         except Exception as e:
             log.error(f"Failed to mirror {char_key} message: {e}")
+            return False
+
+    async def _catchup_all_raw_channels(self, force_last: bool = False, specific_channel_id: int | None = None) -> int:
+        """Scan raw followed news channels for missed or un-mirrored messages and mirror them."""
+        await self.bot.wait_until_ready()
+        await asyncio.sleep(4)
+        log.info("  📰  News Feed       : Running catchup check for raw news channels...")
+
+        raw_channel_ids = [
+            config.Channels.GTA_WEEKLY,
+            config.Channels.GTA_NORMAL,
+            config.Channels.VALO_RAW,
+            config.Channels.MINECRAFT_RAW,
+            config.Channels.FREE_LOOT_RAW,
+            config.Channels.DEAL_ALERTS_RAW,
+            config.Channels.NEW_RELEASES_RAW,
+            config.Channels.GAMING_HEADLINES_RAW,
+        ]
+
+        if specific_channel_id:
+            raw_channel_ids = [specific_channel_id]
+
+        mirrored_count = 0
+        for ch_id in raw_channel_ids:
+            if not ch_id:
+                continue
+            try:
+                ch = self.bot.get_channel(ch_id)
+                if not ch:
+                    try:
+                        ch = await self.bot.fetch_channel(ch_id)
+                    except Exception:
+                        continue
+                if not ch or not hasattr(ch, "history"):
+                    continue
+
+                messages = []
+                async for msg in ch.history(limit=5):
+                    messages.append(msg)
+                messages.reverse()
+
+                if not messages:
+                    continue
+
+                for idx, msg in enumerate(messages):
+                    msg_id_key = f"mirror_msg_{msg.id}"
+                    is_last = (idx == len(messages) - 1)
+
+                    if force_last and is_last:
+                        log.info(f"  📰  News Feed       : Force re-mirroring latest message {msg.id} in #{ch.name}...")
+                        success = await self._process_mirror_message(msg, force=True)
+                        if success:
+                            mirrored_count += 1
+                        continue
+
+                    if msg.id in self._processing_messages or await self._is_article_published("mirroring", msg_id_key):
+                        continue
+
+                    log.info(f"  📰  News Feed       : Catching up missed message {msg.id} in #{ch.name}...")
+                    success = await self._process_mirror_message(msg)
+                    if success:
+                        mirrored_count += 1
+                    await asyncio.sleep(1.5)
+
+            except Exception as e:
+                log.warning(f"Error checking catchup for raw channel {ch_id}: {e}")
+
+        log.info(f"  📰  News Feed       : Catchup check finished. Mirrored {mirrored_count} missed posts.")
+        return mirrored_count
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        """Listen to all raw news channels and mirror them cleanly with a single role tag."""
+        await self._process_mirror_message(message)
+
+    @discord.slash_command(
+        name="newssync",
+        description="Sync and mirror recent missed news posts from raw channels. Staff only.",
+        default_member_permissions=discord.Permissions(manage_guild=True),
+    )
+    @is_staff()
+    async def newssync_cmd(
+        self,
+        ctx: discord.ApplicationContext,
+        target: discord.Option(
+            str,
+            "Feed to sync",
+            choices=["GTA Weekly", "GTA Normal", "Valorant", "Minecraft", "All"],
+            required=False,
+            default="All",
+        ) = "All",
+        force_latest: discord.Option(
+            bool,
+            "Force mirror the latest message even if previously tracked",
+            required=False,
+            default=False,
+        ) = False,
+    ) -> None:
+        await ctx.defer(ephemeral=True)
+        channel_map = {
+            "GTA Weekly": config.Channels.GTA_WEEKLY,
+            "GTA Normal": config.Channels.GTA_NORMAL,
+            "Valorant": config.Channels.VALO_RAW,
+            "Minecraft": config.Channels.MINECRAFT_RAW,
+        }
+        specific_id = channel_map.get(target)
+        count = await self._catchup_all_raw_channels(force_last=force_latest, specific_channel_id=specific_id)
+        await ctx.respond(f"✅ News sync completed for **{target}**. Mirrored **{count}** news updates.", ephemeral=True)
 
 
 def setup(bot: discord.Bot):
