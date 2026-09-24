@@ -910,11 +910,16 @@ class NewsCog(commands.Cog):
             except Exception as e:
                 log.error(f"Failed to convert attachment {att.name}: {e}")
 
-        # Clone embeds if they exist (skipping auto-generated link previews)
+        # Clone embeds if they exist (skipping auto-generated link/video previews so Discord renders native media players)
         embeds_to_send = []
         if message.embeds:
             for src_embed in message.embeds:
-                if not message.author.bot and src_embed.type in ["article", "link"]:
+                # Skip auto-generated link/video previews (YouTube, Twitter/X, Twitch, standard articles/videos)
+                if src_embed.type in ["video", "article", "link", "gifv"]:
+                    continue
+                if src_embed.provider and getattr(src_embed.provider, "name", "") in ["YouTube", "Twitter", "X", "Twitch", "TikTok", "Spotify"]:
+                    continue
+                if src_embed.url and src_embed.url in (message.content or ""):
                     continue
                 cleaned_embed = self._clean_embed_custom_emojis(src_embed)
                 embeds_to_send.append(cleaned_embed)
