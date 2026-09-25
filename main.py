@@ -1058,47 +1058,66 @@ async def main() -> None:
         radio_bots.append(fr_bot)
     radio_tasks = []
 
-    if was_takeover and radio_bots:
-        # Previous host may still have active Discord voice sessions for our bot tokens.
-        # Discord voice session tokens linger ~30-60s after the old process disconnects.
-        # Connecting immediately causes 4006 (Session no longer valid) storms.
-        # Wait for those sessions to expire before starting radio bots.
-        log.warning(
-            "  ⏳  [Takeover] Waiting 35s for previous host's voice sessions to expire "
-            "before connecting music bots (prevents 4006 collision)..."
-        )
-        await asyncio.sleep(35)
+    async def _launch_radio_network():
+        """Wait for main bot to be fully logged in before launching station bots."""
+        try:
+            await bot.wait_until_ready()
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            log.warning(f"  ⚠️  Radio network launch cancelled or failed: {e}")
+            return
 
-    if radio_bots:
-        log.info(f"  📻  Audio Network  : Launching {len(radio_bots)} Stations & Audio Units (staggered startup)...")
-        for idx, r_bot in enumerate(radio_bots):
-            async def _run_radio(r, delay_sec):
-                r_name = getattr(r, "station_name", str(r))
-                if delay_sec > 0:
-                    await asyncio.sleep(delay_sec)
+        if was_takeover and radio_bots:
+            # Previous host may still have active Discord voice sessions for our bot tokens.
+            # Discord voice session tokens linger ~30-60s after the old process disconnects.
+            # Connecting immediately causes 4006 (Session no longer valid) storms.
+            # Wait for those sessions to expire before starting radio bots.
+            log.warning(
+                "  ⏳  [Takeover] Waiting 35s for previous host's voice sessions to expire "
+                "before connecting music bots (prevents 4006 collision)..."
+            )
+            await asyncio.sleep(35)
 
-                max_retries = 3
-                for attempt in range(max_retries):
-                    try:
-                        await r.start(r.token)
-                        break
-                    except Exception as r_err:
-                        err_str = str(r_err)
-                        is_rate_limit = "429" in err_str or "Cloudflare" in err_str or "Rate limited" in err_str or getattr(r_err, "status", 0) == 429
-                        if is_rate_limit:
-                            if attempt < max_retries - 1:
-                                log.warning(
-                                    f"  ⚠️  Station '{r_name}' rate limited by Cloudflare (429). "
-                                    f"Waiting 30s before retry ({attempt + 1}/{max_retries})..."
-                                )
-                                await asyncio.sleep(30)
-                            else:
-                                log.warning(f"  📻  Station '{r_name}' rate limited by Cloudflare (429). Will retry on failover cycle.")
-                        else:
-                            log.warning(f"  📻  Station '{r_name}' stopped: {r_err}")
+        if radio_bots:
+            log.info(f"  📻  Audio Network  : Launching {len(radio_bots)} Stations & Audio Units (staggered startup)...")
+            for idx, r_bot in enumerate(radio_bots):
+                async def _run_radio(r, delay_sec):
+                    r_name = getattr(r, "station_name", str(r))
+                    if delay_sec > 0:
+                        await asyncio.sleep(delay_sec)
+
+                    max_retries = 3
+                    for attempt in range(max_retries):
+                        try:
+                            await r.start(r.token)
                             break
+                        except Exception as r_err:
+                            # Clean up client session to prevent "Unclosed client session" warning
+                            try:
+                                if hasattr(r, "http") and r.http and hasattr(r.http, "close"):
+                                    await r.http.close()
+                            except Exception:
+                                pass
 
-            radio_tasks.append(asyncio.create_task(_run_radio(r_bot, (idx + 1) * 3.0)))
+                            err_str = str(r_err)
+                            is_rate_limit = "429" in err_str or "Cloudflare" in err_str or "Rate limited" in err_str or getattr(r_err, "status", 0) == 429
+                            if is_rate_limit:
+                                if attempt < max_retries - 1:
+                                    log.warning(
+                                        f"  ⚠️  Station '{r_name}' rate limited by Cloudflare (429). "
+                                        f"Waiting 35s before retry ({attempt + 1}/{max_retries})..."
+                                    )
+                                    await asyncio.sleep(35)
+                                else:
+                                    log.warning(f"  📻  Station '{r_name}' rate limited by Cloudflare (429). Will retry on failover cycle.")
+                            else:
+                                log.warning(f"  📻  Station '{r_name}' stopped: {r_err}")
+                                break
+
+                radio_tasks.append(asyncio.create_task(_run_radio(r_bot, (idx + 1) * 4.0)))
+
+    radio_launcher_task = asyncio.create_task(_launch_radio_network())
 
     # Start background task to maintain heartbeat lock while online, watching Franklin and all music bots
     heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot, radio_bots))
@@ -1113,6 +1132,13 @@ async def main() -> None:
                 log.critical("  ❌  Invalid Discord token — check your .env file")
                 sys.exit(1)
             except discord.HTTPException as http_err:
+                # Clean up client session to prevent "Unclosed client session" warning
+                try:
+                    if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
+                        await bot.http.close()
+                except Exception:
+                    pass
+
                 is_429 = http_err.status == 429 or "1015" in str(http_err) or "rate limit" in str(http_err).lower()
                 if is_429:
                     if attempt < max_main_attempts - 1:
@@ -1139,6 +1165,9 @@ async def main() -> None:
         log.info("  🛑  Estate Shutdown : Graceful shutdown signal received (SIGINT/SIGTERM)")
     finally:
         log.info("  🛑  Estate Shutdown : Beginning graceful cleanup sequence...")
+
+        if radio_launcher_task and not radio_launcher_task.done():
+            radio_launcher_task.cancel()
 
         # Step 1: Stop watchdog loops and player workers on every radio bot FIRST,
         # so they do not race to reconnect voice while the gateway is closing.
@@ -1197,6 +1226,11 @@ async def main() -> None:
 
         # Step 6: Close each radio bot cleanly
         for r_bot in radio_bots:
+            try:
+                if hasattr(r_bot, "http") and r_bot.http and hasattr(r_bot.http, "close"):
+                    await r_bot.http.close()
+            except Exception:
+                pass
             if not r_bot.is_closed():
                 try:
                     await r_bot.close()
@@ -1206,6 +1240,11 @@ async def main() -> None:
         # Step 7: Close DB and main bot last
         await db.close()
         log.info("  🗄️  Database       : Connection pool closed.")
+        try:
+            if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
+                await bot.http.close()
+        except Exception:
+            pass
         if not bot.is_closed():
             await bot.close()
         render_banner(["🛑  THE ARCHITECT HAS SIGNED OFF  🛑"])
