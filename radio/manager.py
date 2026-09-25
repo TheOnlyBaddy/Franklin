@@ -6,6 +6,7 @@
 
 import asyncio
 import logging
+import os
 from collections import deque
 import discord
 from discord.ext import commands, tasks
@@ -14,6 +15,9 @@ import config
 from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song
 
 log = logging.getLogger("architect")
+
+# Read proxy setting — same env var used by main.py
+_DISCORD_PROXY = os.getenv("DISCORD_PROXY", "").strip() or None
 
 
 class RadioControlView(discord.ui.View):
@@ -111,7 +115,8 @@ class RadioStationBot(discord.Bot):
 
         super().__init__(
             intents=intents,
-            auto_sync_commands=False
+            auto_sync_commands=False,
+            proxy=_DISCORD_PROXY,  # Route all Discord REST API + WS through proxy if configured
         )
 
         self.station_config: dict = station_config

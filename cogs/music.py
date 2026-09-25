@@ -550,7 +550,7 @@ class FranklinRecordsBot(discord.Bot):
         intents.guilds = True
         intents.message_content = True
 
-        super().__init__(intents=intents, auto_sync_commands=False)
+        super().__init__(intents=intents, auto_sync_commands=False, proxy=__import__("os").getenv("DISCORD_PROXY", "").strip() or None)
         self.token = token
         self.station_name = "Franklin Records"
         self.player = FranklinRecordsPlayer(self)

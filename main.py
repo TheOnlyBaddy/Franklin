@@ -425,6 +425,7 @@ class ArchitectBot(discord.Bot):
         super().__init__(
             intents=intents,
             debug_guilds=[config.GUILD_ID] if config.GUILD_ID else None,
+            proxy=_DISCORD_PROXY,  # Route all Discord REST API + WS through proxy if configured
         )
         self.boot_timestamp: int = int(datetime.now(timezone.utc).timestamp())
 
