@@ -1070,38 +1070,71 @@ async def main() -> None:
         await asyncio.sleep(35)
 
     if radio_bots:
-        log.info(f"  📻  Audio Network  : Launching {len(radio_bots)} Stations & Audio Units...")
-        for r_bot in radio_bots:
-            async def _run_radio(r):
-                try:
-                    await r.start(r.token)
-                except Exception as r_err:
-                    log.warning(f"  📻  Station '{getattr(r, 'station_name', r)}' stopped: {r_err}")
-            radio_tasks.append(asyncio.create_task(_run_radio(r_bot)))
+        log.info(f"  📻  Audio Network  : Launching {len(radio_bots)} Stations & Audio Units (staggered startup)...")
+        for idx, r_bot in enumerate(radio_bots):
+            async def _run_radio(r, delay_sec):
+                r_name = getattr(r, "station_name", str(r))
+                if delay_sec > 0:
+                    await asyncio.sleep(delay_sec)
+
+                max_retries = 3
+                for attempt in range(max_retries):
+                    try:
+                        await r.start(r.token)
+                        break
+                    except Exception as r_err:
+                        err_str = str(r_err)
+                        is_rate_limit = "429" in err_str or "Cloudflare" in err_str or "Rate limited" in err_str or getattr(r_err, "status", 0) == 429
+                        if is_rate_limit:
+                            if attempt < max_retries - 1:
+                                log.warning(
+                                    f"  ⚠️  Station '{r_name}' rate limited by Cloudflare (429). "
+                                    f"Waiting 30s before retry ({attempt + 1}/{max_retries})..."
+                                )
+                                await asyncio.sleep(30)
+                            else:
+                                log.warning(f"  📻  Station '{r_name}' rate limited by Cloudflare (429). Will retry on failover cycle.")
+                        else:
+                            log.warning(f"  📻  Station '{r_name}' stopped: {r_err}")
+                            break
+
+            radio_tasks.append(asyncio.create_task(_run_radio(r_bot, (idx + 1) * 3.0)))
 
     # Start background task to maintain heartbeat lock while online, watching Franklin and all music bots
     heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot, radio_bots))
 
     try:
-        await bot.start(config.TOKEN)
-    except discord.LoginFailure:
-        log.critical("  ❌  Invalid Discord token — check your .env file")
-        sys.exit(1)
-    except discord.HTTPException as http_err:
-        if http_err.status == 429:
-            log.warning(
-                f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord temporarily blocked this host's IP ({http_err}). "
-                f"Yielding leadership so another host can take over..."
-            )
-            # Release leader lock so another host takes over
+        max_main_attempts = 3
+        for attempt in range(max_main_attempts):
             try:
-                import database.failover as failover
-                await failover.release_leadership()
-            except Exception:
-                pass
-            await asyncio.sleep(60)
-        else:
-            log.error(f"  ❌  Discord HTTP Exception: {http_err}")
+                await bot.start(config.TOKEN)
+                break
+            except discord.LoginFailure:
+                log.critical("  ❌  Invalid Discord token — check your .env file")
+                sys.exit(1)
+            except discord.HTTPException as http_err:
+                is_429 = http_err.status == 429 or "1015" in str(http_err) or "rate limit" in str(http_err).lower()
+                if is_429:
+                    if attempt < max_main_attempts - 1:
+                        log.warning(
+                            f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord rate limited this host IP. "
+                            f"Waiting 35s before retry ({attempt + 1}/{max_main_attempts})..."
+                        )
+                        await asyncio.sleep(35)
+                    else:
+                        log.warning(
+                            "  ⚠️  [Cloudflare 429 IP Rate Limit] Host IP rate limited after multiple retries. "
+                            "Yielding leadership so another host can take over..."
+                        )
+                        try:
+                            import database.failover as failover
+                            await failover.release_leadership()
+                        except Exception:
+                            pass
+                        await asyncio.sleep(60)
+                else:
+                    log.error(f"  ❌  Discord HTTP Exception: {http_err}")
+                    break
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Estate Shutdown : Graceful shutdown signal received (SIGINT/SIGTERM)")
     finally:
