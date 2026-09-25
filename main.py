@@ -48,6 +48,14 @@ except (AttributeError, ImportError):
 # If the underlying aiohttp.ClientSession is closed during network reconnects or startup,
 # Py-cord fails to auto-recreate the session before calling request() or ws_connect(),
 # resulting in RuntimeError: Session is closed.
+# Also injects DISCORD_PROXY env variable into every new session so all Discord
+# HTTP + WebSocket traffic is routed through the configured proxy (bypasses
+# shared-host Cloudflare IP bans on platforms like Render).
+import os as _os
+import random as _random
+
+_DISCORD_PROXY = _os.getenv("DISCORD_PROXY", "").strip() or None
+
 def _patched_recreate(self) -> None:
     session = getattr(self, "_HTTPClient__session", discord.utils.MISSING)
     if session is discord.utils.MISSING or session is None or getattr(session, "closed", True):
@@ -61,10 +69,14 @@ _orig_http_ws_connect = discord.http.HTTPClient.ws_connect
 
 async def _patched_http_request(self, route, *args, **kwargs):
     self.recreate()
+    if _DISCORD_PROXY and "proxy" not in kwargs:
+        kwargs["proxy"] = _DISCORD_PROXY
     return await _orig_http_request(self, route, *args, **kwargs)
 
 async def _patched_http_ws_connect(self, url, *args, **kwargs):
     self.recreate()
+    if _DISCORD_PROXY and "proxy" not in kwargs:
+        kwargs["proxy"] = _DISCORD_PROXY
     return await _orig_http_ws_connect(self, url, *args, **kwargs)
 
 discord.http.HTTPClient.recreate = _patched_recreate
@@ -1048,6 +1060,21 @@ async def main() -> None:
     is_leader, was_takeover = await failover.wait_for_leadership()
     if not is_leader:
         return
+
+    # ── Startup Jitter ────────────────────────────────────────────────────────
+    # Render assigns shared outbound IPs. If many bots on the same physical
+    # host all boot at the same moment, Cloudflare bans that IP for 60–120s.
+    # A random 10–90s jitter spreads our login attempt across time, dramatically
+    # reducing the chance Cloudflare flags the IP as a burst source.
+    # Skip jitter when a proxy is configured (proxy bypasses the IP issue).
+    import random as _rand
+    if not _DISCORD_PROXY:
+        _jitter_sec = _rand.uniform(10, 90)
+        log.info(f"  ⏳  Startup Jitter  : Waiting {_jitter_sec:.0f}s to avoid Cloudflare 429 IP ban on shared Render IP...")
+        await asyncio.sleep(_jitter_sec)
+    else:
+        log.info(f"  🌐  Proxy Active    : DISCORD_PROXY configured — routing all Discord traffic through proxy (no jitter needed).")
+    # ─────────────────────────────────────────────────────────────────────────
 
     # Initialize GTA V 24/7 Radio Station Bots & Franklin Records Bot
     import radio.manager as radio_mgr
