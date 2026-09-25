@@ -911,12 +911,12 @@ class NewsCog(commands.Cog):
         embeds_to_send = []
         if message.embeds:
             for src_embed in message.embeds:
-                # Skip auto-generated link/video previews (YouTube, Twitter/X, Twitch, standard articles/videos)
-                if src_embed.type in ["video", "article", "link", "gifv"]:
+                # Only skip pure video/gifv embeds (YouTube, Twitch native video players).
+                # Do NOT skip article/link embeds — freestuffbot uses these to carry the
+                # game image, description, and store links (they are NOT auto-generated previews).
+                if src_embed.type in ["video", "gifv"]:
                     continue
                 if src_embed.provider and getattr(src_embed.provider, "name", "") in ["YouTube", "Twitter", "X", "Twitch", "TikTok", "Spotify"]:
-                    continue
-                if src_embed.url and src_embed.url in (message.content or ""):
                     continue
                 cleaned_embed = self._clean_embed_custom_emojis(src_embed)
                 embeds_to_send.append(cleaned_embed)
