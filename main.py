@@ -51,6 +51,9 @@ except (AttributeError, ImportError):
 # Also injects DISCORD_PROXY env variable into every new session so all Discord
 # HTTP + WebSocket traffic is routed through the configured proxy (bypasses
 # shared-host Cloudflare IP bans on platforms like Render).
+#
+# NOTE: py-cord's ws_connect() does NOT accept a 'proxy' kwarg — the proxy must
+# be injected at the aiohttp ClientSession.ws_connect() level instead.
 import os as _os
 import random as _random
 
@@ -59,10 +62,21 @@ _DISCORD_PROXY = _os.getenv("DISCORD_PROXY", "").strip() or None
 def _patched_recreate(self) -> None:
     session = getattr(self, "_HTTPClient__session", discord.utils.MISSING)
     if session is discord.utils.MISSING or session is None or getattr(session, "closed", True):
-        self._HTTPClient__session = aiohttp.ClientSession(
+        new_session = aiohttp.ClientSession(
             connector=self.connector,
             ws_response_class=discord.http.DiscordClientWebSocketResponse,
         )
+        if _DISCORD_PROXY:
+            # Patch the session's ws_connect so WebSocket connections also go
+            # through the proxy. py-cord calls session.ws_connect() internally
+            # without exposing a proxy kwarg, so we must intercept at session level.
+            _orig_session_ws = new_session.ws_connect
+            async def _proxied_session_ws(url, **kw):
+                if "proxy" not in kw:
+                    kw["proxy"] = _DISCORD_PROXY
+                return await _orig_session_ws(url, **kw)
+            new_session.ws_connect = _proxied_session_ws
+        self._HTTPClient__session = new_session
 
 _orig_http_request = discord.http.HTTPClient.request
 _orig_http_ws_connect = discord.http.HTTPClient.ws_connect
@@ -74,9 +88,10 @@ async def _patched_http_request(self, route, *args, **kwargs):
     return await _orig_http_request(self, route, *args, **kwargs)
 
 async def _patched_http_ws_connect(self, url, *args, **kwargs):
+    # NOTE: Do NOT inject proxy here — py-cord's ws_connect() does not accept
+    # a 'proxy' kwarg and will raise TypeError. Proxy is injected at the
+    # aiohttp session level inside _patched_recreate() above instead.
     self.recreate()
-    if _DISCORD_PROXY and "proxy" not in kwargs:
-        kwargs["proxy"] = _DISCORD_PROXY
     return await _orig_http_ws_connect(self, url, *args, **kwargs)
 
 discord.http.HTTPClient.recreate = _patched_recreate
