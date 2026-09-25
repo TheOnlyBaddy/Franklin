@@ -88,9 +88,11 @@ async def _patched_http_request(self, route, *args, **kwargs):
     return await _orig_http_request(self, route, *args, **kwargs)
 
 async def _patched_http_ws_connect(self, url, *args, **kwargs):
-    # NOTE: Do NOT inject proxy here — py-cord's ws_connect() does not accept
-    # a 'proxy' kwarg and will raise TypeError. Proxy is injected at the
-    # aiohttp session level inside _patched_recreate() above instead.
+    # py-cord's ws_connect() does NOT accept a 'proxy' kwarg — strip it
+    # defensively so it never leaks through and causes TypeError.
+    # Proxy for WebSocket is injected at the aiohttp session level in
+    # _patched_recreate() above, which is the correct injection point.
+    kwargs.pop("proxy", None)
     self.recreate()
     return await _orig_http_ws_connect(self, url, *args, **kwargs)
 
