@@ -277,32 +277,44 @@ class OperationsCenterView(discord.ui.View):
 
     @discord.ui.button(label="🔄 Refresh", style=discord.ButtonStyle.secondary, custom_id="ops_refresh_btn", row=0)
     async def refresh_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
-        try:
-            await interaction.response.defer()
-            async with await get_session() as session:
-                snapshot = await fetch_telemetry_snapshot(self.bot, session)
-                embed = build_operations_center_embed(snapshot, self.bot)
-            if interaction.message:
-                await interaction.message.edit(embed=embed, view=self)
-        except Exception as e:
-            err_str = str(e)
-            # Suppress full Cloudflare HTML dumps — log a clean warning instead
-            is_rate_limit = (
-                "429" in err_str
-                or "1015" in err_str
-                or "rate limit" in err_str.lower()
-                or "cloudflare" in err_str.lower()
-                or "<!doctype" in err_str.lower()
-            )
-            if is_rate_limit:
-                log.warning("  ⚠️  Operations Center : Discord rate limited this host IP (429). Refresh skipped.")
-            else:
-                log.error(f"Failed to refresh Operations Center via button: {e}")
+        await interaction.response.defer()
+        last_err = None
+        for attempt in range(1, 4):  # 3 attempts
             try:
-                msg = "⚠️ Discord is rate limiting this server. Try again in a moment." if is_rate_limit else f"❌ Failed to refresh telemetry: {e}"
-                await interaction.followup.send(msg, ephemeral=True)
-            except Exception:
-                pass
+                async with await get_session() as session:
+                    snapshot = await fetch_telemetry_snapshot(self.bot, session)
+                    embed = build_operations_center_embed(snapshot, self.bot)
+                if interaction.message:
+                    await interaction.message.edit(embed=embed, view=self)
+                return  # success — done
+            except Exception as e:
+                last_err = e
+                err_str = str(e)
+                is_rate_limit = (
+                    "429" in err_str
+                    or "1015" in err_str
+                    or "rate limit" in err_str.lower()
+                    or "cloudflare" in err_str.lower()
+                    or "<!doctype" in err_str.lower()
+                )
+                if is_rate_limit and attempt < 3:
+                    log.warning(f"  ⚠️  Operations Center : Rate limited (429), retrying in 5s (attempt {attempt}/3)...")
+                    await asyncio.sleep(5)
+                    continue
+                elif is_rate_limit:
+                    log.warning("  ⚠️  Operations Center : Rate limited after 3 attempts. Refresh aborted.")
+                else:
+                    log.error(f"Failed to refresh Operations Center via button: {e}")
+                break
+
+        # All attempts failed — notify the user quietly
+        try:
+            err_str = str(last_err) if last_err else ""
+            is_rate_limit = last_err and ("429" in err_str or "1015" in err_str or "cloudflare" in err_str.lower() or "<!doctype" in err_str.lower())
+            msg = "⚠️ Discord is rate limiting this server right now. Try again in a moment." if is_rate_limit else f"❌ Failed to refresh telemetry: {last_err}"
+            await interaction.followup.send(msg, ephemeral=True)
+        except Exception:
+            pass
 
     @discord.ui.button(label="🎛 Audio", style=discord.ButtonStyle.secondary, custom_id="ops_audio_btn", row=0)
     async def audio_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
