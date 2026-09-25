@@ -285,9 +285,22 @@ class OperationsCenterView(discord.ui.View):
             if interaction.message:
                 await interaction.message.edit(embed=embed, view=self)
         except Exception as e:
-            log.error(f"Failed to refresh Operations Center via button: {e}")
+            err_str = str(e)
+            # Suppress full Cloudflare HTML dumps — log a clean warning instead
+            is_rate_limit = (
+                "429" in err_str
+                or "1015" in err_str
+                or "rate limit" in err_str.lower()
+                or "cloudflare" in err_str.lower()
+                or "<!doctype" in err_str.lower()
+            )
+            if is_rate_limit:
+                log.warning("  ⚠️  Operations Center : Discord rate limited this host IP (429). Refresh skipped.")
+            else:
+                log.error(f"Failed to refresh Operations Center via button: {e}")
             try:
-                await interaction.followup.send(f"❌ Failed to refresh telemetry: {e}", ephemeral=True)
+                msg = "⚠️ Discord is rate limiting this server. Try again in a moment." if is_rate_limit else f"❌ Failed to refresh telemetry: {e}"
+                await interaction.followup.send(msg, ephemeral=True)
             except Exception:
                 pass
 

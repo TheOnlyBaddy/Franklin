@@ -290,6 +290,21 @@ def setup_logging() -> None:
                     record.args = ()
                     return True
 
+            # 6. Globally suppress Cloudflare HTML dumps (Error 1015 / 429 rate limits).
+            # Any cog that logs a discord.HTTPException containing Cloudflare HTML will be
+            # caught here and replaced with a clean single-line warning instead of 200 lines of HTML.
+            if "<!doctype" in msg.lower() or (
+                ("429" in msg or "1015" in msg) and ("<html" in msg.lower() or "cloudflare" in msg.lower())
+            ):
+                record.levelno = logging.WARNING
+                record.levelname = "WARNING"
+                record.exc_info = None
+                record.exc_text = None
+                record.stack_info = None
+                record.msg = "  ⚠️  Discord API     : Cloudflare 429 IP Rate Limit (Error 1015) — host IP temporarily blocked. Will auto-recover."
+                record.args = ()
+                return True
+
             return True
 
     clean_filter = VoiceAndNetworkFilter()
