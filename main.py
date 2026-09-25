@@ -1087,6 +1087,9 @@ async def main() -> None:
                     if delay_sec > 0:
                         await asyncio.sleep(delay_sec)
 
+                    if bot.is_closed():
+                        return
+
                     max_retries = 3
                     for attempt in range(max_retries):
                         try:
@@ -1103,19 +1106,20 @@ async def main() -> None:
                             err_str = str(r_err)
                             is_rate_limit = "429" in err_str or "Cloudflare" in err_str or "Rate limited" in err_str or getattr(r_err, "status", 0) == 429
                             if is_rate_limit:
+                                backoff_time = 40 + (attempt * 20)  # 40s on first retry, 60s on second retry
                                 if attempt < max_retries - 1:
                                     log.warning(
                                         f"  ⚠️  Station '{r_name}' rate limited by Cloudflare (429). "
-                                        f"Waiting 35s before retry ({attempt + 1}/{max_retries})..."
+                                        f"Waiting {backoff_time}s before retry ({attempt + 1}/{max_retries})..."
                                     )
-                                    await asyncio.sleep(35)
+                                    await asyncio.sleep(backoff_time)
                                 else:
                                     log.warning(f"  📻  Station '{r_name}' rate limited by Cloudflare (429). Will retry on failover cycle.")
                             else:
                                 log.warning(f"  📻  Station '{r_name}' stopped: {r_err}")
                                 break
 
-                radio_tasks.append(asyncio.create_task(_run_radio(r_bot, (idx + 1) * 4.0)))
+                radio_tasks.append(asyncio.create_task(_run_radio(r_bot, (idx + 1) * 5.0)))
 
     radio_launcher_task = asyncio.create_task(_launch_radio_network())
 
@@ -1141,12 +1145,13 @@ async def main() -> None:
 
                 is_429 = http_err.status == 429 or "1015" in str(http_err) or "rate limit" in str(http_err).lower()
                 if is_429:
+                    backoff_time = 40 + (attempt * 20)  # 40s on first retry, 60s on second retry
                     if attempt < max_main_attempts - 1:
                         log.warning(
                             f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord rate limited this host IP. "
-                            f"Waiting 35s before retry ({attempt + 1}/{max_main_attempts})..."
+                            f"Waiting {backoff_time}s before retry ({attempt + 1}/{max_main_attempts})..."
                         )
-                        await asyncio.sleep(35)
+                        await asyncio.sleep(backoff_time)
                     else:
                         log.warning(
                             "  ⚠️  [Cloudflare 429 IP Rate Limit] Host IP rate limited after multiple retries. "
