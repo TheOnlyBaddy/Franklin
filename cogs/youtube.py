@@ -446,37 +446,41 @@ class YouTubeCog(commands.Cog):
         SEED_RETRY_DELAYS = [5, 15, 30]  # seconds between retries
         async with aiohttp.ClientSession() as session:
             for yt_id, name, _ in CREATORS:
-                entries = []
+                entries = None
                 for attempt, delay in enumerate([0] + SEED_RETRY_DELAYS, start=1):
                     if delay:
                         log.warning(f"  ⏳  Retrying seed for {name} in {delay}s (attempt {attempt}/{len(SEED_RETRY_DELAYS) + 1})...")
                         await asyncio.sleep(delay)
                     try:
                         entries = await self._fetch_latest_videos(session, yt_id)
-                        if entries:
+                        if entries is not None:
                             break
                     except Exception as e:
                         log.warning(f"  ⚠️  Seed attempt {attempt} failed for {name}: {e}")
 
-                if entries:
-                    vid_id = entries[0].get("yt_videoid", "")
-                    if vid_id:
-                        self._last_seen[yt_id] = vid_id
-                        log.info(f"  ✅  Seeded {name}: {vid_id}")
-                        
-                        # Ensure it is stored in database as published to prevent duplicates on reboot
-                        async with await get_session() as db_session:
-                            stmt = select(PublishedNews).where(
-                                PublishedNews.game == f"yt:{name}",
-                                PublishedNews.article_id == vid_id
-                            )
-                            res = await db_session.execute(stmt)
-                            if not res.scalar_one_or_none():
-                                news = PublishedNews(game=f"yt:{name}", article_id=vid_id)
-                                db_session.add(news)
-                                await db_session.commit()
+                if entries is not None:
+                    if entries:
+                        vid_id = entries[0].get("yt_videoid", "")
+                        if vid_id:
+                            self._last_seen[yt_id] = vid_id
+                            log.info(f"  ✅  Seeded {name}: {vid_id}")
+                            
+                            # Ensure it is stored in database as published to prevent duplicates on reboot
+                            async with await get_session() as db_session:
+                                stmt = select(PublishedNews).where(
+                                    PublishedNews.game == f"yt:{name}",
+                                    PublishedNews.article_id == vid_id
+                                )
+                                res = await db_session.execute(stmt)
+                                if not res.scalar_one_or_none():
+                                    news = PublishedNews(game=f"yt:{name}", article_id=vid_id)
+                                    db_session.add(news)
+                                    await db_session.commit()
+                        else:
+                            log.warning(f"  ⚠️   Could not extract video ID for {name}")
                     else:
-                        log.warning(f"  ⚠️   Could not extract video ID for {name}")
+                        self._last_seen[yt_id] = ""
+                        log.info(f"  ✅  Seeded {name}: Channel active (0 uploads currently)")
                 else:
                     log.error(f"  ❌  Seed failed for {name} after {len(SEED_RETRY_DELAYS) + 1} attempts — YouTube may be unreachable")
                 await asyncio.sleep(1)
