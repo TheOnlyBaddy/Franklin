@@ -401,13 +401,13 @@ class YouTubeCog(commands.Cog):
                         if videos:
                             return videos
                     else:
-                        log.info(f"YouTube Data API returned status {resp.status} for {yt_channel_id}; falling back to RSS feed.")
+                        log.debug(f"YouTube Data API returned status {resp.status} for {yt_channel_id}; falling back to RSS feed.")
             except (aiohttp.ClientConnectorError, aiohttp.ServerConnectionError, socket.gaierror, asyncio.TimeoutError) as e:
                 err_detail = str(e).strip() or type(e).__name__
-                log.info(f"YouTube Data API temporary network blip ({err_detail}). Using RSS fallback.")
+                log.debug(f"YouTube Data API temporary network blip ({err_detail}). Using RSS fallback.")
             except Exception as e:
                 err_detail = str(e).strip() or type(e).__name__
-                log.info(f"YouTube Data API request notice for {yt_channel_id} ({err_detail}). Using RSS fallback.")
+                log.debug(f"YouTube Data API request notice for {yt_channel_id} ({err_detail}). Using RSS fallback.")
         
         # Fallback to RSS feed
         url = RSS_BASE.format(yt_channel_id)
