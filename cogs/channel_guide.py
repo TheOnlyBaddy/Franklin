@@ -46,7 +46,7 @@ def is_excluded_from_new(channel: discord.abc.GuildChannel) -> bool:
         getattr(YouTube, "DISCORD_MANKET", 0),
         getattr(YouTube, "DISCORD_KNOWNASDK", 0),
         getattr(YouTube, "DISCORD_THEONLYBADDY", 0),
-        getattr(YouTube, "DISCORD_ZACHEESEBURGLAR", 0),
+        getattr(YouTube, "DISCORD_CHEESEBURGLAR", 0),
     }
     creator_channel_ids.discard(0)
     if channel.id in creator_channel_ids:

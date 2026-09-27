@@ -374,18 +374,18 @@ class YouTube:
     CHANNEL_MANKET          = os.getenv("YT_CHANNEL_MANKET", "UCLTASR5-UYLlxXIGiEshyuQ")
     CHANNEL_KNOWNASDK       = os.getenv("YT_CHANNEL_KNOWNASDK", "UCpjFU3q7B4E8TpuiYrsESig")
     CHANNEL_THEONLYBADDY    = os.getenv("YT_CHANNEL_THEONLYBADDY", "UCgk6IAfSNJnSMbAcCVMMDjg")
-    CHANNEL_ZACHEESEBURGLAR = os.getenv("YT_CHANNEL_ZACHEESEBURGLAR", "UCXJUt_996x0KwiHENcIXoFA")
-    CHANNEL_CHEESEBURGLAR   = CHANNEL_ZACHEESEBURGLAR
+    CHANNEL_CHEESEBURGLAR   = os.getenv("YT_CHANNEL_CHEESEBURGLAR", os.getenv("YT_CHANNEL_ZACHEESEBURGLAR", "UCXJUt_996x0KwiHENcIXoFA"))
+    CHANNEL_ZACHEESEBURGLAR = CHANNEL_CHEESEBURGLAR
     DISCORD_MANKET          = _int("DISCORD_CH_MANKET")
     DISCORD_KNOWNASDK       = _int("DISCORD_CH_KNOWNASDK")
     DISCORD_THEONLYBADDY    = _int("DISCORD_CH_THEONLYBADDY")
-    DISCORD_ZACHEESEBURGLAR = _int("DISCORD_CH_ZACHEESEBURGLAR")
-    DISCORD_CHEESEBURGLAR   = DISCORD_ZACHEESEBURGLAR
+    DISCORD_CHEESEBURGLAR   = _int("DISCORD_CH_CHEESEBURGLAR") or _int("DISCORD_CH_ZACHEESEBURGLAR")
+    DISCORD_ZACHEESEBURGLAR = DISCORD_CHEESEBURGLAR
     USER_MANKET             = _int("DISCORD_USER_MANKET", 0)
     USER_KNOWNASDK          = _int("DISCORD_USER_KNOWNASDK", 0)
     USER_THEONLYBADDY       = _int("DISCORD_USER_THEONLYBADDY", 0)
-    USER_ZACHEESEBURGLAR    = _int("DISCORD_USER_ZACHEESEBURGLAR", 0)
-    USER_CHEESEBURGLAR      = USER_ZACHEESEBURGLAR
+    USER_CHEESEBURGLAR      = _int("DISCORD_USER_CHEESEBURGLAR", 0) or _int("DISCORD_USER_ZACHEESEBURGLAR", 0)
+    USER_ZACHEESEBURGLAR    = USER_CHEESEBURGLAR
 
 # ── Brand Colours ─────────────────────────────────────────────
 class Colours:
@@ -883,7 +883,8 @@ def resolve_guild_ids(guild) -> dict[str, int]:
         "DISCORD_MANKET": ["manket", "manket showcase", "manket videos"],
         "DISCORD_KNOWNASDK": ["knownasdk", "known as dk", "knownasdk showcase"],
         "DISCORD_THEONLYBADDY": ["theonlybaddy", "the only baddy", "theonlybaddy showcase"],
-        "DISCORD_ZACHEESEBURGLAR": ["zacheeseburglar", "za cheeseburglar", "cheeseburglar", "zacheese", "zacheeseburglar showcase"],
+        "DISCORD_CHEESEBURGLAR": ["cheeseburglar", "zacheeseburglar", "za cheeseburglar", "zacheese", "cheeseburglar showcase"],
+        "DISCORD_ZACHEESEBURGLAR": ["cheeseburglar", "zacheeseburglar", "za cheeseburglar", "zacheese", "cheeseburglar showcase"],
     }
     for attr, aliases in creator_channel_aliases.items():
         if not getattr(YouTube, attr, 0):
@@ -898,7 +899,8 @@ def resolve_guild_ids(guild) -> dict[str, int]:
         "USER_MANKET": ["manket"],
         "USER_KNOWNASDK": ["knownasdk", "known as dk"],
         "USER_THEONLYBADDY": ["theonlybaddy", "the only baddy", "baddy"],
-        "USER_ZACHEESEBURGLAR": ["zacheeseburglar", "za cheeseburglar", "cheeseburglar", "zacheese"],
+        "USER_CHEESEBURGLAR": ["cheeseburglar", "zacheeseburglar", "za cheeseburglar", "zacheese"],
+        "USER_ZACHEESEBURGLAR": ["cheeseburglar", "zacheeseburglar", "za cheeseburglar", "zacheese"],
     }
     if hasattr(guild, "members") and guild.members:
         for attr, aliases in creator_user_aliases.items():

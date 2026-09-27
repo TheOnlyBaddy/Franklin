@@ -54,9 +54,9 @@ def sync_youtube_creators() -> None:
             getattr(YouTube, "DISCORD_THEONLYBADDY", 0),
         ),
         (
-            YouTube.CHANNEL_ZACHEESEBURGLAR,
+            YouTube.CHANNEL_CHEESEBURGLAR,
             "CheeseBurglar",
-            getattr(YouTube, "DISCORD_ZACHEESEBURGLAR", 0),
+            getattr(YouTube, "DISCORD_CHEESEBURGLAR", 0),
         ),
     ])
 
@@ -644,8 +644,8 @@ class YouTubeCog(commands.Cog):
             "Manket": YouTube.USER_MANKET,
             "KnownasDK": YouTube.USER_KNOWNASDK,
             "TheOnlyBaddy": YouTube.USER_THEONLYBADDY,
-            "CheeseBurglar": YouTube.USER_ZACHEESEBURGLAR,
-            "ZaCheeseburglar": YouTube.USER_ZACHEESEBURGLAR,
+            "CheeseBurglar": YouTube.USER_CHEESEBURGLAR,
+            "ZaCheeseburglar": YouTube.USER_CHEESEBURGLAR,
         }
         target_id = creator_user_ids.get(creator_name)
         if target_id and any(m.id == target_id for m in stage_vc.members):
