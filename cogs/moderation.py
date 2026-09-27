@@ -778,6 +778,27 @@ class ModerationCog(commands.Cog):
             await ctx.respond(embed=embed, ephemeral=True)
             return
 
+        # Check if Bot itself has Kick Members permission in Discord
+        bot_member = ctx.guild.me or ctx.guild.get_member(self.bot.user.id)
+        if bot_member and not bot_member.guild_permissions.kick_members:
+            ctx.action_denied = True
+            log.warning(f"🚫 [FAILED] /kick on {member} by @{ctx.author} — Bot lacks 'Kick Members' permission in Discord")
+            await ctx.respond("❌ **Action Failed:** The Franklin bot does not have the **Kick Members** permission in Discord Server Settings.", ephemeral=True)
+            return
+
+        # Check Discord Bot Role Hierarchy
+        if bot_member and member.top_role >= bot_member.top_role and member.id != ctx.guild.owner_id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [FAILED] /kick on {member} by @{ctx.author} — Target role ({member.top_role.name}) >= bot role ({bot_member.top_role.name})")
+            await ctx.respond(
+                f"❌ **Role Hierarchy Restriction:** Unable to kick **{member.display_name}**.\n"
+                f"• Target's Top Role: **{member.top_role.name}**\n"
+                f"• Bot's Top Role: **{bot_member.top_role.name}**\n\n"
+                f"💡 **To fix this:** Go to **Server Settings ➔ Roles** in Discord and drag the **Franklin** bot role ABOVE **{member.top_role.name}**.",
+                ephemeral=True
+            )
+            return
+
         # Send formal luxury DM before kicking while member is still in guild
         dm_sent, dm_note = await send_punishment_dm(
             member=member,
@@ -795,8 +816,16 @@ class ModerationCog(commands.Cog):
             await member.kick(reason=reason)
         except discord.Forbidden:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /kick on {member} by @{ctx.author} — Bot lacks Discord permissions to kick this member")
-            await ctx.respond("❌ Missing permissions to kick this member.", ephemeral=True)
+            log.error(f"❌ [FAILED] /kick on {member} by @{ctx.author} — Discord Forbidden (403)")
+            bot_top = bot_member.top_role.name if bot_member else "Bot Role"
+            await ctx.respond(
+                f"❌ **Discord Permission Denied (403):** Could not kick **{member.display_name}**.\n\n"
+                f"**Why did this happen?**\n"
+                f"1. Target's role (**{member.top_role.name}**) is higher than or equal to the bot's role (**{bot_top}**) in Server Settings.\n"
+                f"2. The bot is missing the **Kick Members** permission in Discord.\n\n"
+                f"💡 **Solution:** Open **Server Settings ➔ Roles** and drag the **Franklin** role to the top of the role list.",
+                ephemeral=True
+            )
             return
 
         # Record to database
@@ -867,6 +896,27 @@ class ModerationCog(commands.Cog):
             await ctx.respond(embed=embed, ephemeral=True)
             return
 
+        # Check if Bot itself has Ban Members permission in Discord
+        bot_member = ctx.guild.me or ctx.guild.get_member(self.bot.user.id)
+        if bot_member and not bot_member.guild_permissions.ban_members:
+            ctx.action_denied = True
+            log.warning(f"🚫 [FAILED] /ban on {member} by @{ctx.author} — Bot lacks 'Ban Members' permission in Discord")
+            await ctx.respond("❌ **Action Failed:** The Franklin bot does not have the **Ban Members** permission in Discord Server Settings.", ephemeral=True)
+            return
+
+        # Check Discord Bot Role Hierarchy
+        if bot_member and member.top_role >= bot_member.top_role and member.id != ctx.guild.owner_id:
+            ctx.action_denied = True
+            log.warning(f"🚫 [FAILED] /ban on {member} by @{ctx.author} — Target role ({member.top_role.name}) >= bot role ({bot_member.top_role.name})")
+            await ctx.respond(
+                f"❌ **Role Hierarchy Restriction:** Unable to ban **{member.display_name}**.\n"
+                f"• Target's Top Role: **{member.top_role.name}**\n"
+                f"• Bot's Top Role: **{bot_member.top_role.name}**\n\n"
+                f"💡 **To fix this:** Go to **Server Settings ➔ Roles** in Discord and drag the **Franklin** bot role ABOVE **{member.top_role.name}**.",
+                ephemeral=True
+            )
+            return
+
         # Send formal luxury DM before banning while member is still in guild
         dm_sent, dm_note = await send_punishment_dm(
             member=member,
@@ -884,8 +934,16 @@ class ModerationCog(commands.Cog):
             await member.ban(reason=reason, delete_message_days=delete_days)
         except discord.Forbidden:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /ban on {member} by @{ctx.author} — Bot lacks Discord permissions to ban this member")
-            await ctx.respond("❌ Missing permissions to ban this member.", ephemeral=True)
+            log.error(f"❌ [FAILED] /ban on {member} by @{ctx.author} — Discord Forbidden (403)")
+            bot_top = bot_member.top_role.name if bot_member else "Bot Role"
+            await ctx.respond(
+                f"❌ **Discord Permission Denied (403):** Could not ban **{member.display_name}**.\n\n"
+                f"**Why did this happen?**\n"
+                f"1. Target's role (**{member.top_role.name}**) is higher than or equal to the bot's role (**{bot_top}**) in Server Settings.\n"
+                f"2. The bot is missing the **Ban Members** permission in Discord.\n\n"
+                f"💡 **Solution:** Open **Server Settings ➔ Roles** and drag the **Franklin** role to the top of the role list.",
+                ephemeral=True
+            )
             return
 
         # Record to database
