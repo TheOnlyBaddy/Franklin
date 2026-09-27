@@ -29,7 +29,7 @@ CREATOR_SLOGANS = {
     "Manket":          "Hellooo Guyyzzzz!! 🔥 Check out my channel!",
     "KnownasDK":       "Hellooo Habibies!! 🔥 Check out my channel!",
     "TheOnlyBaddy":    "Whatssss Upppp Guyyzzzz!! 🔥 Check out my channel!",
-    "ZaCheeseburglar": "Hellooo Cheeseburglars!! 🔥 Check out my channel!",
+    "ZaCheeseburglar": "Hellooo Troublemakers!! 🔥 Check out my channel!",
 }
 
 def sync_youtube_creators() -> None:
