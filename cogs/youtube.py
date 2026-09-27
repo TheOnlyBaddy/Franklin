@@ -32,30 +32,37 @@ CREATOR_SLOGANS = {
     "ZaCheeseburglar": "Hellooo Cheeseburglars!! 🔥 Check out my channel!",
 }
 
+def sync_youtube_creators() -> None:
+    """Re-synchronize CREATORS list with dynamic YouTube discord channel IDs resolved at startup."""
+    global CREATORS
+    CREATORS.clear()
+    CREATORS.extend([
+        (
+            YouTube.CHANNEL_MANKET,
+            "Manket",
+            getattr(YouTube, "DISCORD_MANKET", 0),
+        ),
+        (
+            YouTube.CHANNEL_KNOWNASDK,
+            "KnownasDK",
+            getattr(YouTube, "DISCORD_KNOWNASDK", 0),
+        ),
+        (
+            YouTube.CHANNEL_THEONLYBADDY,
+            "TheOnlyBaddy",
+            getattr(YouTube, "DISCORD_THEONLYBADDY", 0),
+        ),
+        (
+            YouTube.CHANNEL_ZACHEESEBURGLAR,
+            "ZaCheeseburglar",
+            getattr(YouTube, "DISCORD_ZACHEESEBURGLAR", 0),
+        ),
+    ])
+
 # ── Creators ──────────────────────────────────────────────────
 # (youtube_channel_id, creator_name, discord_channel_id)
-CREATORS = [
-    (
-        YouTube.CHANNEL_MANKET,
-        "Manket",
-        YouTube.DISCORD_MANKET,
-    ),
-    (
-        YouTube.CHANNEL_KNOWNASDK,
-        "KnownasDK",
-        YouTube.DISCORD_KNOWNASDK,
-    ),
-    (
-        YouTube.CHANNEL_THEONLYBADDY,
-        "TheOnlyBaddy",
-        YouTube.DISCORD_THEONLYBADDY,
-    ),
-    (
-        YouTube.CHANNEL_ZACHEESEBURGLAR,
-        "ZaCheeseburglar",
-        YouTube.DISCORD_ZACHEESEBURGLAR,
-    ),
-]
+CREATORS: list[tuple[str, str, int]] = []
+sync_youtube_creators()
 
 RSS_BASE      = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
 POLL_INTERVAL = 1  # minutes
@@ -563,8 +570,13 @@ class YouTubeCog(commands.Cog):
                 stats = creator_stats.get(name, {"avatar": None, "subscribers": "N/A", "videos": "N/A"})
                 avatar = stats.get("avatar") or (old_embed.thumbnail.url if old_embed.thumbnail else None)
                 subs = stats.get("subscribers", "N/A")
-                vids = stats.get("videos", "N/A")
-                ch_mention = f"<#{discord_ch_id}>" if discord_ch_id else "Not Configured"
+                ch_id = discord_ch_id or getattr(YouTube, f"DISCORD_{name.upper()}", 0)
+                if not ch_id and target_channel and target_channel.guild:
+                    g = target_channel.guild
+                    ch_match = discord.utils.get(g.text_channels, name=name.lower()) or discord.utils.get(g.text_channels, name=f"🔴・{name.lower()}") or discord.utils.get(g.channels, name=name.lower())
+                    if ch_match:
+                        ch_id = ch_match.id
+                ch_mention = f"<#{ch_id}>" if ch_id else "Not Configured"
                 yt_url = f"https://www.youtube.com/channel/{yt_id}"
                 slogan = CREATOR_SLOGANS.get(name, "A brand new video has landed! Check it out below.")
 

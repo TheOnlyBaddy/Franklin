@@ -755,7 +755,12 @@ async def post_spotlight_directory(target: discord.abc.Messageable, guild: disco
     embeds.append(dir_embed)
 
     for yt_id, name, discord_ch_id in CREATORS:
-        ch_mention = f"<#{discord_ch_id}>" if discord_ch_id else "Not Configured"
+        ch_id = discord_ch_id or getattr(config.YouTube, f"DISCORD_{name.upper()}", 0)
+        if not ch_id and guild:
+            ch_match = discord.utils.get(guild.text_channels, name=name.lower()) or discord.utils.get(guild.text_channels, name=f"🔴・{name.lower()}") or discord.utils.get(guild.channels, name=name.lower())
+            if ch_match:
+                ch_id = ch_match.id
+        ch_mention = f"<#{ch_id}>" if ch_id else "Not Configured"
         yt_url = f"https://www.youtube.com/channel/{yt_id}"
         slogan = CREATOR_SLOGANS.get(name, "A brand new video has landed! Check it out below.")
         stats = creator_stats.get(name, {"avatar": None, "subscribers": "N/A", "videos": "N/A"})

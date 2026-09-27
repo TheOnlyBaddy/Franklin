@@ -465,6 +465,12 @@ class ArchitectBot(discord.Bot):
             except Exception as e:
                 log.warning(f"  ⚠️  Discovery      : Could not sync leveling roles — {e}")
 
+            try:
+                from cogs.youtube import sync_youtube_creators
+                sync_youtube_creators()
+            except Exception as e:
+                log.warning(f"  ⚠️  Discovery      : Could not sync YouTube creators — {e}")
+
         render_banner(["🟢  ESTATE MASTER CONTROLLER — ONLINE  🟢"], [
             ("🎩  Architect   ", f"Franklin ({self.user})"),
             ("🏛️   Domain      ", "The Richmen's Estate"),
