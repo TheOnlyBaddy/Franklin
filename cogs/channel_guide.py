@@ -34,12 +34,32 @@ def is_autopost_channel(channel: discord.abc.GuildChannel) -> bool:
 
 
 def is_excluded_from_new(channel: discord.abc.GuildChannel) -> bool:
-    """Check if a channel should be excluded from /new onboarding guides."""
+    """Check if a channel should be excluded from /guide-post onboarding guides."""
     if is_autopost_channel(channel):
         return True
 
     ch_name = channel.name.lower()
     cat_name = channel.category.name.lower() if channel.category else ""
+
+    # Exclude "The Spotlight" category & YouTube creator channels
+    if "spotlight" in cat_name:
+        return True
+
+    # Check creator channel IDs
+    yt_channel_ids = {
+        getattr(YouTube, "DISCORD_MANKET", 0),
+        getattr(YouTube, "DISCORD_KNOWNASDK", 0),
+        getattr(YouTube, "DISCORD_THEONLYBADDY", 0),
+        getattr(YouTube, "DISCORD_ZACHEESEBURGLAR", 0),
+        getattr(config.Channels, "SPOTLIGHT", 0),
+    }
+    yt_channel_ids.discard(0)
+    if channel.id in yt_channel_ids:
+        return True
+
+    # Check YouTube channel names
+    if any(creator in ch_name for creator in ("manket", "knownasdk", "theonlybaddy", "cheeseburglar", "zacheeseburglar")):
+        return True
 
     # Exclude "The Records Room" category & log/audit channels
     if any(keyword in cat_name for keyword in ("record", "records", "log", "logs", "analytics", "inbox")):
