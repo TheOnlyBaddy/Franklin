@@ -199,6 +199,7 @@ def setup_logging() -> None:
                 "Seeded Manket",
                 "Seeded KnownasDK",
                 "Seeded TheOnlyBaddy",
+                "Seeded ZaCheeseburglar",
                 "YouTube feeds seeded",
                 "Pruned YouTube database records",
                 "Refreshing Spotlight Directory live statistics",

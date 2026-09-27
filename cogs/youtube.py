@@ -26,9 +26,10 @@ ROLE_CREATOR_NOTIFICATIONS = Roles.PING_CREATORS or 0
 
 # ── Creator Slogans ───────────────────────────────────────────
 CREATOR_SLOGANS = {
-    "Manket":       "Hellooo Guyyzzzz!! 🔥 Check out my channel!",
-    "KnownasDK":    "Hellooo Habibies!! 🔥 Check out my channel!",
-    "TheOnlyBaddy": "Whatssss Upppp Guyyzzzz!! 🔥 Check out my channel!",
+    "Manket":          "Hellooo Guyyzzzz!! 🔥 Check out my channel!",
+    "KnownasDK":       "Hellooo Habibies!! 🔥 Check out my channel!",
+    "TheOnlyBaddy":    "Whatssss Upppp Guyyzzzz!! 🔥 Check out my channel!",
+    "ZaCheeseburglar": "Hellooo Cheeseburglars!! 🔥 Check out my channel!",
 }
 
 # ── Creators ──────────────────────────────────────────────────
@@ -48,6 +49,11 @@ CREATORS = [
         YouTube.CHANNEL_THEONLYBADDY,
         "TheOnlyBaddy",
         YouTube.DISCORD_THEONLYBADDY,
+    ),
+    (
+        YouTube.CHANNEL_ZACHEESEBURGLAR,
+        "ZaCheeseburglar",
+        YouTube.DISCORD_ZACHEESEBURGLAR,
     ),
 ]
 
@@ -622,6 +628,7 @@ class YouTubeCog(commands.Cog):
             "Manket": YouTube.USER_MANKET,
             "KnownasDK": YouTube.USER_KNOWNASDK,
             "TheOnlyBaddy": YouTube.USER_THEONLYBADDY,
+            "ZaCheeseburglar": YouTube.USER_ZACHEESEBURGLAR,
         }
         target_id = creator_user_ids.get(creator_name)
         if target_id and any(m.id == target_id for m in stage_vc.members):
@@ -652,6 +659,10 @@ class YouTubeCog(commands.Cog):
             elif creator_name.lower() == "manket":
                 if any("manket" in x for x in m_names):
                     log.info(f"✅ Verified Manket is in #{stage_vc.name} (matched {m}).")
+                    return True
+            elif creator_name.lower() in ("zacheeseburglar", "cheeseburglar"):
+                if any(x in ("zacheeseburglar", "cheeseburglar", "zacheese") for x in m_names) or any("cheeseburglar" in x for x in m_names):
+                    log.info(f"✅ Verified ZaCheeseburglar is in #{stage_vc.name} (matched {m}).")
                     return True
 
         log.info(

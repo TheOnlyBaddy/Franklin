@@ -588,7 +588,7 @@ CATEGORIES = {
                 "name": "broadcast-alerts",
                 "emoji": "📡",
                 "purpose": "Live stream bulletins automatically dispatched when estate creators go live.",
-                "guidelines": "Catch Manket, KnownasDK, and TheOnlyBaddy whenever broadcasts commence.",
+                "guidelines": "Catch Manket, KnownasDK, TheOnlyBaddy, and ZaCheeseburglar whenever broadcasts commence.",
             },
             {
                 "id": Channels.ON_AIR_CHAT,
@@ -938,7 +938,7 @@ def build_channel_intro_embed(guild: discord.Guild, channel: discord.abc.GuildCh
     is_spotlight = (
         (matched_cat and "spotlight" in matched_cat.get("title", "").lower())
         or (channel.category and "spotlight" in channel.category.name.lower())
-        or any(creator in channel.name.lower() for creator in ("manket", "knownasdk", "theonlybaddy"))
+        or any(creator in channel.name.lower() for creator in ("manket", "knownasdk", "theonlybaddy", "zacheeseburglar", "cheeseburglar"))
     )
 
     yt_logo = getattr(config, "YOUTUBE_ICON_URL", "https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png")
