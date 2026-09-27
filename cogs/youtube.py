@@ -29,6 +29,7 @@ CREATOR_SLOGANS = {
     "Manket":          "Hellooo Guyyzzzz!! 🔥 Check out my channel!",
     "KnownasDK":       "Hellooo Habibies!! 🔥 Check out my channel!",
     "TheOnlyBaddy":    "Whatssss Upppp Guyyzzzz!! 🔥 Check out my channel!",
+    "CheeseBurglar":   "Hellooo Troublemakers!! 🔥 Check out my channel!",
     "ZaCheeseburglar": "Hellooo Troublemakers!! 🔥 Check out my channel!",
 }
 
@@ -54,7 +55,7 @@ def sync_youtube_creators() -> None:
         ),
         (
             YouTube.CHANNEL_ZACHEESEBURGLAR,
-            "ZaCheeseburglar",
+            "CheeseBurglar",
             getattr(YouTube, "DISCORD_ZACHEESEBURGLAR", 0),
         ),
     ])
@@ -643,6 +644,7 @@ class YouTubeCog(commands.Cog):
             "Manket": YouTube.USER_MANKET,
             "KnownasDK": YouTube.USER_KNOWNASDK,
             "TheOnlyBaddy": YouTube.USER_THEONLYBADDY,
+            "CheeseBurglar": YouTube.USER_ZACHEESEBURGLAR,
             "ZaCheeseburglar": YouTube.USER_ZACHEESEBURGLAR,
         }
         target_id = creator_user_ids.get(creator_name)

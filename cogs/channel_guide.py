@@ -602,7 +602,7 @@ CATEGORIES = {
                 "name": "broadcast-alerts",
                 "emoji": "📡",
                 "purpose": "Live stream bulletins automatically dispatched when estate creators go live.",
-                "guidelines": "Catch Manket, KnownasDK, TheOnlyBaddy, and ZaCheeseburglar whenever broadcasts commence.",
+                "guidelines": "Catch Manket, KnownasDK, TheOnlyBaddy, and CheeseBurglar whenever broadcasts commence.",
             },
             {
                 "id": Channels.ON_AIR_CHAT,
