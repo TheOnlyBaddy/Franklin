@@ -726,6 +726,11 @@ async def post_spotlight_directory(target: discord.abc.Messageable, guild: disco
             else:
                 creator_stats[name] = {"avatar": None, "subscribers": "N/A", "videos": "N/A"}
 
+    broadcast_alerts_m = f"<#{config.Channels.BROADCAST_ALERTS}>" if config.Channels.BROADCAST_ALERTS else "`#broadcast-alerts`"
+    on_air_m = f"<#{config.Channels.ON_AIR_CHAT}>" if config.Channels.ON_AIR_CHAT else "`#on-air-chat`"
+    green_room_m = f"<#{config.Channels.STREAM_GREEN_ROOM}>" if config.Channels.STREAM_GREEN_ROOM else "`#stream-green-room`"
+    live_stage_m = f"<#{config.Channels.VC_LIVE_STAGE}>" if config.Channels.VC_LIVE_STAGE else "`🎙️ Live Stage`"
+
     embeds = []
     dir_embed = discord.Embed(
         title="📌  THE CREATOR SPOTLIGHT — DIRECTORY & CRITERIA",
@@ -735,10 +740,10 @@ async def post_spotlight_directory(target: discord.abc.Messageable, guild: disco
             "Below is the official directory of our resident creators. Explore their channels, check their live statistics, "
             "and join their live broadcast chats!\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🎥  **CREATOR WING HIGHLIGHTS:**\n"
-            "• **Live Stream Alerts:** Automated real-time dispatches whenever partners commence broadcasts.\n"
-            "• **On-Air Chat:** Dedicated listener lounge (#on-air-chat) for stream discussions and live audience reactions.\n"
-            "• **Green Room Access:** Private voice staging suites for pre-stream audio tests and co-op coordination.\n"
+            "📡  **BROADCAST HOUSE & LIVE ALERTS:**\n"
+            f"• **Live Broadcast Bulletins ({broadcast_alerts_m}):** Real-time alerts automatically dispatched whenever resident creators go live on YouTube while in {live_stage_m}.\n"
+            f"• **On-Air Chat ({on_air_m}):** Dedicated live audience lounge for real-time viewer discussion during ongoing broadcasts.\n"
+            f"• **Green Room Suite ({green_room_m}):** Private production voice suite for pre-stream audio tests and co-op coordination.\n"
             "• **Partner Applications:** Active creators can apply for Spotlight partnership via #open-a-request.\n"
             "━━━━━━━━━━━━━━━━━━━━━━"
         ),

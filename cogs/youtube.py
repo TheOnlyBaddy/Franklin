@@ -523,8 +523,7 @@ class YouTubeCog(commands.Cog):
             directory_msg = None
             async for msg in target_channel.history(limit=50):
                 if msg.author == self.bot.user and len(msg.embeds) >= 3:
-                    # Verify it's the directory embed by checking the title of the first embed
-                    if msg.embeds[0].title == "⚜️  THE SPOTLIGHT DIRECTORY  ⚜️":
+                    if msg.embeds[0].title and ("SPOTLIGHT" in msg.embeds[0].title or "DIRECTORY" in msg.embeds[0].title):
                         directory_msg = msg
                         break
 
