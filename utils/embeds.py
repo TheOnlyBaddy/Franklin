@@ -95,10 +95,11 @@ def permission_denied_embed(
             (config.Roles.ASSOCIATE,   "The Associate"),
             (config.Roles.PROSPECT,    "The Prospect"),
         ]
-        member_ids = {r.id for r in member.roles}
+        member_ids = {r.id for r in member.roles if r.id}
+        member_names = {r.name.strip().lower() for r in member.roles}
         found_staff = False
         for role_id, name in order:
-            if role_id in member_ids:
+            if (role_id and role_id in member_ids) or name.lower() in member_names:
                 current_rank = name
                 found_staff = True
                 break

@@ -38,7 +38,7 @@ CH_REPORTS_INBOX    = Channels.REPORTS_INBOX
 CH_CONCIERGE_LOGS   = Channels.CONCIERGE_LOGS
 CH_ESTATE_ANALYTICS = Channels.ESTATE_ANALYTICS
 
-# ── Staff Role IDs ────────────────────────────────────────────
+# ── Staff Role IDs & Name Mappings ────────────────────────────
 ROLE_GODFATHER    = Roles.GODFATHER
 ROLE_UNDERBOSS    = Roles.UNDERBOSS
 ROLE_CONSIGLIERE  = Roles.CONSIGLIERE
@@ -47,6 +47,17 @@ ROLE_ENFORCER     = Roles.ENFORCER
 ROLE_SOLDIER      = Roles.SOLDIER
 ROLE_ASSOCIATE    = Roles.ASSOCIATE
 ROLE_PROSPECT     = Roles.PROSPECT
+
+STAFF_ROLE_NAMES_MAP = {
+    ROLE_GODFATHER: {"the godfather", "godfather"},
+    ROLE_UNDERBOSS: {"the underboss", "underboss"},
+    ROLE_CONSIGLIERE: {"the consigliere", "consigliere"},
+    ROLE_LAWYER: {"the lawyer", "lawyer"},
+    ROLE_ENFORCER: {"the enforcer", "enforcer"},
+    ROLE_SOLDIER: {"the soldier", "soldier"},
+    ROLE_ASSOCIATE: {"the associate", "associate"},
+    ROLE_PROSPECT: {"the prospect", "prospect"},
+}
 
 # ── Role Hierarchy Sets ───────────────────────────────────────
 FULL_ADMIN    = {ROLE_GODFATHER, ROLE_UNDERBOSS}
@@ -59,7 +70,29 @@ ALL_STAFF     = {ROLE_GODFATHER, ROLE_UNDERBOSS, ROLE_CONSIGLIERE, ROLE_LAWYER, 
 
 
 def has_any(member: discord.Member, role_set: set) -> bool:
-    return any(r.id in role_set for r in member.roles)
+    if not isinstance(member, discord.Member):
+        return False
+    # Server owner or administrator automatically holds all staff permissions
+    if getattr(member, "guild_permissions", None) and member.guild_permissions.administrator:
+        return True
+    if getattr(member, "guild", None) and member.guild.owner_id == member.id:
+        return True
+
+    # 1. Match by role ID (filtering out 0 / None)
+    valid_ids = {rid for rid in role_set if rid}
+    if valid_ids and any(r.id in valid_ids for r in member.roles):
+        return True
+
+    # 2. Fallback: match by role name
+    allowed_names = set()
+    for rid in role_set:
+        if rid in STAFF_ROLE_NAMES_MAP:
+            allowed_names.update(STAFF_ROLE_NAMES_MAP[rid])
+
+    if allowed_names and any(r.name.strip().lower() in allowed_names for r in member.roles):
+        return True
+
+    return False
 
 
 def top_staff_role(member: discord.Member) -> str:
@@ -73,9 +106,10 @@ def top_staff_role(member: discord.Member) -> str:
         (ROLE_ASSOCIATE,   "The Associate"),
         (ROLE_PROSPECT,    "The Prospect"),
     ]
-    member_ids = {r.id for r in member.roles}
+    member_ids = {r.id for r in member.roles if r.id}
+    member_names = {r.name.strip().lower() for r in member.roles}
     for role_id, name in order:
-        if role_id in member_ids:
+        if (role_id and role_id in member_ids) or name.lower() in member_names:
             return name
     return "Member"
 

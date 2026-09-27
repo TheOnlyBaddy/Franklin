@@ -73,7 +73,8 @@ class ServerToolsCog(commands.Cog):
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere"} for r in ctx.author.roles):
+        is_admin_or_owner = ctx.author.guild_permissions.administrator or (ctx.guild and ctx.guild.owner_id == ctx.author.id)
+        if not is_admin_or_owner and not any(r.name in {"The Godfather", "The Underboss", "The Consigliere"} for r in ctx.author.roles):
             embed = permission_denied_embed(
                 command_name="lockdown",
                 required_rank="The Consigliere or above (Senior Command)",
@@ -116,7 +117,8 @@ class ServerToolsCog(commands.Cog):
     async def unlockdown(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)
 
-        if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere"} for r in ctx.author.roles):
+        is_admin_or_owner = ctx.author.guild_permissions.administrator or (ctx.guild and ctx.guild.owner_id == ctx.author.id)
+        if not is_admin_or_owner and not any(r.name in {"The Godfather", "The Underboss", "The Consigliere"} for r in ctx.author.roles):
             embed = permission_denied_embed(
                 command_name="unlockdown",
                 required_rank="The Consigliere or above (Senior Command)",

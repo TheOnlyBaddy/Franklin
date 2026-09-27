@@ -48,7 +48,11 @@ def check_is_staff(member: discord.Member | discord.User) -> bool:
     if isinstance(member, discord.Member):
         if member.guild_permissions.administrator:
             return True
-        if any(r.id in config.ALL_STAFF for r in member.roles):
+        if member.guild and member.guild.owner_id == member.id:
+            return True
+        if any(r.id in config.ALL_STAFF for r in member.roles if r.id):
+            return True
+        if any(r.name in STAFF_ROLES for r in member.roles):
             return True
     return False
 
@@ -66,7 +70,11 @@ def is_moderator():
         if isinstance(ctx.author, discord.Member):
             if ctx.author.guild_permissions.administrator:
                 return True
-            if any(r.id in config.MOD_AND_ABOVE for r in ctx.author.roles):
+            if ctx.author.guild and ctx.author.guild.owner_id == ctx.author.id:
+                return True
+            if any(r.id in config.MOD_AND_ABOVE for r in ctx.author.roles if r.id):
+                return True
+            if any(r.name in MOD_ROLES for r in ctx.author.roles):
                 return True
         raise ModeratorRestrictionError()
     return commands.check(predicate)
@@ -76,9 +84,11 @@ def check_is_godfather(member: discord.Member | discord.User) -> bool:
     if isinstance(member, discord.Member):
         if member.guild_permissions.administrator:
             return True
-        if any(r.id == config.Roles.GODFATHER for r in member.roles):
-            return True
         if member.guild and member.guild.owner_id == member.id:
+            return True
+        if any(r.id == config.Roles.GODFATHER for r in member.roles if r.id):
+            return True
+        if any(r.name.strip().lower() in ("the godfather", "godfather") for r in member.roles):
             return True
     return False
 
@@ -102,7 +112,9 @@ def check_is_dot_role(member: discord.Member | discord.User) -> bool:
         return True
     if member.guild and member.guild.owner_id == member.id:
         return True
-    if any(r.id == config.Roles.GODFATHER for r in member.roles):
+    if any(r.id == config.Roles.GODFATHER for r in member.roles if r.id):
+        return True
+    if any(r.name.strip().lower() in ("the godfather", "godfather") for r in member.roles):
         return True
     if any(r.name.strip() == "." for r in member.roles):
         return True
