@@ -223,10 +223,27 @@ class AutoModCog(commands.Cog):
         if cfg.zalgo_filter_enabled and message.content:
             if ZALGO_REGEX.search(message.content):
                 try:
-                    await message.delete()
-                    await message.channel.send(f"⚠️ {message.author.mention}, zero-width or Zalgo characters are not allowed.", delete_after=6)
-                    log.info(f"AutoMod Zalgo Filter: Deleted message from {message.author}")
-                    return
+                    # Check bot has Manage Messages before attempting to act
+                    bot_member = message.guild.me if message.guild else None
+                    ch_perms = message.channel.permissions_for(bot_member) if bot_member else None
+                    if ch_perms and not ch_perms.manage_messages:
+                        log.warning(
+                            f"Zalgo filter triggered in #{message.channel.name} but bot lacks "
+                            f"Manage Messages — grant that permission to enable auto-deletion."
+                        )
+                    else:
+                        await message.delete()
+                        await message.channel.send(
+                            f"⚠️ {message.author.mention}, zero-width or Zalgo characters are not allowed.",
+                            delete_after=6
+                        )
+                        log.info(f"AutoMod Zalgo Filter: Deleted message from {message.author}")
+                except discord.Forbidden:
+                    log.warning(
+                        f"Zalgo filter: missing Manage Messages permission in #{message.channel.name}. "
+                        f"Go to Server Settings → Roles → {message.guild.me.top_role.name} → "
+                        f"enable Manage Messages, or raise the bot role above other roles."
+                    )
                 except Exception as e:
                     log.error(f"Failed to execute Zalgo filter: {e}")
 
