@@ -397,6 +397,7 @@ class YouTubeCog(commands.Cog):
         self._seeded: bool = False
         self._seeding_complete: bool = False
         self._active_live_alerts: dict[str, dict] = {}
+        self._active_live_streams: dict[str, dict] = {}
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -405,11 +406,14 @@ class YouTubeCog(commands.Cog):
             self._seeded = True
         if not self.youtube_poll.is_running():
             self.youtube_poll.start()
+        if not self.broadcast_vc_scanner.is_running():
+            self.broadcast_vc_scanner.start()
         if not self.spotlight_updater.is_running():
             self.spotlight_updater.start()
 
     def cog_unload(self):
         self.youtube_poll.cancel()
+        self.broadcast_vc_scanner.cancel()
         self.spotlight_updater.cancel()
 
     async def _fetch_latest_videos(self, session: aiohttp.ClientSession, yt_channel_id: str) -> list[dict]:
@@ -659,6 +663,9 @@ class YouTubeCog(commands.Cog):
 
     def _get_streamer_vc(self, guild: discord.Guild, creator_name: str) -> discord.VoiceChannel | None:
         """Find the active Voice Channel where the streamer is currently connected."""
+        if not guild:
+            return None
+
         creator_user_ids = {
             "Manket": YouTube.USER_MANKET,
             "KnownasDK": YouTube.USER_KNOWNASDK,
@@ -668,14 +675,17 @@ class YouTubeCog(commands.Cog):
         }
         target_id = creator_user_ids.get(creator_name)
 
-        # 1. Search across all voice channels for direct user ID or name match
+        c_clean = creator_name.lower().replace(" ", "").replace("_", "").replace("-", "")
+
         for vc in guild.voice_channels:
             if not vc.members:
                 continue
+
+            # 1. Match by Discord User ID
             if target_id and any(m.id == target_id for m in vc.members):
                 return vc
 
-            c_clean = creator_name.lower().replace(" ", "").replace("_", "").replace("-", "")
+            # 2. Match by Member names / nicknames / creator aliases
             for m in vc.members:
                 m_names = [
                     m.name.lower(),
@@ -685,25 +695,16 @@ class YouTubeCog(commands.Cog):
                 ]
                 if any(c_clean in n.replace(" ", "").replace("_", "").replace("-", "") for n in m_names):
                     return vc
-                if creator_name.lower() in ("zacheeseburglar", "cheeseburglar") and any("cheeseburglar" in x or "zacheese" in x for x in m_names):
+                if creator_name.lower() in ("zacheeseburglar", "cheeseburglar") and any(
+                    "cheeseburglar" in x or "zacheese" in x for x in m_names
+                ):
                     return vc
-                if creator_name.lower() == "knownasdk" and any("dk" in x for x in m_names):
+                if creator_name.lower() == "knownasdk" and any("dk" in x.split() or x in ("dk", "knownasdk", "mohymin") for x in m_names):
                     return vc
                 if creator_name.lower() == "theonlybaddy" and any("baddy" in x for x in m_names):
                     return vc
                 if creator_name.lower() == "manket" and any("manket" in x for x in m_names):
                     return vc
-
-        # Fallback to configured Live Stage or Stream Green Room if active
-        stage_id = Channels.VC_LIVE_STAGE or Channels.STREAM_GREEN_ROOM
-        if stage_id:
-            ch = guild.get_channel(stage_id)
-            if isinstance(ch, discord.VoiceChannel) and ch.members:
-                return ch
-
-        for vc in guild.voice_channels:
-            if any(kw in vc.name.lower() for kw in ("live stage", "green room")) and vc.members:
-                return vc
 
         return None
 
@@ -712,11 +713,90 @@ class YouTubeCog(commands.Cog):
         vc = self._get_streamer_vc(guild, creator_name)
         return vc is not None and len(vc.members) > 0
 
+    async def _dispatch_broadcast_alert(self, creator_name: str, guild: discord.Guild | None = None) -> bool:
+        """Check if a live creator is in a VC and dispatch the Broadcast Alert to #broadcast-alerts if not yet posted."""
+        stream_info = self._active_live_streams.get(creator_name)
+        if not stream_info:
+            return False
+
+        if stream_info.get("posted_broadcast"):
+            return False
+
+        broadcast_ch_id = Channels.BROADCAST_ALERTS
+        if not broadcast_ch_id:
+            return False
+
+        broadcast_ch = self.bot.get_channel(broadcast_ch_id)
+        if not broadcast_ch:
+            return False
+
+        target_guild = guild or broadcast_ch.guild
+        if not target_guild:
+            return False
+
+        streamer_vc = self._get_streamer_vc(target_guild, creator_name)
+        if not streamer_vc:
+            return False
+
+        try:
+            b_embed = build_broadcast_alert_embed(
+                creator_name=creator_name,
+                video_type="live",
+                title=stream_info["title"],
+                video_url=stream_info["video_url"],
+                video_id=stream_info["video_id"],
+                thumbnail_url=stream_info.get("thumbnail_url", ""),
+                vc_channel=streamer_vc,
+                vc_members=streamer_vc.members,
+            )
+            pings = []
+            ping_role_id = getattr(Roles, "PING_CREATORS", None) or getattr(Roles, "CREATOR", None)
+            if ping_role_id:
+                pings.append(f"<@&{ping_role_id}>")
+            b_content = " ".join(pings) if pings else None
+
+            b_msg = await broadcast_ch.send(
+                content=b_content,
+                embed=b_embed,
+                allowed_mentions=discord.AllowedMentions(roles=True, users=True),
+            )
+            stream_info["posted_broadcast"] = True
+            self._active_live_alerts[creator_name] = {
+                "message": b_msg,
+                "creator_name": creator_name,
+                "video_type": "live",
+                "title": stream_info["title"],
+                "video_url": stream_info["video_url"],
+                "video_id": stream_info["video_id"],
+                "thumbnail_url": stream_info.get("thumbnail_url", ""),
+                "vc_channel_id": streamer_vc.id,
+            }
+            log.info(f"📡  Live broadcast alert dispatched for {creator_name} in #{streamer_vc.name} to #{broadcast_ch.name}")
+            return True
+        except Exception as b_err:
+            log.error(f"Failed to post broadcast alert for {creator_name}: {b_err}")
+            return False
+
+    @tasks.loop(seconds=15)
+    async def broadcast_vc_scanner(self) -> None:
+        """Actively scan voice channels every 15s for live creators who joined VC after going live."""
+        if not self._active_live_streams:
+            return
+        for creator_name, stream_info in list(self._active_live_streams.items()):
+            if not stream_info.get("posted_broadcast"):
+                await self._dispatch_broadcast_alert(creator_name)
+
     @commands.Cog.listener()
     async def on_voice_state_update(
         self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState
     ) -> None:
-        """Dynamically update active live broadcast alert embeds when members join or leave the stream VC."""
+        """Dynamically monitor voice states to dispatch queued live stream alerts and update active embeds."""
+        # 1. Check if any live stream is waiting for the streamer to join a VC
+        for creator_name, stream_info in list(self._active_live_streams.items()):
+            if not stream_info.get("posted_broadcast"):
+                await self._dispatch_broadcast_alert(creator_name, member.guild)
+
+        # 2. Update existing active broadcast embeds when members join or leave the stream VC
         if not self._active_live_alerts:
             return
 
@@ -780,6 +860,39 @@ class YouTubeCog(commands.Cog):
             log.warning(f"Could not extract video ID for {name}")
             return False
 
+        title         = latest.get("title", "New Video")
+        video_url     = latest.get("link", f"https://www.youtube.com/watch?v={video_id}")
+        thumbnail_url = f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg"
+        video_type    = await detect_video_type(session, latest, video_id)
+
+        # ── Handle Active Live Stream State ──────────────────────────
+        if video_type == "live":
+            if name not in self._active_live_streams or self._active_live_streams[name].get("video_id") != video_id:
+                self._active_live_streams[name] = {
+                    "creator_name": name,
+                    "video_id": video_id,
+                    "title": title,
+                    "video_url": video_url,
+                    "thumbnail_url": thumbnail_url,
+                    "video_type": "live",
+                    "posted_broadcast": False,
+                    "last_checked_live": datetime.now(timezone.utc),
+                }
+                log.info(f"🔴 Active live stream tracked for {name}: '{title}' (ID: {video_id})")
+
+            # Try to dispatch broadcast alert if streamer is in VC right now
+            if not self._active_live_streams[name].get("posted_broadcast"):
+                posted = await self._dispatch_broadcast_alert(name)
+                if not posted:
+                    log.info(f"⏳ Broadcast alert queued for {name} ({title}) — actively scanning VCs for streamer arrival.")
+        else:
+            # If creator was previously tracked as live, but stream ended, clean up
+            if name in self._active_live_streams:
+                log.info(f"🎬 Live stream ended for {name} (current status: {video_type}).")
+                self._active_live_streams.pop(name, None)
+                self._active_live_alerts.pop(name, None)
+
+        # ── Post To Creator's Personal Channel (e.g. #cheeseburglar) ──
         last_seen = self._last_seen.get(yt_channel_id)
 
         if not force and video_id == last_seen:
@@ -799,11 +912,6 @@ class YouTubeCog(commands.Cog):
                     return False
 
         self._last_seen[yt_channel_id] = video_id
-
-        title         = latest.get("title", "New Video")
-        video_url     = latest.get("link", f"https://www.youtube.com/watch?v={video_id}")
-        thumbnail_url = f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg"
-        video_type    = await detect_video_type(session, latest, video_id)
 
         discord_channel = None
         for guild in self.bot.guilds:
@@ -829,52 +937,6 @@ class YouTubeCog(commands.Cog):
             )
             log.info(f"📢  Posted {video_type} from {name}: {title}")
 
-            # Also dispatch to Broadcast Alerts channel in Broadcast House ONLY for live streams
-            if video_type == "live":
-                broadcast_ch_id = Channels.BROADCAST_ALERTS
-                if broadcast_ch_id:
-                    broadcast_ch = self.bot.get_channel(broadcast_ch_id)
-                    if broadcast_ch:
-                        streamer_vc = self._get_streamer_vc(broadcast_ch.guild, name)
-                        if not streamer_vc:
-                            log.info(f"⏭️ Skipping broadcast alert for {name} ({title}): streamer is not in a voice channel.")
-                        else:
-                            try:
-                                b_embed = build_broadcast_alert_embed(
-                                    creator_name=name,
-                                    video_type=video_type,
-                                    title=title,
-                                    video_url=video_url,
-                                    video_id=video_id,
-                                    thumbnail_url=thumbnail_url,
-                                    vc_channel=streamer_vc,
-                                    vc_members=streamer_vc.members,
-                                )
-                                pings = []
-                                ping_role_id = getattr(Roles, "PING_CREATORS", None) or getattr(Roles, "CREATOR", None)
-                                if ping_role_id:
-                                    pings.append(f"<@&{ping_role_id}>")
-                                b_content = " ".join(pings) if pings else None
-
-                                b_msg = await broadcast_ch.send(
-                                    content=b_content,
-                                    embed=b_embed,
-                                    allowed_mentions=discord.AllowedMentions(roles=True, users=True)
-                                )
-                                self._active_live_alerts[name] = {
-                                    "message": b_msg,
-                                    "creator_name": name,
-                                    "video_type": video_type,
-                                    "title": title,
-                                    "video_url": video_url,
-                                    "video_id": video_id,
-                                    "thumbnail_url": thumbnail_url,
-                                    "vc_channel_id": streamer_vc.id,
-                                }
-                                log.info(f"📡  Live broadcast alert sent for {name} to #{broadcast_ch.name}")
-                            except Exception as b_err:
-                                log.error(f"Failed to post broadcast alert for {name}: {b_err}")
-            
             # Save to database
             try:
                 async with await get_session() as db_session:
