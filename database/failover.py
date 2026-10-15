@@ -601,9 +601,29 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
 
     # Track last seen month so we can detect rollover
     _last_month_seen: str = datetime.now(timezone.utc).strftime("%Y-%m")
+    _unready_seconds: int = 0
 
     while not bot.is_closed():
         await asyncio.sleep(5)
+
+        # Check Discord gateway connectivity
+        if hasattr(bot, "is_ready") and not bot.is_ready():
+            _unready_seconds += 5
+            if _unready_seconds >= 180:
+                log.warning(
+                    f"  ⚠️  Cluster Leader : '{instance_name}' has been disconnected from Discord for "
+                    f"{_unready_seconds}s. Yielding leadership so a standby node can take over..."
+                )
+                try:
+                    await release_leadership()
+                except Exception:
+                    pass
+                _unready_seconds = 0
+                await asyncio.sleep(15)
+                continue
+        else:
+            _unready_seconds = 0
+
         try:
             async with await get_session() as session:
                 result = await session.execute(

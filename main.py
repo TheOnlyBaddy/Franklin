@@ -59,6 +59,15 @@ import random as _random
 
 _DISCORD_PROXY = _os.getenv("DISCORD_PROXY", "").strip() or None
 
+def _disable_failed_proxy(reason: Exception) -> None:
+    global _DISCORD_PROXY
+    if _DISCORD_PROXY:
+        logging.getLogger("architect").warning(
+            f"  ⚠️  Proxy Failure   : DISCORD_PROXY error ({reason}). "
+            f"Disabling proxy and switching to direct connection."
+        )
+        _DISCORD_PROXY = None
+
 def _patched_recreate(self) -> None:
     session = getattr(self, "_HTTPClient__session", discord.utils.MISSING)
     if session is discord.utils.MISSING or session is None or getattr(session, "closed", True):
@@ -67,14 +76,16 @@ def _patched_recreate(self) -> None:
             ws_response_class=discord.http.DiscordClientWebSocketResponse,
         )
         if _DISCORD_PROXY:
-            # Patch the session's ws_connect so WebSocket connections also go
-            # through the proxy. py-cord calls session.ws_connect() internally
-            # without exposing a proxy kwarg, so we must intercept at session level.
             _orig_session_ws = new_session.ws_connect
             async def _proxied_session_ws(url, **kw):
-                if "proxy" not in kw:
+                if _DISCORD_PROXY and "proxy" not in kw:
                     kw["proxy"] = _DISCORD_PROXY
-                return await _orig_session_ws(url, **kw)
+                try:
+                    return await _orig_session_ws(url, **kw)
+                except (aiohttp.ClientHttpProxyError, aiohttp.ClientProxyConnectionError) as proxy_err:
+                    _disable_failed_proxy(proxy_err)
+                    kw.pop("proxy", None)
+                    return await _orig_session_ws(url, **kw)
             new_session.ws_connect = _proxied_session_ws
         self._HTTPClient__session = new_session
 
@@ -85,13 +96,15 @@ async def _patched_http_request(self, route, *args, **kwargs):
     self.recreate()
     if _DISCORD_PROXY and "proxy" not in kwargs:
         kwargs["proxy"] = _DISCORD_PROXY
-    return await _orig_http_request(self, route, *args, **kwargs)
+    try:
+        return await _orig_http_request(self, route, *args, **kwargs)
+    except (aiohttp.ClientHttpProxyError, aiohttp.ClientProxyConnectionError) as proxy_err:
+        _disable_failed_proxy(proxy_err)
+        kwargs.pop("proxy", None)
+        self.recreate()
+        return await _orig_http_request(self, route, *args, **kwargs)
 
 async def _patched_http_ws_connect(self, url, *args, **kwargs):
-    # py-cord's ws_connect() does NOT accept a 'proxy' kwarg — strip it
-    # defensively so it never leaks through and causes TypeError.
-    # Proxy for WebSocket is injected at the aiohttp session level in
-    # _patched_recreate() above, which is the correct injection point.
     kwargs.pop("proxy", None)
     self.recreate()
     return await _orig_http_ws_connect(self, url, *args, **kwargs)
@@ -915,6 +928,37 @@ async def main() -> None:
     ])
     log.info(f"  🏛️  Guild ID       : {config.GUILD_ID}")
 
+    bot = ArchitectBot()
+
+    # Start web server for cloud hosting environments (Render / Koyeb) IMMEDIATELY
+    # so port binding succeeds in <1s and Render health checks pass without delay.
+    import os
+    port_env = os.getenv("PORT")
+    web_runner = None
+    if port_env:
+        try:
+            from aiohttp import web
+
+            async def health_check(request):
+                ready = bool(bot and getattr(bot, "is_ready", lambda: False)())
+                return web.json_response({
+                    "status": "online" if ready else "connecting",
+                    "bot_ready": ready,
+                    "service": os.getenv("INSTANCE_NAME", "render"),
+                })
+
+            app = web.Application()
+            app.router.add_get("/", health_check)
+            app.router.add_get("/health", health_check)
+
+            web_runner = web.AppRunner(app)
+            await web_runner.setup()
+            site = web.TCPSite(web_runner, "0.0.0.0", int(port_env))
+            await site.start()
+            log.info(f"  🌐  Web Server     : Running on port {port_env} (Instant bind)")
+        except Exception as web_err:
+            log.error(f"  ⚠️   Web Server     : Failed to start: {web_err}")
+
     max_db_attempts = 5
     for attempt in range(1, max_db_attempts + 1):
         try:
@@ -930,8 +974,6 @@ async def main() -> None:
             else:
                 log.critical(f"  ❌  Database       : Connection failed after {max_db_attempts} attempts — {e}")
                 sys.exit(1)
-
-    bot = ArchitectBot()
 
     @bot.check
     async def global_channel_check(ctx: discord.ApplicationContext) -> bool:
@@ -1073,28 +1115,6 @@ async def main() -> None:
 
     log.info("  🚀  Discord Sync   : Connecting Franklin to Estate Gateway...")
 
-    # Start optional web server for cloud hosting environments (e.g. Render, Koyeb)
-    import os
-    port_env = os.getenv("PORT")
-    if port_env:
-        try:
-            from aiohttp import web
-            
-            async def health_check(request):
-                return web.json_response({"status": "online"})
-            
-            app = web.Application()
-            app.router.add_get("/", health_check)
-            app.router.add_get("/health", health_check)
-            
-            runner = web.AppRunner(app)
-            await runner.setup()
-            site = web.TCPSite(runner, "0.0.0.0", int(port_env))
-            await site.start()
-            log.info(f"  🌐  Web Server     : Running on port {port_env}")
-        except Exception as web_err:
-            log.error(f"  ⚠️   Web Server     : Failed to start: {web_err}")
-
     # Check multi-host failover leadership before connecting to Discord
     import database.failover as failover
     is_leader, was_takeover = await failover.wait_for_leadership()
@@ -1194,8 +1214,8 @@ async def main() -> None:
     heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot, radio_bots))
 
     try:
-        max_main_attempts = 3
-        for attempt in range(max_main_attempts):
+        consecutive_failures = 0
+        while not bot.is_closed():
             try:
                 await bot.start(config.TOKEN)
                 break
@@ -1203,36 +1223,50 @@ async def main() -> None:
                 log.critical("  ❌  Invalid Discord token — check your .env file")
                 sys.exit(1)
             except discord.HTTPException as http_err:
-                # Clean up client session to prevent "Unclosed client session" warning
                 try:
                     if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
                         await bot.http.close()
                 except Exception:
                     pass
 
+                consecutive_failures += 1
                 is_429 = http_err.status == 429 or "1015" in str(http_err) or "rate limit" in str(http_err).lower()
+                backoff_time = min(120, 25 + (consecutive_failures * 15))
                 if is_429:
-                    backoff_time = 40 + (attempt * 20)  # 40s on first retry, 60s on second retry
-                    if attempt < max_main_attempts - 1:
-                        log.warning(
-                            f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord rate limited this host IP. "
-                            f"Waiting {backoff_time}s before retry ({attempt + 1}/{max_main_attempts})..."
-                        )
-                        await asyncio.sleep(backoff_time)
-                    else:
-                        log.warning(
-                            "  ⚠️  [Cloudflare 429 IP Rate Limit] Host IP rate limited after multiple retries. "
-                            "Yielding leadership so another host can take over..."
-                        )
-                        try:
-                            import database.failover as failover
-                            await failover.release_leadership()
-                        except Exception:
-                            pass
-                        await asyncio.sleep(60)
+                    log.warning(
+                        f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord rate limited this host IP. "
+                        f"Waiting {backoff_time}s before retry (attempt #{consecutive_failures})..."
+                    )
                 else:
-                    log.error(f"  ❌  Discord HTTP Exception: {http_err}")
-                    break
+                    log.error(f"  ❌  Discord HTTP Exception ({http_err}). Retrying in {backoff_time}s (attempt #{consecutive_failures})...")
+
+                if consecutive_failures >= 3:
+                    try:
+                        import database.failover as failover
+                        await failover.release_leadership()
+                    except Exception:
+                        pass
+                await asyncio.sleep(backoff_time)
+            except Exception as conn_err:
+                try:
+                    if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
+                        await bot.http.close()
+                except Exception:
+                    pass
+
+                consecutive_failures += 1
+                backoff_time = min(120, 20 + (consecutive_failures * 10))
+                log.warning(
+                    f"  ⚠️  Discord Connection Notice: {type(conn_err).__name__} ({conn_err}). "
+                    f"Retrying connection in {backoff_time}s (attempt #{consecutive_failures})..."
+                )
+                if consecutive_failures >= 3:
+                    try:
+                        import database.failover as failover
+                        await failover.release_leadership()
+                    except Exception:
+                        pass
+                await asyncio.sleep(backoff_time)
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Estate Shutdown : Graceful shutdown signal received (SIGINT/SIGTERM)")
     finally:
@@ -1319,6 +1353,11 @@ async def main() -> None:
             pass
         if not bot.is_closed():
             await bot.close()
+        if web_runner:
+            try:
+                await web_runner.cleanup()
+            except Exception:
+                pass
         render_banner(["🛑  THE ARCHITECT HAS SIGNED OFF  🛑"])
 
 
