@@ -607,9 +607,10 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
         await asyncio.sleep(5)
 
         # Check Discord gateway connectivity
-        if hasattr(bot, "is_ready") and not bot.is_ready():
+        bot_online = hasattr(bot, "is_ready") and bot.is_ready()
+        if not bot_online:
             _unready_seconds += 5
-            if _unready_seconds >= 180:
+            if _unready_seconds >= 60:
                 log.warning(
                     f"  ⚠️  Cluster Leader : '{instance_name}' has been disconnected from Discord for "
                     f"{_unready_seconds}s. Yielding leadership so a standby node can take over..."
@@ -634,9 +635,13 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                 current_month = now_utc.strftime("%Y-%m")
 
                 if lock and lock.leader_name == instance_name:
-                    lock.last_heartbeat = now_utc
-                    await session.commit()
-                    await record_host_telemetry("ACTIVE")
+                    # Crucial: Only refresh heartbeat if bot is actually connected to Discord
+                    # or still in early connection window (< 45s). Prevents offline node from
+                    # holding the database lock hostage while failing to connect.
+                    if bot_online or _unready_seconds < 45:
+                        lock.last_heartbeat = now_utc
+                        await session.commit()
+                        await record_host_telemetry("ACTIVE")
 
                     # ── Month rollover: resume higher-priority nodes ────────────────
                     if current_month != _last_month_seen:

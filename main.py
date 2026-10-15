@@ -1153,29 +1153,11 @@ async def main() -> None:
     import random as _rand
     if not _DISCORD_PROXY:
         _jitter_sec = _rand.uniform(10, 90)
-        TelemetryState.stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
-        _startup_stage = TelemetryState.stage
+        _startup_stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
         log.info(f"  ⏳  Startup Jitter  : Waiting {_jitter_sec:.0f}s to avoid Cloudflare 429 IP ban on shared Render IP...")
-        # Keep updating heartbeat every 4 seconds during jitter so standbys see we are active
-        _jitter_remaining = _jitter_sec
-        while _jitter_remaining > 0:
-            _sleep_step = min(4.0, _jitter_remaining)
-            await asyncio.sleep(_sleep_step)
-            _jitter_remaining -= _sleep_step
-            try:
-                async with await failover.get_session() as _j_sess:
-                    _j_res = await _j_sess.execute(
-                        failover.select(failover.BotLeaderLock).where(failover.BotLeaderLock.id == 1)
-                    )
-                    _j_lock = _j_res.scalar_one_or_none()
-                    if _j_lock and _j_lock.leader_name == failover.get_instance_info()[0]:
-                        _j_lock.last_heartbeat = failover.datetime.now(failover.timezone.utc).replace(tzinfo=None)
-                        await _j_sess.commit()
-            except Exception:
-                pass
+        await asyncio.sleep(_jitter_sec)
     else:
-        TelemetryState.stage = "Proxy Active"
-        _startup_stage = TelemetryState.stage
+        _startup_stage = "Proxy Active"
         log.info(f"  🌐  Proxy Active    : DISCORD_PROXY configured — routing all Discord traffic through proxy (no jitter needed).")
     # ─────────────────────────────────────────────────────────────────────────
 
@@ -1291,8 +1273,11 @@ async def main() -> None:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
-                    except Exception:
-                        pass
+                        log.warning("  ⚠️  Gateway failures persisted — released leadership and standing by for cluster...")
+                        is_leader, _ = await failover.wait_for_leadership()
+                        consecutive_failures = 0
+                    except Exception as fail_err:
+                        log.debug(f"Standby failover notice: {fail_err}")
                 await asyncio.sleep(backoff_time)
             except Exception as conn_err:
                 TelemetryState.last_error = f"{type(conn_err).__name__}: {conn_err}"
@@ -1312,8 +1297,11 @@ async def main() -> None:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
-                    except Exception:
-                        pass
+                        log.warning("  ⚠️  Gateway failures persisted — released leadership and standing by for cluster...")
+                        is_leader, _ = await failover.wait_for_leadership()
+                        consecutive_failures = 0
+                    except Exception as fail_err:
+                        log.debug(f"Standby failover notice: {fail_err}")
                 await asyncio.sleep(backoff_time)
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Estate Shutdown : Graceful shutdown signal received (SIGINT/SIGTERM)")
