@@ -1153,11 +1153,29 @@ async def main() -> None:
     import random as _rand
     if not _DISCORD_PROXY:
         _jitter_sec = _rand.uniform(10, 90)
-        _startup_stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
+        TelemetryState.stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
+        _startup_stage = TelemetryState.stage
         log.info(f"  ⏳  Startup Jitter  : Waiting {_jitter_sec:.0f}s to avoid Cloudflare 429 IP ban on shared Render IP...")
-        await asyncio.sleep(_jitter_sec)
+        # Keep updating heartbeat every 4 seconds during jitter so standbys see we are active
+        _jitter_remaining = _jitter_sec
+        while _jitter_remaining > 0:
+            _sleep_step = min(4.0, _jitter_remaining)
+            await asyncio.sleep(_sleep_step)
+            _jitter_remaining -= _sleep_step
+            try:
+                async with await failover.get_session() as _j_sess:
+                    _j_res = await _j_sess.execute(
+                        failover.select(failover.BotLeaderLock).where(failover.BotLeaderLock.id == 1)
+                    )
+                    _j_lock = _j_res.scalar_one_or_none()
+                    if _j_lock and _j_lock.leader_name == failover.get_instance_info()[0]:
+                        _j_lock.last_heartbeat = failover.datetime.now(failover.timezone.utc).replace(tzinfo=None)
+                        await _j_sess.commit()
+            except Exception:
+                pass
     else:
-        _startup_stage = "Proxy Active"
+        TelemetryState.stage = "Proxy Active"
+        _startup_stage = TelemetryState.stage
         log.info(f"  🌐  Proxy Active    : DISCORD_PROXY configured — routing all Discord traffic through proxy (no jitter needed).")
     # ─────────────────────────────────────────────────────────────────────────
 
