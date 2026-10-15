@@ -9,6 +9,7 @@ import aiohttp
 import feedparser
 from datetime import datetime, timezone
 import discord
+import config
 from config import Channels, Roles, YouTube
 from discord.ext import commands, tasks
 from utils.checks import is_staff
@@ -298,7 +299,7 @@ def build_broadcast_alert_embed(
     spotlight_id = Channels.SPOTLIGHT
     spotlight_mention = f"<#{spotlight_id}>" if spotlight_id else "`#spotlight-info`"
 
-    yt_logo = getattr(config, "YOUTUBE_ICON_URL", "") or "https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
+    yt_logo = getattr(YouTube, "ICON_URL", "") or getattr(config, "YOUTUBE_ICON_URL", "") or "https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
 
     if video_type == "live":
         colour = 0xE74C3C  # Vibrant Red
