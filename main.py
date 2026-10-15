@@ -57,6 +57,10 @@ except (AttributeError, ImportError):
 import os as _os
 import random as _random
 
+class TelemetryState:
+    stage: str = "Initializing"
+    last_error: str | None = None
+
 _DISCORD_PROXY = _os.getenv("DISCORD_PROXY", "").strip() or None
 
 def _disable_failed_proxy(reason: Exception) -> None:
@@ -943,11 +947,12 @@ async def main() -> None:
 
             async def health_check(request):
                 ready = bool(bot and getattr(bot, "is_ready", lambda: False)())
-                stage = "Online & Fully Synchronized" if ready else _startup_stage
+                stage = "Online & Fully Synchronized" if ready else TelemetryState.stage
                 return web.json_response({
                     "status": "online" if ready else "connecting",
                     "bot_ready": ready,
                     "stage": stage,
+                    "last_error": str(TelemetryState.last_error) if TelemetryState.last_error else None,
                     "service": os.getenv("INSTANCE_NAME", "render"),
                 })
 
@@ -956,7 +961,7 @@ async def main() -> None:
                     if os.path.exists("architect.log"):
                         with open("architect.log", "r", encoding="utf-8", errors="replace") as f:
                             lines = f.readlines()
-                            return web.Response(text="".join(lines[-150:]), content_type="text/plain; charset=utf-8")
+                            return web.Response(text="".join(lines[-150:]), content_type="text/plain", charset="utf-8")
                     return web.Response(text="No architect.log found yet.", status=404)
                 except Exception as e:
                     return web.Response(text=f"Error reading logs: {e}", status=500)
@@ -1237,7 +1242,8 @@ async def main() -> None:
         consecutive_failures = 0
         while not bot.is_closed():
             try:
-                _startup_stage = f"Connecting to Discord Gateway (attempt #{consecutive_failures + 1})"
+                TelemetryState.stage = f"Connecting to Discord Gateway (attempt #{consecutive_failures + 1})"
+                _startup_stage = TelemetryState.stage
                 log.info(f"  🚀  Estate Gateway : Connecting Franklin to Discord Gateway (attempt #{consecutive_failures + 1})...")
                 await bot.start(config.TOKEN)
                 break
@@ -1245,6 +1251,7 @@ async def main() -> None:
                 log.critical("  ❌  Invalid Discord token — check your .env file")
                 sys.exit(1)
             except discord.HTTPException as http_err:
+                TelemetryState.last_error = f"HTTPException {getattr(http_err, 'status', '?')}: {http_err}"
                 try:
                     if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
                         await bot.http.close()
@@ -1270,6 +1277,7 @@ async def main() -> None:
                         pass
                 await asyncio.sleep(backoff_time)
             except Exception as conn_err:
+                TelemetryState.last_error = f"{type(conn_err).__name__}: {conn_err}"
                 try:
                     if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
                         await bot.http.close()
