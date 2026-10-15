@@ -932,6 +932,8 @@ async def main() -> None:
 
     # Start web server for cloud hosting environments (Render / Koyeb) IMMEDIATELY
     # so port binding succeeds in <1s and Render health checks pass without delay.
+    _startup_stage = "Initializing"
+
     import os
     port_env = os.getenv("PORT")
     web_runner = None
@@ -941,15 +943,28 @@ async def main() -> None:
 
             async def health_check(request):
                 ready = bool(bot and getattr(bot, "is_ready", lambda: False)())
+                stage = "Online & Fully Synchronized" if ready else _startup_stage
                 return web.json_response({
                     "status": "online" if ready else "connecting",
                     "bot_ready": ready,
+                    "stage": stage,
                     "service": os.getenv("INSTANCE_NAME", "render"),
                 })
+
+            async def get_logs(request):
+                try:
+                    if os.path.exists("architect.log"):
+                        with open("architect.log", "r", encoding="utf-8", errors="replace") as f:
+                            lines = f.readlines()
+                            return web.Response(text="".join(lines[-150:]), content_type="text/plain; charset=utf-8")
+                    return web.Response(text="No architect.log found yet.", status=404)
+                except Exception as e:
+                    return web.Response(text=f"Error reading logs: {e}", status=500)
 
             app = web.Application()
             app.router.add_get("/", health_check)
             app.router.add_get("/health", health_check)
+            app.router.add_get("/logs", get_logs)
 
             web_runner = web.AppRunner(app)
             await web_runner.setup()
@@ -959,6 +974,7 @@ async def main() -> None:
         except Exception as web_err:
             log.error(f"  ⚠️   Web Server     : Failed to start: {web_err}")
 
+    _startup_stage = "Connecting to Supabase PostgreSQL"
     max_db_attempts = 5
     for attempt in range(1, max_db_attempts + 1):
         try:
@@ -1086,6 +1102,7 @@ async def main() -> None:
         # If it doesn't match, raise the restriction error
         raise ChannelRestrictionError()
 
+    _startup_stage = "Loading Estate Modules"
     failed = []
     loaded = []
 
@@ -1116,6 +1133,7 @@ async def main() -> None:
     log.info("  🚀  Discord Sync   : Connecting Franklin to Estate Gateway...")
 
     # Check multi-host failover leadership before connecting to Discord
+    _startup_stage = "Checking Cluster Leader Lock"
     import database.failover as failover
     is_leader, was_takeover = await failover.wait_for_leadership()
     if not is_leader:
@@ -1130,9 +1148,11 @@ async def main() -> None:
     import random as _rand
     if not _DISCORD_PROXY:
         _jitter_sec = _rand.uniform(10, 90)
+        _startup_stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
         log.info(f"  ⏳  Startup Jitter  : Waiting {_jitter_sec:.0f}s to avoid Cloudflare 429 IP ban on shared Render IP...")
         await asyncio.sleep(_jitter_sec)
     else:
+        _startup_stage = "Proxy Active"
         log.info(f"  🌐  Proxy Active    : DISCORD_PROXY configured — routing all Discord traffic through proxy (no jitter needed).")
     # ─────────────────────────────────────────────────────────────────────────
 
@@ -1217,6 +1237,8 @@ async def main() -> None:
         consecutive_failures = 0
         while not bot.is_closed():
             try:
+                _startup_stage = f"Connecting to Discord Gateway (attempt #{consecutive_failures + 1})"
+                log.info(f"  🚀  Estate Gateway : Connecting Franklin to Discord Gateway (attempt #{consecutive_failures + 1})...")
                 await bot.start(config.TOKEN)
                 break
             except discord.LoginFailure:
