@@ -404,6 +404,7 @@ class YouTubeCog(commands.Cog):
     async def on_ready(self) -> None:
         if not self._seeded:
             self.bot.loop.create_task(self._seed_feeds())
+            self.bot.loop.create_task(self._cleanup_foreign_vc_broadcast_alerts())
             self._seeded = True
         if not self.youtube_poll.is_running():
             self.youtube_poll.start()
@@ -557,6 +558,42 @@ class YouTubeCog(commands.Cog):
         self._seeding_complete = True
         log.info("YouTube feeds seeded.")
 
+    async def _cleanup_foreign_vc_broadcast_alerts(self) -> None:
+        """Purge any recent broadcast alert messages in #broadcast-alerts that mistakenly reference a foreign server VC."""
+        try:
+            await self.bot.wait_until_ready()
+            await asyncio.sleep(5)
+            broadcast_ch_id = Channels.BROADCAST_ALERTS
+            if not broadcast_ch_id:
+                return
+            broadcast_ch = self.bot.get_channel(broadcast_ch_id)
+            if not broadcast_ch:
+                return
+
+            estate_guild = self.bot.get_guild(config.GUILD_ID) or (broadcast_ch.guild if broadcast_ch.guild.id == config.GUILD_ID else None)
+            if not estate_guild:
+                return
+
+            estate_vc_ids = {vc.id for vc in estate_guild.voice_channels}
+
+            async for msg in broadcast_ch.history(limit=15):
+                if msg.author.id != self.bot.user.id or not msg.embeds:
+                    continue
+                embed = msg.embeds[0]
+                for field in embed.fields:
+                    if "On-Air Voice Suite" in field.name:
+                        mentioned_ids = [int(cid) for cid in re.findall(r"<#(\d+)>", field.value or "")]
+                        if mentioned_ids and not any(cid in estate_vc_ids for cid in mentioned_ids):
+                            log.warning(f"Purging foreign server VC broadcast alert message {msg.id} (Channel IDs: {mentioned_ids})")
+                            await msg.delete()
+                            break
+                        elif "M.&.G" in (field.value or ""):
+                            log.warning(f"Purging foreign server VC broadcast alert message {msg.id} (contains 'M.&.G')")
+                            await msg.delete()
+                            break
+        except Exception as err:
+            log.warning(f"Error checking foreign VC broadcast alerts: {err}")
+
     @tasks.loop(minutes=POLL_INTERVAL)
     async def youtube_poll(self) -> None:
         if not self._seeding_complete:
@@ -663,8 +700,12 @@ class YouTubeCog(commands.Cog):
             log.error(f"Error in spotlight live stats updater loop: {e}")
 
     def _get_streamer_vc(self, guild: discord.Guild, creator_name: str) -> discord.VoiceChannel | None:
-        """Find the active Voice Channel where the streamer is currently connected."""
+        """Find the active Voice Channel where the streamer is currently connected in The Richmen's Estate."""
         if not guild:
+            return None
+
+        # Strictly restrict to The Richmen's Estate guild only
+        if getattr(config, "GUILD_ID", None) and guild.id != config.GUILD_ID:
             return None
 
         creator_user_ids = {
@@ -710,12 +751,12 @@ class YouTubeCog(commands.Cog):
         return None
 
     def _is_streamer_in_live_stage(self, guild: discord.Guild, creator_name: str) -> bool:
-        """Verify if the given creator/streamer is actively in a broadcast voice channel."""
+        """Verify if the given creator/streamer is actively in a broadcast voice channel in The Richmen's Estate."""
         vc = self._get_streamer_vc(guild, creator_name)
         return vc is not None and len(vc.members) > 0
 
     async def _dispatch_broadcast_alert(self, creator_name: str, guild: discord.Guild | None = None) -> bool:
-        """Check if a live creator is in a VC and dispatch the Broadcast Alert to #broadcast-alerts if not yet posted."""
+        """Check if a live creator is in a VC in The Richmen's Estate and dispatch the Broadcast Alert to #broadcast-alerts."""
         stream_info = self._active_live_streams.get(creator_name)
         if not stream_info:
             return False
@@ -731,11 +772,12 @@ class YouTubeCog(commands.Cog):
         if not broadcast_ch:
             return False
 
-        target_guild = guild or broadcast_ch.guild
-        if not target_guild:
+        # Strictly enforce The Richmen's Estate guild only
+        estate_guild = self.bot.get_guild(config.GUILD_ID) or (broadcast_ch.guild if broadcast_ch.guild.id == config.GUILD_ID else None)
+        if not estate_guild:
             return False
 
-        streamer_vc = self._get_streamer_vc(target_guild, creator_name)
+        streamer_vc = self._get_streamer_vc(estate_guild, creator_name)
         if not streamer_vc:
             return False
 
@@ -780,19 +822,26 @@ class YouTubeCog(commands.Cog):
 
     @tasks.loop(seconds=15)
     async def broadcast_vc_scanner(self) -> None:
-        """Actively scan voice channels every 15s for live creators who joined VC after going live."""
+        """Actively scan voice channels in The Richmen's Estate every 15s for live creators."""
         if not self._active_live_streams:
             return
+        estate_guild = self.bot.get_guild(config.GUILD_ID)
         for creator_name, stream_info in list(self._active_live_streams.items()):
             if not stream_info.get("posted_broadcast"):
-                await self._dispatch_broadcast_alert(creator_name)
+                await self._dispatch_broadcast_alert(creator_name, estate_guild)
 
     @commands.Cog.listener()
     async def on_voice_state_update(
         self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState
     ) -> None:
-        """Dynamically monitor voice states to dispatch queued live stream alerts and update active embeds."""
-        # 1. Check if any live stream is waiting for the streamer to join a VC
+        """Dynamically monitor voice states to dispatch queued live stream alerts and update active embeds.
+        Strictly restricted to The Richmen's Estate guild.
+        """
+        # Strictly ignore any voice state changes from other guilds/servers
+        if not member.guild or (getattr(config, "GUILD_ID", None) and member.guild.id != config.GUILD_ID):
+            return
+
+        # 1. Check if any live stream is waiting for the streamer to join a VC in The Richmen's Estate
         for creator_name, stream_info in list(self._active_live_streams.items()):
             if not stream_info.get("posted_broadcast"):
                 await self._dispatch_broadcast_alert(creator_name, member.guild)
