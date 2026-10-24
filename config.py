@@ -674,6 +674,7 @@ CHANNEL_ALIASES: dict[str, list[str]] = {
     "VC_RECORDING_GREEN_ROOM": ["recording green room"],
     "VC_RECORDING_BOOTH": ["recording booth"],
     "VC_GRAND_HALL_STAGE": ["grand hall stage"],
+    "STREAM_GREEN_ROOM": ["stream green room", "green room"],
     "BROADCAST_ALERTS": ["broadcast alerts", "broadcast-alerts", "live broadcast alerts", "broadcast alerts channel"],
 }
 

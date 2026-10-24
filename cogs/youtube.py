@@ -34,6 +34,66 @@ CREATOR_SLOGANS = {
     "ZaCheeseburglar": "Hellooo Troublemakers!! 🔥 Check out my channel!",
 }
 
+# ── Spotlight Creator Metadata & Fallbacks ─────────────────────
+CREATOR_SPOTLIGHT_CHANNELS = {
+    "Manket": 1488192146619105451,
+    "KnownasDK": 1488192168744058921,
+    "TheOnlyBaddy": 1488192193138135060,
+    "CheeseBurglar": 1553767333565173912,
+    "ZaCheeseburglar": 1553767333565173912,
+}
+
+CREATOR_USER_IDS = {
+    "Manket": 677006435560980491,
+    "KnownasDK": 910595004492304424,
+    "TheOnlyBaddy": 1425770165802504243,
+    "CheeseBurglar": 274101734480019458,
+    "ZaCheeseburglar": 274101734480019458,
+}
+
+def get_creator_spotlight_channel_id(creator_name: str) -> int:
+    """Return the Discord spotlight channel ID for a creator."""
+    attr = f"DISCORD_{creator_name.upper()}"
+    ch_id = getattr(YouTube, attr, 0)
+    if ch_id:
+        return ch_id
+    for key, cid in CREATOR_SPOTLIGHT_CHANNELS.items():
+        if key.lower() == creator_name.lower():
+            return cid
+    return 0
+
+def get_creator_user_id(creator_name: str) -> int:
+    """Return the Discord user ID for a creator."""
+    attr = f"USER_{creator_name.upper()}"
+    uid = getattr(YouTube, attr, 0)
+    if uid:
+        return uid
+    for key, uid_val in CREATOR_USER_IDS.items():
+        if key.lower() == creator_name.lower():
+            return uid_val
+    return 0
+
+def get_creator_from_member(member: discord.Member) -> str | None:
+    """Identify which spotlight creator a Discord member corresponds to, if any."""
+    m_id = member.id
+    for c_name, uid in CREATOR_USER_IDS.items():
+        dyn_uid = getattr(YouTube, f"USER_{c_name.upper()}", 0) or uid
+        if dyn_uid and m_id == dyn_uid:
+            return "CheeseBurglar" if c_name.lower() in ("cheeseburglar", "zacheeseburglar") else c_name
+
+    m_names = [member.name.lower(), (member.global_name or "").lower(), (member.nick or "").lower(), member.display_name.lower()]
+    for c_name in ["Manket", "KnownasDK", "TheOnlyBaddy", "CheeseBurglar"]:
+        c_clean = c_name.lower()
+        if c_clean == "knownasdk" and any("dk" in x.split() or x in ("dk", "knownasdk", "mohymin") for x in m_names):
+            return "KnownasDK"
+        if c_clean == "theonlybaddy" and any("baddy" in x for x in m_names):
+            return "TheOnlyBaddy"
+        if c_clean == "cheeseburglar" and any("cheese" in x or "burglar" in x for x in m_names):
+            return "CheeseBurglar"
+        if c_clean == "manket" and any("manket" in x for x in m_names):
+            return "Manket"
+    return None
+
 def sync_youtube_creators() -> None:
     """Re-synchronize CREATORS list with dynamic YouTube discord channel IDs resolved at startup."""
     global CREATORS
@@ -384,13 +444,27 @@ def build_broadcast_alert_embed(
     thumbnail_url: str = "",
     vc_channel: discord.VoiceChannel | None = None,
     vc_members: list[discord.Member] | None = None,
+    active_live_streams: dict[str, dict] | None = None,
+    is_offline: bool = False,
 ) -> discord.Embed:
-    spotlight_id = Channels.SPOTLIGHT
-    spotlight_mention = f"<#{spotlight_id}>" if spotlight_id else "`#spotlight-info`"
+    spotlight_id = Channels.SPOTLIGHT or 1488192121679908915
+    spotlight_mention = f"<#{spotlight_id}>"
+
+    green_room_id = Channels.STREAM_GREEN_ROOM or 1488198708842725417
+    green_room_mention = f"<#{green_room_id}>"
 
     yt_logo = getattr(YouTube, "ICON_URL", "") or getattr(config, "YOUTUBE_ICON_URL", "") or "https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png"
 
-    if video_type == "live":
+    host_id = get_creator_user_id(creator_name)
+    host_mention = f"<@{host_id}>" if host_id else f"**{creator_name}**"
+
+    host_spotlight_ch_id = get_creator_spotlight_channel_id(creator_name)
+    host_spotlight_mention = f"<#{host_spotlight_ch_id}>" if host_spotlight_ch_id else f"`#{creator_name.lower()}`"
+
+    if is_offline:
+        colour = 0x747F8D  # Muted Discord Grey
+        header = f"⚪  STREAM OFFLINE · BROADCAST CONCLUDED"
+    elif video_type == "live":
         colour = 0xE74C3C  # Vibrant Red
         header = f"🔴  ON AIR | {creator_name.upper()} IS LIVE"
     elif video_type == "short":
@@ -404,76 +478,113 @@ def build_broadcast_alert_embed(
         colour=colour,
         timestamp=datetime.now(timezone.utc),
     )
-
     embed.set_author(name=header, icon_url=yt_logo)
 
     # Main stream title hyperlinked
     embed.description = f"### [{title}]({video_url})\n"
+    if is_offline:
+        embed.description += "*This broadcast has concluded or the streamer has stepped off stage.*"
 
-    # Watch link field
-    if video_type == "live":
-        watch_text = f"▶️ **[Watch Stream Live on YouTube]({video_url})**"
+    # Watch link and host status
+    if is_offline:
+        watch_link = f"▶️ **[Watch Stream Replay on YouTube]({video_url})**"
+        host_status = "*(Offline ⚪)*"
+    elif video_type == "live":
+        watch_link = f"▶️ **[Watch Stream Live on YouTube]({video_url})**"
+        host_status = "*(Online 🔴)*"
     elif video_type == "short":
-        watch_text = f"📱 **[Watch Short on YouTube]({video_url})**"
+        watch_link = f"📱 **[Watch Short on YouTube]({video_url})**"
+        host_status = "*(Online 🔴)*"
     else:
-        watch_text = f"▶️ **[Watch Video on YouTube]({video_url})**"
+        watch_link = f"▶️ **[Watch Video on YouTube]({video_url})**"
+        host_status = "*(Online 🔴)*"
 
-    embed.add_field(name="📺  Watch Stream", value=watch_text, inline=False)
+    # Field 1: Broadcast Details
+    details_lines = [
+        f"• **Streamer:** {host_mention} {host_status}",
+        f"• **Spotlight Channel:** {host_spotlight_mention}",
+        f"• **Broadcast Link:** {watch_link}",
+    ]
+    embed.add_field(name="📺  Broadcast Details", value="\n".join(details_lines), inline=False)
 
-    # Voice Suite & Active Members
-    if vc_channel:
-        vc_mention = vc_channel.mention
-        members_list = vc_members if vc_members is not None else vc_channel.members
+    # Field 2: On-Air Voice Suite
+    if is_offline:
+        embed.add_field(
+            name="🎙️  On-Air Voice Suite (Offline)",
+            value="• **Status:** ⚪ Stream concluded · Voice stage offline",
+            inline=False,
+        )
     else:
-        vc_mention = "`🎙️ Broadcast Voice Suite`"
-        members_list = []
+        if vc_channel:
+            vc_mention = vc_channel.mention
+            members_list = vc_members if vc_members is not None else vc_channel.members
+        else:
+            vc_mention = "`🎙️ Broadcast Voice Suite`"
+            members_list = []
 
-    formatted_members = []
-    spotlight_user_ids = {
-        YouTube.USER_MANKET,
-        YouTube.USER_KNOWNASDK,
-        YouTube.USER_THEONLYBADDY,
-        YouTube.USER_CHEESEBURGLAR,
-    }
-    spotlight_user_ids.discard(0)
+        formatted_members = []
+        if members_list:
+            for m in members_list:
+                c_name = get_creator_from_member(m)
+                is_host = (
+                    (m.id and host_id and m.id == host_id)
+                    or (c_name and c_name.lower() == creator_name.lower())
+                )
+                if is_host:
+                    formatted_members.append(
+                        f"🔴 {m.mention} *(Host · Online 🔴)* · {host_spotlight_mention} · [Watch Stream]({video_url})"
+                    )
+                elif c_name:
+                    other_ch_id = get_creator_spotlight_channel_id(c_name)
+                    other_ch_mention = f"<#{other_ch_id}>" if other_ch_id else f"`#{c_name.lower()}`"
+                    other_stream = active_live_streams.get(c_name) if active_live_streams else None
+                    if other_stream and other_stream.get("video_url"):
+                        formatted_members.append(
+                            f"🎙️ {m.mention} *(Spotlight · Also Live! 🔴)* · {other_ch_mention} · [Watch Stream]({other_stream['video_url']})"
+                        )
+                    else:
+                        formatted_members.append(
+                            f"🎙️ {m.mention} *(Spotlight)* · {other_ch_mention}"
+                        )
+                else:
+                    formatted_members.append(f"🎧 {m.mention}")
 
-    if members_list:
-        for m in members_list:
-            display = m.mention
-            c_clean = creator_name.lower().replace(" ", "").replace("_", "").replace("-", "")
-            m_names = [m.name.lower(), (m.global_name or "").lower(), (m.nick or "").lower(), m.display_name.lower()]
-            is_host = (
-                (m.id and m.id == getattr(YouTube, f"USER_{creator_name.upper()}", 0))
-                or any(c_clean in n.replace(" ", "").replace("_", "").replace("-", "") for n in m_names)
-            )
-            if is_host:
-                formatted_members.append(f"🔴 {display} *(Host)*")
-            elif m.id in spotlight_user_ids or any(k in m.name.lower() for k in ("manket", "knownasdk", "baddy", "cheeseburglar")):
-                formatted_members.append(f"🎙️ {display} *(Spotlight)*")
-            else:
-                formatted_members.append(f"🎧 {display}")
+        if formatted_members:
+            vc_val = f"• **Suite:** {vc_mention}\n" + "\n".join(f"• {m_str}" for m_str in formatted_members)
+        else:
+            vc_val = f"• **Suite:** {vc_mention}\n• *No active members on stage currently*"
 
-    if formatted_members:
-        vc_val = f"• **Suite:** {vc_mention}\n" + "\n".join(f"• {m_str}" for m_str in formatted_members)
+        embed.add_field(
+            name=f"🎙️  On-Air Voice Suite ({len(members_list)})",
+            value=vc_val,
+            inline=False,
+        )
+
+    # Field 3: Join The Stream Waiting Room
+    if is_offline:
+        join_msg = (
+            f"The broadcast stage is currently offline. Wait in {green_room_mention} "
+            f"(`Stream Green Room`) for the next live broadcast!"
+        )
     else:
-        vc_val = f"• **Suite:** {vc_mention}\n• *No active members on stage currently*"
+        join_msg = (
+            f"Want to join the stream voice channel? Wait in {green_room_mention} "
+            f"(`Stream Green Room`) for an invite from the hosts!"
+        )
+    embed.add_field(name="🚪  Join The Stream", value=join_msg, inline=False)
 
-    embed.add_field(
-        name=f"🎙️  On-Air Voice Suite ({len(members_list)})",
-        value=vc_val,
-        inline=False
-    )
-
+    # Field 4: The Spotlight Directory
     embed.add_field(
         name="✨  The Spotlight Directory",
         value=f"Visit {spotlight_mention} for live stats & partner channels.",
-        inline=False
+        inline=False,
     )
 
-    # Large thumbnail removed completely!
+    # Footer
+    footer_mode = "Broadcast Concluded" if is_offline else "Broadcast House"
     embed.set_footer(
-        text=f"The Richmen's Estate · Broadcast House · {creator_name}",
-        icon_url=yt_logo
+        text=f"The Richmen's Estate · {footer_mode} · {creator_name}",
+        icon_url=yt_logo,
     )
 
     return embed
@@ -670,6 +781,9 @@ class YouTubeCog(commands.Cog):
                     if msg.author.id != self.bot.user.id or not msg.embeds:
                         continue
                     embed = msg.embeds[0]
+                    # If this message was already properly converted to an offline notice, preserve it
+                    if embed.author and "STREAM OFFLINE" in (embed.author.name or ""):
+                        continue
                     should_delete = False
                     reason = ""
 
@@ -716,21 +830,41 @@ class YouTubeCog(commands.Cog):
         except Exception as err:
             log.warning(f"Error checking stale broadcast alerts: {err}")
 
+    async def _mark_stream_offline(self, creator_name: str, reason: str = "Stream concluded") -> None:
+        """Mark an active live broadcast alert in #broadcast-alerts as offline."""
+        alert_info = self._active_live_alerts.pop(creator_name, None)
+        if not alert_info:
+            return
+
+        msg: discord.Message = alert_info.get("message")
+        if not msg:
+            return
+
+        try:
+            offline_embed = build_broadcast_alert_embed(
+                creator_name=alert_info["creator_name"],
+                video_type=alert_info.get("video_type", "live"),
+                title=alert_info.get("title", ""),
+                video_url=alert_info.get("video_url", ""),
+                video_id=alert_info.get("video_id", ""),
+                thumbnail_url=alert_info.get("thumbnail_url", ""),
+                vc_channel=None,
+                vc_members=[],
+                active_live_streams=self._active_live_streams,
+                is_offline=True,
+            )
+            await msg.edit(content=None, embed=offline_embed)
+            log.info(f"⚪ Marked broadcast alert as offline for {creator_name} ({reason}).")
+        except discord.NotFound:
+            pass
+        except Exception as err:
+            log.warning(f"Failed to update broadcast alert to offline for {creator_name}: {err}")
+
     async def _end_live_stream(self, creator_name: str) -> None:
-        """Clean up ended live stream and delete any active broadcast alert message from #broadcast-alerts."""
+        """Clean up ended live stream and transition broadcast alert message to offline status."""
         log.info(f"🎬 Live stream ended for {creator_name}.")
         self._active_live_streams.pop(creator_name, None)
-        alert_info = self._active_live_alerts.pop(creator_name, None)
-        if alert_info:
-            msg: discord.Message = alert_info.get("message")
-            if msg:
-                try:
-                    await msg.delete()
-                    log.info(f"🗑️ Deleted broadcast alert message {msg.id} for {creator_name} because live stream ended.")
-                except discord.NotFound:
-                    pass
-                except Exception as err:
-                    log.warning(f"Failed to delete broadcast alert message for {creator_name}: {err}")
+        await self._mark_stream_offline(creator_name, reason="Live stream ended")
 
     @tasks.loop(minutes=POLL_INTERVAL)
     async def youtube_poll(self) -> None:
@@ -929,6 +1063,8 @@ class YouTubeCog(commands.Cog):
                 thumbnail_url=stream_info.get("thumbnail_url", ""),
                 vc_channel=streamer_vc,
                 vc_members=streamer_vc.members,
+                active_live_streams=self._active_live_streams,
+                is_offline=False,
             )
             pings = []
             ping_role_id = getattr(Roles, "PING_CREATORS", None) or getattr(Roles, "CREATOR", None)
@@ -977,14 +1113,8 @@ class YouTubeCog(commands.Cog):
                 if stream_info.get("posted_broadcast"):
                     streamer_vc = self._get_streamer_vc(estate_guild, creator_name) if estate_guild else None
                     if not streamer_vc:
-                        # Streamer left VC while streaming -> remove on-air alert message so it doesn't linger empty
-                        alert_info = self._active_live_alerts.pop(creator_name, None)
-                        if alert_info and alert_info.get("message"):
-                            try:
-                                await alert_info["message"].delete()
-                                log.info(f"🗑️ Deleted broadcast alert for {creator_name} because streamer left VC.")
-                            except Exception:
-                                pass
+                        # Streamer left VC while streaming -> transition on-air alert to offline
+                        await self._mark_stream_offline(creator_name, reason="Streamer stepped off stage")
                         stream_info["posted_broadcast"] = False
                     continue
 
@@ -1045,15 +1175,7 @@ class YouTubeCog(commands.Cog):
 
                     if not host_still_present or len(vc_channel.members) == 0:
                         # The streamer left voice channels in The Richmen's Estate!
-                        # Delete the broadcast alert message so it doesn't linger with 0 members.
-                        try:
-                            await msg.delete()
-                            log.info(f"🗑️ Deleted broadcast alert for {creator_name} because streamer left VC.")
-                        except discord.NotFound:
-                            pass
-                        except Exception as err:
-                            log.warning(f"Error deleting broadcast alert for {creator_name} on VC leave: {err}")
-                        self._active_live_alerts.pop(creator_name, None)
+                        await self._mark_stream_offline(creator_name, reason="Streamer left VC")
                         if creator_name in self._active_live_streams:
                             self._active_live_streams[creator_name]["posted_broadcast"] = False
                         continue
@@ -1068,6 +1190,8 @@ class YouTubeCog(commands.Cog):
                             thumbnail_url=alert_info.get("thumbnail_url", ""),
                             vc_channel=vc_channel,
                             vc_members=vc_channel.members,
+                            active_live_streams=self._active_live_streams,
+                            is_offline=False,
                         )
                         await msg.edit(embed=updated_embed)
                         log.info(f"🔄 Updated live broadcast alert embed for {creator_name} in #{vc_channel.name} ({len(vc_channel.members)} members in VC)")
