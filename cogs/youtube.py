@@ -181,8 +181,69 @@ async def fetch_youtube_channel_stats(session: aiohttp.ClientSession, channel_id
     }
 
 
+async def is_video_actively_live(session: aiohttp.ClientSession, video_id: str) -> bool:
+    """Accurately check if a specific YouTube video/stream is ACTUALLY, CURRENTLY live right now.
+    Returns False for ended broadcasts, past VODs, regular videos, and shorts.
+    """
+    if not video_id:
+        return False
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9'
+    }
+    try:
+        async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+            if resp.status == 200:
+                html = await resp.text()
+
+                match = re.search(r'ytInitialPlayerResponse\s*=\s*({.+?});', html)
+                if not match:
+                    match = re.search(r'var ytInitialPlayerResponse\s*=\s*({.+?});', html)
+
+                if match:
+                    try:
+                        data = json.loads(match.group(1))
+                        mr = data.get("microformat", {}).get("playerMicroformatRenderer", {})
+                        lbd = mr.get("liveBroadcastDetails", {})
+                        vr = data.get("videoDetails", {})
+                        ps = data.get("playabilityStatus", {})
+
+                        # If endTimestamp exists, the stream has DEFINITELY ended!
+                        if lbd.get("endTimestamp"):
+                            return False
+
+                        # If isLiveNow is explicitly False, it is not live!
+                        if lbd.get("isLiveNow") is False:
+                            return False
+
+                        if lbd.get("isLiveNow") is True or vr.get("isLive") is True:
+                            return True
+
+                        if "liveStreamability" in ps and not lbd.get("endTimestamp"):
+                            return True
+                        return False
+                    except Exception:
+                        pass
+
+                # Regex fallback
+                if re.search(r'"endTimestamp"\s*:\s*"[^"]+"', html):
+                    return False
+
+                if re.search(r'"isLiveNow"\s*:\s*false', html, re.IGNORECASE):
+                    return False
+
+                if re.search(r'"isLiveNow"\s*:\s*true', html, re.IGNORECASE):
+                    return True
+
+                if re.search(r'"isLive"\s*:\s*true', html, re.IGNORECASE) and not re.search(r'"isLive"\s*:\s*false', html, re.IGNORECASE):
+                    return True
+    except Exception as e:
+        log.debug(f"Error checking is_video_actively_live for {video_id}: {e}")
+    return False
+
+
 async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_id: str) -> str:
-    title = entry.get("title", "").lower()
     media = entry.get("media_group", {})
     duration = ""
     if isinstance(media, dict):
@@ -190,7 +251,6 @@ async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_i
     if duration and duration.isdigit() and int(duration) <= 60:
         return "short"
 
-    # HTML check: If watch page contains live indicators, it's a live stream
     if video_id:
         url = f"https://www.youtube.com/watch?v={video_id}"
         headers = {
@@ -201,7 +261,7 @@ async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_i
             async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as resp:
                 if resp.status == 200:
                     html = await resp.text()
-                    
+
                     # 1. Check duration first to see if it's a Short (duration <= 60 seconds)
                     dur_ms_match = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', html)
                     if dur_ms_match:
@@ -214,24 +274,53 @@ async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_i
                             dur_seconds = int(dur_sec_match.group(1))
                             if 0 < dur_seconds <= 60:
                                 return "short"
-                    
-                    # 2. Check if it's a Live Stream
-                    if (
-                        "isLiveBroadcast" in html
-                        or '"isLive":true' in html
-                        or '"isLive": true' in html
-                        or "hqdefault_live.jpg" in html
-                    ):
+
+                    # 2. Check if it is ACTUALLY, CURRENTLY a live broadcast
+                    match = re.search(r'ytInitialPlayerResponse\s*=\s*({.+?});', html)
+                    if not match:
+                        match = re.search(r'var ytInitialPlayerResponse\s*=\s*({.+?});', html)
+
+                    if match:
+                        try:
+                            data = json.loads(match.group(1))
+                            mr = data.get("microformat", {}).get("playerMicroformatRenderer", {})
+                            lbd = mr.get("liveBroadcastDetails", {})
+                            vr = data.get("videoDetails", {})
+                            ps = data.get("playabilityStatus", {})
+
+                            # If endTimestamp exists, the stream has ended -> regular video
+                            if lbd.get("endTimestamp"):
+                                return "video"
+
+                            # If isLiveNow is explicitly False, it is not live -> regular video
+                            if lbd.get("isLiveNow") is False:
+                                return "video"
+
+                            # Active live indicators
+                            if lbd.get("isLiveNow") is True or vr.get("isLive") is True:
+                                return "live"
+
+                            if "liveStreamability" in ps and not lbd.get("endTimestamp"):
+                                return "live"
+                        except Exception:
+                            pass
+
+                    # Regex fallback
+                    if re.search(r'"endTimestamp"\s*:\s*"[^"]+"', html):
+                        return "video"
+
+                    if re.search(r'"isLiveNow"\s*:\s*false', html, re.IGNORECASE):
+                        return "video"
+
+                    if re.search(r'"isLiveNow"\s*:\s*true', html, re.IGNORECASE):
+                        return "live"
+
+                    if re.search(r'"isLive"\s*:\s*true', html, re.IGNORECASE) and not re.search(r'"isLive"\s*:\s*false', html, re.IGNORECASE):
                         return "live"
         except Exception as e:
             log.warning(f"Error checking watch page for video type detection ({video_id}): {e}")
 
-    # Fallback to specific live keywords in the title (avoiding generic "stream")
-    live_keywords = ["🔴", "livestream", "live stream", "is live", "live now"]
-    title_words = title.split()
-    if "live" in title_words or any(kw in title for kw in live_keywords):
-        return "live"
-        
+    # Never guess "live" from title keywords or past broadcast tags! If not confirmed live by YouTube, it is a video.
     return "video"
 
 
@@ -404,7 +493,7 @@ class YouTubeCog(commands.Cog):
     async def on_ready(self) -> None:
         if not self._seeded:
             self.bot.loop.create_task(self._seed_feeds())
-            self.bot.loop.create_task(self._cleanup_foreign_vc_broadcast_alerts())
+            self.bot.loop.create_task(self._cleanup_stale_broadcast_alerts())
             self._seeded = True
         if not self.youtube_poll.is_running():
             self.youtube_poll.start()
@@ -558,8 +647,8 @@ class YouTubeCog(commands.Cog):
         self._seeding_complete = True
         log.info("YouTube feeds seeded.")
 
-    async def _cleanup_foreign_vc_broadcast_alerts(self) -> None:
-        """Purge any recent broadcast alert messages in #broadcast-alerts that mistakenly reference a foreign server VC."""
+    async def _cleanup_stale_broadcast_alerts(self) -> None:
+        """Purge any stale, ended, empty (0 members), or foreign server broadcast alert messages from #broadcast-alerts."""
         try:
             await self.bot.wait_until_ready()
             await asyncio.sleep(5)
@@ -576,23 +665,72 @@ class YouTubeCog(commands.Cog):
 
             estate_vc_ids = {vc.id for vc in estate_guild.voice_channels}
 
-            async for msg in broadcast_ch.history(limit=15):
-                if msg.author.id != self.bot.user.id or not msg.embeds:
-                    continue
-                embed = msg.embeds[0]
-                for field in embed.fields:
-                    if "On-Air Voice Suite" in field.name:
-                        mentioned_ids = [int(cid) for cid in re.findall(r"<#(\d+)>", field.value or "")]
-                        if mentioned_ids and not any(cid in estate_vc_ids for cid in mentioned_ids):
-                            log.warning(f"Purging foreign server VC broadcast alert message {msg.id} (Channel IDs: {mentioned_ids})")
+            async with aiohttp.ClientSession() as session:
+                async for msg in broadcast_ch.history(limit=25):
+                    if msg.author.id != self.bot.user.id or not msg.embeds:
+                        continue
+                    embed = msg.embeds[0]
+                    should_delete = False
+                    reason = ""
+
+                    for field in embed.fields:
+                        if "On-Air Voice Suite" in field.name:
+                            # 1. Stale alert with 0 members
+                            if "(0)" in field.name or "No active members on stage currently" in (field.value or ""):
+                                should_delete = True
+                                reason = "0 active members on stage"
+                                break
+
+                            # 2. Foreign server voice channel
+                            mentioned_ids = [int(cid) for cid in re.findall(r"<#(\d+)>", field.value or "")]
+                            if mentioned_ids and not any(cid in estate_vc_ids for cid in mentioned_ids):
+                                should_delete = True
+                                reason = f"foreign server VC (IDs: {mentioned_ids})"
+                                break
+                            elif "M.&.G" in (field.value or ""):
+                                should_delete = True
+                                reason = "foreign category M.&.G"
+                                break
+
+                    # 3. Check if stream has ended on YouTube
+                    if not should_delete and embed.author and "LIVE" in (embed.author.name or ""):
+                        vid_matches = re.findall(r'watch\?v=([a-zA-Z0-9_-]{11})', embed.description or "")
+                        if not vid_matches:
+                            for field in embed.fields:
+                                vid_matches = re.findall(r'watch\?v=([a-zA-Z0-9_-]{11})', field.value or "")
+                                if vid_matches:
+                                    break
+                        if vid_matches:
+                            vid = vid_matches[0]
+                            is_live = await is_video_actively_live(session, vid)
+                            if not is_live:
+                                should_delete = True
+                                reason = f"YouTube stream ({vid}) is no longer live"
+
+                    if should_delete:
+                        log.warning(f"Purging stale/ended broadcast alert message {msg.id}: {reason}")
+                        try:
                             await msg.delete()
-                            break
-                        elif "M.&.G" in (field.value or ""):
-                            log.warning(f"Purging foreign server VC broadcast alert message {msg.id} (contains 'M.&.G')")
-                            await msg.delete()
-                            break
+                        except Exception as e:
+                            log.warning(f"Failed to delete stale alert message {msg.id}: {e}")
         except Exception as err:
-            log.warning(f"Error checking foreign VC broadcast alerts: {err}")
+            log.warning(f"Error checking stale broadcast alerts: {err}")
+
+    async def _end_live_stream(self, creator_name: str) -> None:
+        """Clean up ended live stream and delete any active broadcast alert message from #broadcast-alerts."""
+        log.info(f"🎬 Live stream ended for {creator_name}.")
+        self._active_live_streams.pop(creator_name, None)
+        alert_info = self._active_live_alerts.pop(creator_name, None)
+        if alert_info:
+            msg: discord.Message = alert_info.get("message")
+            if msg:
+                try:
+                    await msg.delete()
+                    log.info(f"🗑️ Deleted broadcast alert message {msg.id} for {creator_name} because live stream ended.")
+                except discord.NotFound:
+                    pass
+                except Exception as err:
+                    log.warning(f"Failed to delete broadcast alert message for {creator_name}: {err}")
 
     @tasks.loop(minutes=POLL_INTERVAL)
     async def youtube_poll(self) -> None:
@@ -826,8 +964,31 @@ class YouTubeCog(commands.Cog):
         if not self._active_live_streams:
             return
         estate_guild = self.bot.get_guild(config.GUILD_ID)
-        for creator_name, stream_info in list(self._active_live_streams.items()):
-            if not stream_info.get("posted_broadcast"):
+        async with aiohttp.ClientSession() as session:
+            for creator_name, stream_info in list(self._active_live_streams.items()):
+                # 1. Periodically verify if the stream is still actively live on YouTube
+                video_id = stream_info.get("video_id")
+                is_live = await is_video_actively_live(session, video_id)
+                if not is_live:
+                    await self._end_live_stream(creator_name)
+                    continue
+
+                # 2. If already posted, check if streamer is still in VC
+                if stream_info.get("posted_broadcast"):
+                    streamer_vc = self._get_streamer_vc(estate_guild, creator_name) if estate_guild else None
+                    if not streamer_vc:
+                        # Streamer left VC while streaming -> remove on-air alert message so it doesn't linger empty
+                        alert_info = self._active_live_alerts.pop(creator_name, None)
+                        if alert_info and alert_info.get("message"):
+                            try:
+                                await alert_info["message"].delete()
+                                log.info(f"🗑️ Deleted broadcast alert for {creator_name} because streamer left VC.")
+                            except Exception:
+                                pass
+                        stream_info["posted_broadcast"] = False
+                    continue
+
+                # 3. If live and not posted yet, check if streamer joined VC and dispatch
                 await self._dispatch_broadcast_alert(creator_name, estate_guild)
 
     @commands.Cog.listener()
@@ -868,6 +1029,35 @@ class YouTubeCog(commands.Cog):
 
                 vc_channel = member.guild.get_channel(vc_id)
                 if isinstance(vc_channel, discord.VoiceChannel):
+                    # Check if the host/streamer is still present in the voice channel!
+                    host_still_present = any(
+                        (m.id and m.id == getattr(YouTube, f"USER_{creator_name.upper()}", 0))
+                        or any(creator_name.lower() in n for n in [m.name.lower(), (m.global_name or "").lower(), (m.nick or "").lower()])
+                        for m in vc_channel.members
+                    )
+                    # Also check if the host moved to a different VC in The Richmen's Estate
+                    if not host_still_present:
+                        new_vc = self._get_streamer_vc(member.guild, creator_name)
+                        if new_vc:
+                            vc_channel = new_vc
+                            alert_info["vc_channel_id"] = new_vc.id
+                            host_still_present = True
+
+                    if not host_still_present or len(vc_channel.members) == 0:
+                        # The streamer left voice channels in The Richmen's Estate!
+                        # Delete the broadcast alert message so it doesn't linger with 0 members.
+                        try:
+                            await msg.delete()
+                            log.info(f"🗑️ Deleted broadcast alert for {creator_name} because streamer left VC.")
+                        except discord.NotFound:
+                            pass
+                        except Exception as err:
+                            log.warning(f"Error deleting broadcast alert for {creator_name} on VC leave: {err}")
+                        self._active_live_alerts.pop(creator_name, None)
+                        if creator_name in self._active_live_streams:
+                            self._active_live_streams[creator_name]["posted_broadcast"] = False
+                        continue
+
                     try:
                         updated_embed = build_broadcast_alert_embed(
                             creator_name=alert_info["creator_name"],
@@ -936,11 +1126,9 @@ class YouTubeCog(commands.Cog):
                 if not posted:
                     log.info(f"⏳ Broadcast alert queued for {name} ({title}) — actively scanning VCs for streamer arrival.")
         else:
-            # If creator was previously tracked as live, but stream ended, clean up
+            # If creator was previously tracked as live, but stream ended, clean up and delete broadcast alert message
             if name in self._active_live_streams:
-                log.info(f"🎬 Live stream ended for {name} (current status: {video_type}).")
-                self._active_live_streams.pop(name, None)
-                self._active_live_alerts.pop(name, None)
+                await self._end_live_stream(name)
 
         # ── Post To Creator's Personal Channel (e.g. #cheeseburglar) ──
         last_seen = self._last_seen.get(yt_channel_id)
