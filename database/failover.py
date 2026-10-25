@@ -1,7 +1,7 @@
 # ============================================================
 #  THE ARCHITECT BOT — database/failover.py
 #  Automated multi-host failover using Supabase DB Leader Lock
-#  Priority: Render Main (1) -> Secondary (2) -> Baddy (3) -> Micheal (4) -> Local (5)
+#  Priority: Render 1 (Primary) (1) -> Secondary (2) -> Baddy (3) -> Micheal (4) -> Local (5)
 # ============================================================
 
 import asyncio
@@ -15,44 +15,40 @@ from database.models import BotLeaderLock, HostTelemetry
 log = logging.getLogger("architect")
 
 # Priority map for hosts (Lower number = Higher Priority)
-# 1. Render (Main) -> 2. Render (Secondary) -> 3. Render (Baddy) -> 4. Render (Micheal) -> 5. Local Machine
+# 1. Render 1 (Primary) -> 2. Render 2 (Backup) -> 99. Local Machine
 HOST_PRIORITIES = {
+    "render-1": 1,
     "render-secondary": 1,
     "franklin-secondary": 1,
-    "render-micheal": 2,
-    "franklin-micheal": 2,
-    "render-baddy": 3,
-    "franklin-baddy": 3,
+    "render1": 1,
+    "render-2": 2,
     "render-michael": 2,
+    "render-micheal": 2,
     "franklin-michael": 2,
-    "render-main": 4,
-    "franklin-main": 4,
-    "local": 5,
+    "franklin-micheal": 2,
+    "render2": 2,
+    "local": 99,
 }
 
 # Human-readable labels and emojis for boot announcements & status
 HOST_DISPLAY_NAMES = {
-    "render-main": ("🟣", "Render (Main)"),
-    "franklin-main": ("🟣", "Render (Main)"),
-    "render-secondary": ("🟣", "Render (Secondary)"),
-    "franklin-secondary": ("🟣", "Render (Secondary)"),
-    "render-baddy": ("🟣", "Render (Baddy)"),
-    "franklin-baddy": ("🟣", "Render (Baddy)"),
-    "render-micheal": ("🟣", "Render (Micheal)"),
-    "franklin-micheal": ("🟣", "Render (Micheal)"),
-    "render-michael": ("🟣", "Render (Micheal)"),
-    "franklin-michael": ("🟣", "Render (Micheal)"),
+    "render-1": ("🟣", "Render 1 (Primary)"),
+    "render-secondary": ("🟣", "Render 1 (Primary)"),
+    "franklin-secondary": ("🟣", "Render 1 (Primary)"),
+    "render1": ("🟣", "Render 1 (Primary)"),
+    "render-2": ("🟣", "Render 2 (Backup)"),
+    "render-michael": ("🟣", "Render 2 (Backup)"),
+    "render-micheal": ("🟣", "Render 2 (Backup)"),
+    "franklin-michael": ("🟣", "Render 2 (Backup)"),
+    "franklin-micheal": ("🟣", "Render 2 (Backup)"),
+    "render2": ("🟣", "Render 2 (Backup)"),
     "local": ("🖥️", "Local Machine"),
 }
 
-
 # Priority sequence for sequential cluster failovers
 FAILOVER_SEQUENCE = [
-    "render-secondary",
-    "render-micheal",
-    "render-baddy",
-    "render-main",
-    "local",
+    "render-1",
+    "render-2",
 ]
 
 # Render monthly free-tier quotas and safety transition threshold (hours)
@@ -62,27 +58,29 @@ RENDER_PREWARM_HOURS = 744                  # Pre-warm next node at 744h (1h bef
 
 
 def canonical_instance_name(name: str | None) -> str:
-    """Normalizes instance names (e.g. franklin-main -> render-main) for cluster matching."""
-    norm = (name or "render-main").lower().strip()
-    norm = norm.replace("michael", "micheal")
-    if norm.startswith("franklin-"):
-        return "render-" + norm[9:]
-    return norm
+    """Normalizes instance names to 'render-1' (Primary), 'render-2' (Backup), or 'local'."""
+    norm = (name or "render-1").lower().strip()
+    norm = norm.replace(" ", "-").replace("_", "-")
+    if any(k in norm for k in ("michael", "micheal", "render-2", "render2", "franklin-2", "backup")):
+        return "render-2"
+    if "local" in norm:
+        return "local"
+    return "render-1"
 
 
 def get_instance_info() -> tuple[str, int]:
     """Get the instance name, priority, and display label from environment variables."""
-    raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
+    raw_name = os.getenv("INSTANCE_NAME", "render-1").lower().strip()
     canon = canonical_instance_name(raw_name)
-    priority = HOST_PRIORITIES.get(canon, HOST_PRIORITIES.get(raw_name, 99))
+    priority = HOST_PRIORITIES.get(canon, HOST_PRIORITIES.get(raw_name, 1))
     return raw_name, priority
 
 
 def get_instance_display() -> tuple[str, str]:
     """Return (emoji, formatted_display_name) for boot and logging messages."""
-    raw_name = os.getenv("INSTANCE_NAME", "render-main").lower().strip()
+    raw_name = os.getenv("INSTANCE_NAME", "render-1").lower().strip()
     canon = canonical_instance_name(raw_name)
-    return HOST_DISPLAY_NAMES.get(canon, HOST_DISPLAY_NAMES.get(raw_name, ("☁️", raw_name.capitalize())))
+    return HOST_DISPLAY_NAMES.get(canon, HOST_DISPLAY_NAMES.get(raw_name, ("🟣", raw_name.capitalize())))
 
 
 def get_next_failover_node(current_instance: str, all_hosts: dict | None = None) -> tuple[str | None, str, int, str, bool]:
@@ -118,9 +116,9 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
 
     # Static fallback if all_hosts is not provided
     if current == "local":
-        next_name = "render-main"
-        emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
-        trigger = "Auto-yields to Render (Main) when cloud primary node connects."
+        next_name = "render-1"
+        emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render 1 (Primary)"))
+        trigger = "Auto-yields to Render 1 (Primary) when cloud primary node connects."
         return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger, False
 
     try:
@@ -131,14 +129,14 @@ def get_next_failover_node(current_instance: str, all_hosts: dict | None = None)
             trigger = f"Auto-switches to {label} upon quota exhaustion or node offline."
             return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger, False
         else:
-            next_name = "render-main"
-            emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
+            next_name = "render-1"
+            emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render 1 (Primary)"))
             trigger = "Cluster pool recycling: Re-evaluates highest priority node."
             return next_name, f"{emoji} {label}", HOST_PRIORITIES[next_name], trigger, False
     except ValueError:
-        next_name = "render-main"
-        emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render (Main)"))
-        trigger = "Fallback to Render Main on leader failure."
+        next_name = "render-1"
+        emoji, label = HOST_DISPLAY_NAMES.get(next_name, ("🟣", "Render 1 (Primary)"))
+        trigger = "Fallback to Render 1 (Primary) on leader failure."
         return next_name, f"{emoji} {label}", HOST_PRIORITIES.get(next_name, 2), trigger, False
 
 
@@ -156,20 +154,22 @@ def _clean_render_key(raw_key: str | None) -> str:
 
 def get_render_api_key(instance_name: str | None = None) -> str:
     """
-    Resolves the Render API key for a specific host node or general account.
-    Supports 4 distinct Render accounts:
-    - render-main / franklin-main           -> RENDER_API_KEY_MAIN / RENDER_API_KEY_1
-    - render-secondary / franklin-secondary -> RENDER_API_KEY_SECONDARY / RENDER_API_KEY_2
-    - render-baddy / franklin-baddy         -> RENDER_API_KEY_BADDY / RENDER_API_KEY_3
-    - render-micheal / franklin-micheal     -> RENDER_API_KEY_MICHEAL / RENDER_API_KEY_4
-    - fallback                              -> RENDER_API_KEY
+    Resolves the Render API key for Render 1 (Primary) or Render 2 (Backup).
+    - render-1 -> RENDER_API_KEY_1 / RENDER_API_KEY_SECONDARY
+    - render-2 -> RENDER_API_KEY_2 / RENDER_API_KEY_MICHAEL / RENDER_API_KEY_MICHEAL
     """
-    inst = canonical_instance_name(instance_name or os.getenv("INSTANCE_NAME", "render-main"))
+    inst = canonical_instance_name(instance_name or os.getenv("INSTANCE_NAME", "render-1"))
     key_map = {
-        "render-main": os.getenv("RENDER_API_KEY_MAIN", "") or os.getenv("RENDER_API_KEY_1", ""),
-        "render-secondary": os.getenv("RENDER_API_KEY_SECONDARY", "") or os.getenv("RENDER_API_KEY_2", ""),
-        "render-baddy": os.getenv("RENDER_API_KEY_BADDY", "") or os.getenv("RENDER_API_KEY_3", ""),
-        "render-micheal": os.getenv("RENDER_API_KEY_MICHEAL", "") or os.getenv("RENDER_API_KEY_4", ""),
+        "render-1": (
+            os.getenv("RENDER_API_KEY_1", "")
+            or os.getenv("RENDER_API_KEY_SECONDARY", "")
+            or os.getenv("RENDER_API_KEY_MAIN", "")
+        ),
+        "render-2": (
+            os.getenv("RENDER_API_KEY_2", "")
+            or os.getenv("RENDER_API_KEY_MICHAEL", "")
+            or os.getenv("RENDER_API_KEY_MICHEAL", "")
+        ),
     }
     key = key_map.get(inst)
     if key:
@@ -239,11 +239,17 @@ async def get_render_service_id(instance_name: str) -> str | None:
         return _render_service_id_cache[canon]
 
     # 1. Check explicit environment variables
-    env_id_map = {
-        "render-main": os.getenv("RENDER_SERVICE_ID_MAIN", "") or os.getenv("RENDER_SERVICE_ID_1", ""),
-        "render-secondary": os.getenv("RENDER_SERVICE_ID_SECONDARY", "") or os.getenv("RENDER_SERVICE_ID_2", ""),
-        "render-baddy": os.getenv("RENDER_SERVICE_ID_BADDY", "") or os.getenv("RENDER_SERVICE_ID_3", ""),
-        "render-micheal": os.getenv("RENDER_SERVICE_ID_MICHEAL", "") or os.getenv("RENDER_SERVICE_ID_MICHAEL", "") or os.getenv("RENDER_SERVICE_ID_4", ""),
+        env_id_map = {
+        "render-1": (
+            os.getenv("RENDER_SERVICE_ID_1", "")
+            or os.getenv("RENDER_SERVICE_ID_SECONDARY", "")
+            or os.getenv("RENDER_SERVICE_ID_MAIN", "")
+        ),
+        "render-2": (
+            os.getenv("RENDER_SERVICE_ID_2", "")
+            or os.getenv("RENDER_SERVICE_ID_MICHAEL", "")
+            or os.getenv("RENDER_SERVICE_ID_MICHEAL", "")
+        ),
     }
     explicit_id = env_id_map.get(canon, "").strip()
     if explicit_id:

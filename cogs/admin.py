@@ -1080,33 +1080,21 @@ class AdminCog(commands.Cog):
             def __init__(self, cog: "AdminCog"):
                 options = [
                     discord.SelectOption(
-                        label="Render Main (Account 1)",
-                        value="render-main",
-                        description="Suspend render-main container service via Render API",
+                        label="Render 1 (Primary / Secondary)",
+                        value="render-1",
+                        description="Suspend Render 1 container service via Render API",
                         emoji="☁️",
                     ),
                     discord.SelectOption(
-                        label="Render Secondary (Account 2)",
-                        value="render-secondary",
-                        description="Suspend render-secondary container service via Render API",
-                        emoji="☁️",
-                    ),
-                    discord.SelectOption(
-                        label="Render Baddy (Account 3)",
-                        value="render-baddy",
-                        description="Suspend render-baddy container service via Render API",
-                        emoji="☁️",
-                    ),
-                    discord.SelectOption(
-                        label="Render Micheal (Account 4)",
-                        value="render-micheal",
-                        description="Suspend render-micheal container service via Render API",
+                        label="Render 2 (Backup / Michael)",
+                        value="render-2",
+                        description="Suspend Render 2 container service via Render API",
                         emoji="☁️",
                     ),
                     discord.SelectOption(
                         label="All Render Cloud Nodes",
                         value="all-render",
-                        description="Suspend ALL 4 Render account services via API",
+                        description="Suspend both Render account services via API",
                         emoji="🌐",
                     ),
                     discord.SelectOption(
@@ -1144,7 +1132,7 @@ class AdminCog(commands.Cog):
 
                 elif selected == "all-render":
                     from database.failover import suspend_render_service
-                    nodes = ["render-main", "render-secondary", "render-baddy", "render-micheal"]
+                    nodes = ["render-1", "render-2"]
                     results = []
                     for node in nodes:
                         try:
@@ -1235,33 +1223,21 @@ class AdminCog(commands.Cog):
             def __init__(self, cog: "AdminCog"):
                 options = [
                     discord.SelectOption(
-                        label="Render Main (Account 1)",
-                        value="render-main",
-                        description="Resume render-main container service via Render API",
+                        label="Render 1 (Primary)",
+                        value="render-1",
+                        description="Resume Render 1 container service via Render API",
                         emoji="🟢",
                     ),
                     discord.SelectOption(
-                        label="Render Secondary (Account 2)",
-                        value="render-secondary",
-                        description="Resume render-secondary container service via Render API",
-                        emoji="🟢",
-                    ),
-                    discord.SelectOption(
-                        label="Render Baddy (Account 3)",
-                        value="render-baddy",
-                        description="Resume render-baddy container service via Render API",
-                        emoji="🟢",
-                    ),
-                    discord.SelectOption(
-                        label="Render Micheal (Account 4)",
-                        value="render-micheal",
-                        description="Resume render-micheal container service via Render API",
+                        label="Render 2 (Backup)",
+                        value="render-2",
+                        description="Resume Render 2 container service via Render API",
                         emoji="🟢",
                     ),
                     discord.SelectOption(
                         label="All Render Cloud Nodes",
                         value="all-render",
-                        description="Resume ALL 4 Render account services via API",
+                        description="Resume both Render account services via API",
                         emoji="🌐",
                     ),
                     discord.SelectOption(
@@ -1302,7 +1278,7 @@ class AdminCog(commands.Cog):
 
                 elif selected == "all-render":
                     from database.failover import resume_render_service
-                    nodes = ["render-main", "render-secondary", "render-baddy", "render-micheal"]
+                    nodes = ["render-1", "render-2"]
                     results = []
                     for node in nodes:
                         try:
