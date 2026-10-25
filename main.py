@@ -1273,7 +1273,8 @@ async def main() -> None:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
-                        log.warning("  ⚠️  Gateway failures persisted — released leadership and standing by for cluster...")
+                        log.warning("  ⚠️  Gateway failures persisted — released leadership lock. Yielding 45s for standby node to take over...")
+                        await asyncio.sleep(45)
                         is_leader, _ = await failover.wait_for_leadership()
                         consecutive_failures = 0
                     except Exception as fail_err:
@@ -1297,7 +1298,8 @@ async def main() -> None:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
-                        log.warning("  ⚠️  Gateway failures persisted — released leadership and standing by for cluster...")
+                        log.warning("  ⚠️  Gateway failures persisted — released leadership lock. Yielding 45s for standby node to take over...")
+                        await asyncio.sleep(45)
                         is_leader, _ = await failover.wait_for_leadership()
                         consecutive_failures = 0
                     except Exception as fail_err:
