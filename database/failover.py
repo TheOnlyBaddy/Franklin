@@ -17,16 +17,16 @@ log = logging.getLogger("architect")
 # Priority map for hosts (Lower number = Higher Priority)
 # 1. Render (Main) -> 2. Render (Secondary) -> 3. Render (Baddy) -> 4. Render (Micheal) -> 5. Local Machine
 HOST_PRIORITIES = {
-    "render-main": 1,
-    "franklin-main": 1,
-    "render-secondary": 2,
-    "franklin-secondary": 2,
+    "render-secondary": 1,
+    "franklin-secondary": 1,
+    "render-micheal": 2,
+    "franklin-micheal": 2,
     "render-baddy": 3,
     "franklin-baddy": 3,
-    "render-micheal": 4,
-    "franklin-micheal": 4,
-    "render-michael": 4,
-    "franklin-michael": 4,
+    "render-michael": 2,
+    "franklin-michael": 2,
+    "render-main": 4,
+    "franklin-main": 4,
     "local": 5,
 }
 
@@ -48,10 +48,10 @@ HOST_DISPLAY_NAMES = {
 
 # Priority sequence for sequential cluster failovers
 FAILOVER_SEQUENCE = [
-    "render-main",
     "render-secondary",
-    "render-baddy",
     "render-micheal",
+    "render-baddy",
+    "render-main",
     "local",
 ]
 
