@@ -762,7 +762,7 @@ class GiveawaySetupView(discord.ui.View):
                 from database.models import GiveawayData
 
                 ends_dt = datetime.fromtimestamp(end_ts, tz=timezone.utc)
-                async with get_session() as session:
+                async with await get_session() as session:
                     gw_rec = GiveawayData(
                         guild_id=interaction.guild.id if interaction.guild else 0,
                         channel_id=target.id,

@@ -213,7 +213,7 @@ class SquadDetailsModal(discord.ui.Modal):
                     from sqlalchemy import select
                     import json
 
-                    async with get_session() as session:
+                    async with await get_session() as session:
                         res = await session.execute(
                             select(SquadRequestData).where(SquadRequestData.message_id == btn_interaction.message.id)
                         )
@@ -269,7 +269,7 @@ class SquadDetailsModal(discord.ui.Modal):
             from database.models import SquadRequestData
             import json
 
-            async with get_session() as session:
+            async with await get_session() as session:
                 new_squad_rec = SquadRequestData(
                     guild_id=interaction.guild.id if interaction.guild else 0,
                     channel_id=interaction.channel.id,
@@ -486,7 +486,7 @@ class UtilityCog(commands.Cog):
             from database.db import get_session
             from database.models import ServerSuggestion
 
-            async with get_session() as session:
+            async with await get_session() as session:
                 sug_rec = ServerSuggestion(
                     guild_id=ctx.guild.id if ctx.guild else 0,
                     channel_id=channel.id if channel else 0,
@@ -554,7 +554,7 @@ class UtilityCog(commands.Cog):
             from database.models import ServerPoll
             import json
 
-            async with get_session() as session:
+            async with await get_session() as session:
                 poll_rec = ServerPoll(
                     guild_id=ctx.guild.id if ctx.guild else 0,
                     channel_id=real_msg.channel.id,
@@ -611,7 +611,7 @@ class UtilityCog(commands.Cog):
             from database.db import get_session
             from database.models import UserReminder
 
-            async with get_session() as session:
+            async with await get_session() as session:
                 rem_rec = UserReminder(
                     guild_id=ctx.guild.id if ctx.guild else 0,
                     user_id=ctx.author.id,
@@ -666,7 +666,7 @@ class UtilityCog(commands.Cog):
                 from database.models import UserReminder
                 from sqlalchemy import select
 
-                async with get_session() as session:
+                async with await get_session() as session:
                     res = await session.execute(
                         select(UserReminder).where(UserReminder.id == reminder_db_id)
                     )

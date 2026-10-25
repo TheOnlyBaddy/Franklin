@@ -453,7 +453,7 @@ class AnnouncementSetupView(discord.ui.View):
                 from database.db import get_session
                 from database.models import AnnouncementRecord
 
-                async with get_session() as session:
+                async with await get_session() as session:
                     ann_rec = AnnouncementRecord(
                         guild_id=interaction.guild.id if interaction.guild else 0,
                         channel_id=target.id,

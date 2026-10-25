@@ -105,7 +105,7 @@ async def create_support_ticket(interaction: discord.Interaction) -> None:
         from database.db import get_session
         from database.models import TicketRecord
 
-        async with get_session() as session:
+        async with await get_session() as session:
             t_rec = TicketRecord(
                 guild_id=guild.id,
                 channel_id=channel.id,

@@ -90,7 +90,34 @@ async def setup() -> None:
     log.debug("Database connected and tables verified.")
 
 
-async def get_session() -> AsyncSession:
+class _SessionWrapper:
+    """Universal async session context manager & awaitable wrapper.
+    Supports all call patterns:
+      1. async with get_session() as session:
+      2. async with await get_session() as session:
+      3. session = await get_session()
+    """
+    def __init__(self) -> None:
+        if SessionLocal is None:
+            raise RuntimeError("Database not initialised. Call db.setup() first.")
+        self._session: AsyncSession = SessionLocal()
+
+    async def __aenter__(self) -> AsyncSession:
+        return await self._session.__aenter__()
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        return await self._session.__aexit__(exc_type, exc_val, exc_tb)
+
+    def __await__(self):
+        async def _resolve():
+            return self._session
+        return _resolve().__await__()
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+
+def get_session() -> _SessionWrapper:
     """
     Dependency-style session getter.
     Usage:
@@ -99,7 +126,7 @@ async def get_session() -> AsyncSession:
     """
     if SessionLocal is None:
         raise RuntimeError("Database not initialised. Call db.setup() first.")
-    return SessionLocal()
+    return _SessionWrapper()
 
 
 async def close() -> None:

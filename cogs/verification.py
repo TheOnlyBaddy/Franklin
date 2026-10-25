@@ -153,7 +153,7 @@ class VerifyButton(discord.ui.View):
             from database.db import get_session
             from database.models import VerifiedMember
 
-            async with get_session() as session:
+            async with await get_session() as session:
                 v_rec = VerifiedMember(
                     guild_id=guild.id,
                     user_id=member.id,

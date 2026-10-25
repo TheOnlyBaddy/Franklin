@@ -18,7 +18,7 @@ from database.db import get_session
 from database.models import (
     AutoModConfig, TempBanRecord, Warning, ModerationAction, TicketRecord
 )
-from utils.checks import is_staff, is_moderator, is_godfather
+from utils.checks import is_staff, is_moderator, is_godfather, check_is_staff
 from utils.embeds import permission_denied_embed
 
 log = logging.getLogger("architect.automod")
@@ -137,10 +137,19 @@ class AutoModCog(commands.Cog):
         if not message.guild or message.author.bot:
             return
 
-        # Skip staff members from auto-mod checks
+        # Skip staff members, moderators, and administrators from auto-mod checks
         if isinstance(message.author, discord.Member):
-            if any(r.name in {"The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Dot"} for r in message.author.roles):
+            if (
+                check_is_staff(message.author)
+                or message.author.guild_permissions.administrator
+                or (message.guild and message.author.id == message.guild.owner_id)
+            ):
                 return
+
+        bot_member = message.guild.me if message.guild else None
+        ch_perms = message.channel.permissions_for(bot_member) if bot_member else None
+        can_manage_msgs = bool(ch_perms and ch_perms.manage_messages)
+        can_send_msgs = bool(ch_perms and ch_perms.send_messages)
 
         cfg = await self._get_automod_config(message.guild.id)
         now = datetime.now(timezone.utc)
@@ -149,10 +158,20 @@ class AutoModCog(commands.Cog):
         if cfg.mention_limit > 0:
             total_mentions = len(message.mentions) + len(message.role_mentions)
             if total_mentions >= cfg.mention_limit:
+                if not can_manage_msgs:
+                    log.warning(f"AutoMod Mention Spam detected in #{message.channel.name} but bot lacks Manage Messages permission.")
+                    return
                 try:
                     await message.delete()
                     if isinstance(message.author, discord.Member):
-                        await message.author.timeout(until=timedelta(minutes=15), reason=f"AutoMod: Mention Spam ({total_mentions} mentions)")
+                        can_timeout = (
+                            bot_member
+                            and bot_member.guild_permissions.moderate_members
+                            and bot_member.top_role > message.author.top_role
+                            and message.author.id != message.guild.owner_id
+                        )
+                        if can_timeout:
+                            await message.author.timeout(until=timedelta(minutes=15), reason=f"AutoMod: Mention Spam ({total_mentions} mentions)")
                     log.warning(f"AutoMod Mention Spam: {message.author} deleted in #{message.channel.name}")
 
                     ch = message.guild.get_channel(CH_INCIDENT_LOGS)
@@ -165,6 +184,9 @@ class AutoModCog(commands.Cog):
                         )
                         await ch.send(embed=embed)
                     return
+                except discord.Forbidden:
+                    log.warning(f"AutoMod: Missing permissions to enforce mention spam in #{message.channel.name}.")
+                    return
                 except Exception as e:
                     log.error(f"Failed to execute mention spam protection: {e}")
 
@@ -175,10 +197,17 @@ class AutoModCog(commands.Cog):
                 caps = [c for c in letters if c.isupper()]
                 caps_pct = (len(caps) / len(letters)) * 100
                 if caps_pct >= cfg.caps_percentage:
+                    if not can_manage_msgs:
+                        log.debug(f"AutoMod Caps Spam detected from {message.author} in #{message.channel.name} but bot lacks Manage Messages.")
+                        return
                     try:
                         await message.delete()
-                        await message.channel.send(f"⚠️ {message.author.mention}, please avoid excessive CAPITAL LETTERS.", delete_after=6)
-                        log.info(f"AutoMod Caps Spam: {message.author} ({caps_pct:.1f}% caps)")
+                        if can_send_msgs:
+                            await message.channel.send(f"⚠️ {message.author.mention}, please avoid excessive CAPITAL LETTERS.", delete_after=6)
+                        log.info(f"AutoMod Caps Spam: {message.author} ({caps_pct:.1f}% caps) in #{message.channel.name}")
+                        return
+                    except discord.Forbidden:
+                        log.warning(f"AutoMod: Missing permissions to delete message or warn for caps spam in #{message.channel.name}.")
                         return
                     except Exception as e:
                         log.error(f"Failed to execute caps spam protection: {e}")
@@ -200,10 +229,20 @@ class AutoModCog(commands.Cog):
             # Check matching identical messages
             same_msgs = [text for _, text in history if text == message.content.strip().lower()]
             if len(same_msgs) >= cfg.repeat_spam_limit:
+                if not can_manage_msgs:
+                    log.debug(f"AutoMod Repeat Spam detected from {message.author} in #{message.channel.name} but bot lacks Manage Messages.")
+                    return
                 try:
                     await message.delete()
                     if isinstance(message.author, discord.Member):
-                        await message.author.timeout(until=timedelta(minutes=30), reason="AutoMod: Repeated Text Spam")
+                        can_timeout = (
+                            bot_member
+                            and bot_member.guild_permissions.moderate_members
+                            and bot_member.top_role > message.author.top_role
+                            and message.author.id != message.guild.owner_id
+                        )
+                        if can_timeout:
+                            await message.author.timeout(until=timedelta(minutes=30), reason="AutoMod: Repeated Text Spam")
                     log.warning(f"AutoMod Repeat Spam: {message.author} deleted in #{message.channel.name}")
 
                     ch = message.guild.get_channel(CH_INCIDENT_LOGS)
@@ -215,6 +254,9 @@ class AutoModCog(commands.Cog):
                             timestamp=datetime.utcnow(),
                         )
                         await ch.send(embed=embed)
+                    return
+                except discord.Forbidden:
+                    log.warning(f"AutoMod: Missing permissions to enforce repeat spam in #{message.channel.name}.")
                     return
                 except Exception as e:
                     log.error(f"Failed to execute repeat spam protection: {e}")
