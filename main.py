@@ -1260,11 +1260,12 @@ async def main() -> None:
 
                 consecutive_failures += 1
                 is_429 = http_err.status == 429 or "1015" in str(http_err) or "rate limit" in str(http_err).lower()
-                backoff_time = min(120, 25 + (consecutive_failures * 15))
+                # Cloudflare 1015 bans require 60s+ of silence to reset edge ban timer
+                backoff_time = min(180, (60 if is_429 else 25) + (consecutive_failures * 20))
                 if is_429:
                     log.warning(
                         f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord rate limited this host IP. "
-                        f"Waiting {backoff_time}s before retry (attempt #{consecutive_failures})..."
+                        f"Cooling down for {backoff_time}s to reset Cloudflare edge filter (attempt #{consecutive_failures})..."
                     )
                 else:
                     log.error(f"  ❌  Discord HTTP Exception ({http_err}). Retrying in {backoff_time}s (attempt #{consecutive_failures})...")
@@ -1273,6 +1274,12 @@ async def main() -> None:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
+                        # If render-2 is suspended or on standby, attempt to wake it up
+                        try:
+                            log.info("  🚀  Attempting to wake backup node 'render-2' to bypass IP block...")
+                            await failover.resume_render_service("render-2")
+                        except Exception:
+                            pass
                         log.warning("  ⚠️  Gateway failures persisted — released leadership lock. Yielding 45s for standby node to take over...")
                         await asyncio.sleep(45)
                         is_leader, _ = await failover.wait_for_leadership()
