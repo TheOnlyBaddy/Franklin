@@ -69,15 +69,20 @@ SERVER_INVITE: str = os.getenv("SERVER_INVITE_URL", "")
 APPEALS_SERVER_INVITE: str = os.getenv("APPEALS_SERVER_INVITE", "")
 RENDER_SHARED_APPS: int = _int("RENDER_SHARED_APPS", 1)
 RENDER_API_KEY: str = os.getenv("RENDER_API_KEY", "").strip()
-RENDER_API_KEY_MAIN: str = os.getenv("RENDER_API_KEY_MAIN", "").strip() or os.getenv("RENDER_API_KEY_1", "").strip()
-RENDER_API_KEY_SECONDARY: str = os.getenv("RENDER_API_KEY_SECONDARY", "").strip() or os.getenv("RENDER_API_KEY_2", "").strip()
-RENDER_API_KEY_BADDY: str = os.getenv("RENDER_API_KEY_BADDY", "").strip() or os.getenv("RENDER_API_KEY_3", "").strip()
-RENDER_API_KEY_MICHEAL: str = os.getenv("RENDER_API_KEY_MICHEAL", "").strip() or os.getenv("RENDER_API_KEY_MICHAEL", "").strip() or os.getenv("RENDER_API_KEY_4", "").strip()
+RENDER_API_KEY_1: str = os.getenv("RENDER_API_KEY_1", "").strip() or os.getenv("RENDER_API_KEY_SECONDARY", "").strip()
+RENDER_API_KEY_2: str = os.getenv("RENDER_API_KEY_2", "").strip() or os.getenv("RENDER_API_KEY_MICHAEL", "").strip() or os.getenv("RENDER_API_KEY_MICHEAL", "").strip()
 
-RENDER_SERVICE_ID_MAIN: str = os.getenv("RENDER_SERVICE_ID_MAIN", "").strip() or os.getenv("RENDER_SERVICE_ID_1", "").strip()
-RENDER_SERVICE_ID_SECONDARY: str = os.getenv("RENDER_SERVICE_ID_SECONDARY", "").strip() or os.getenv("RENDER_SERVICE_ID_2", "").strip()
-RENDER_SERVICE_ID_BADDY: str = os.getenv("RENDER_SERVICE_ID_BADDY", "").strip() or os.getenv("RENDER_SERVICE_ID_3", "").strip()
-RENDER_SERVICE_ID_MICHEAL: str = os.getenv("RENDER_SERVICE_ID_MICHEAL", "").strip() or os.getenv("RENDER_SERVICE_ID_MICHAEL", "").strip() or os.getenv("RENDER_SERVICE_ID_4", "").strip()
+RENDER_SERVICE_ID_1: str = os.getenv("RENDER_SERVICE_ID_1", "").strip() or os.getenv("RENDER_SERVICE_ID_SECONDARY", "").strip()
+RENDER_SERVICE_ID_2: str = os.getenv("RENDER_SERVICE_ID_2", "").strip() or os.getenv("RENDER_SERVICE_ID_MICHAEL", "").strip() or os.getenv("RENDER_SERVICE_ID_MICHEAL", "").strip()
+
+# Compatibility aliases
+RENDER_API_KEY_SECONDARY: str = RENDER_API_KEY_1
+RENDER_API_KEY_MICHAEL: str = RENDER_API_KEY_2
+RENDER_API_KEY_MICHEAL: str = RENDER_API_KEY_2
+
+RENDER_SERVICE_ID_SECONDARY: str = RENDER_SERVICE_ID_1
+RENDER_SERVICE_ID_MICHAEL: str = RENDER_SERVICE_ID_2
+RENDER_SERVICE_ID_MICHEAL: str = RENDER_SERVICE_ID_2
 
 FAILOVER_AUTO_SUSPEND: bool = os.getenv("FAILOVER_AUTO_SUSPEND", "false").lower() in ("true", "1", "yes")
 

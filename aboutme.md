@@ -49,11 +49,8 @@ The Architect Bot is modularly structured into **26 Cogs (Feature Modules)**, a 
 ### 2. Multi-Host Automated Failover Cluster (`database/failover.py`)
 To guarantee 99.9% uptime without running into cloud free-tier runtime limits or Discord duplicate bot crashes:
 - **Failover Hierarchy:**
-  - `local` (Priority 1 — Local Machine / Dev)
-  - `render-main` (Priority 2 — Singapore)
-  - `render-secondary` (Priority 3 — Frankfurt)
-  - `render-baddy` (Priority 4 — Ohio)
-  - `render-micheal` (Priority 5 — Virginia)
+  - `render-1` (Priority 1 — Primary Leader / Secondary Account)
+  - `render-2` (Priority 2 — Standby Backup / Michael Account)
 - **Supabase DB Leader Lock:** Instances maintain a 15-second heartbeat in the `bot_leader_lock` database table. Only the highest-priority active node holds leadership and connects to Discord.
 - **Priority Preemption & Hot Standby:** If higher-priority instances come online or reset for the new month, lower-priority nodes gracefully yield leadership and disconnect within seconds, eliminating duplicate events.
 - **Cloudflare 429 Graceful Shield:** Catches datacenter IP blocks and automatically yields leadership to backup nodes in other continents.
