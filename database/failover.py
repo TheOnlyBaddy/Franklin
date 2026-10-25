@@ -608,28 +608,57 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     # Track last seen month so we can detect rollover
     _last_month_seen: str = datetime.now(timezone.utc).strftime("%Y-%m")
     _unready_seconds: int = 0
+    _has_ever_connected: bool = False
 
     while not bot.is_closed():
         await asyncio.sleep(5)
 
         # Check Discord gateway connectivity
         bot_online = hasattr(bot, "is_ready") and bot.is_ready()
-        if not bot_online:
+        if bot_online:
+            _has_ever_connected = True
+            _unready_seconds = 0
+        else:
             _unready_seconds += 5
-            if _unready_seconds >= 60:
-                log.warning(
-                    f"  ⚠️  Cluster Leader : '{instance_name}' has been disconnected from Discord for "
-                    f"{_unready_seconds}s. Yielding leadership so a standby node can take over..."
-                )
+            # 120s grace period during initial startup; 60s if it previously dropped after being online
+            threshold = 60 if _has_ever_connected else 120
+            if _unready_seconds >= threshold:
+                # Check if another standby node is actually online before releasing leadership
+                has_standby = False
                 try:
-                    await release_leadership()
+                    async with await get_session() as chk_sess:
+                        res = await chk_sess.execute(
+                            select(HostTelemetry).where(
+                                HostTelemetry.instance_name != instance_name,
+                                HostTelemetry.status == "STANDBY"
+                            )
+                        )
+                        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+                        for host_rec in res.scalars().all():
+                            if host_rec.last_heartbeat and (now_utc - host_rec.last_heartbeat).total_seconds() <= 30:
+                                has_standby = True
+                                break
                 except Exception:
                     pass
-                _unready_seconds = 0
-                await asyncio.sleep(15)
-                continue
-        else:
-            _unready_seconds = 0
+
+                if has_standby:
+                    log.warning(
+                        f"  ⚠️  Cluster Leader : '{instance_name}' has been disconnected from Discord for "
+                        f"{_unready_seconds}s. Standby node is active — yielding leadership..."
+                    )
+                    try:
+                        await release_leadership()
+                    except Exception:
+                        pass
+                    _unready_seconds = 0
+                    await asyncio.sleep(15)
+                    continue
+                else:
+                    if _unready_seconds % 30 == 0:
+                        log.warning(
+                            f"  ⚠️  Cluster Leader : '{instance_name}' Discord connection pending ({_unready_seconds}s). "
+                            "No standby nodes available to take over; continuing connection attempts..."
+                        )
 
         try:
             async with await get_session() as session:
