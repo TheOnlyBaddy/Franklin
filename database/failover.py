@@ -526,17 +526,18 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                     await record_host_telemetry("ACTIVE")
                     return True, False  # resuming our own previous session — no collision
 
-                # Case 2: Higher priority host is currently active — stand by
-                if lock.priority < priority and time_diff < 15:
+                # Case 2: Any existing leader is currently active and healthy (< 15s) — stand by
+                # To prevent destructive flapping, never preempt a healthy running leader!
+                if time_diff < 15:
                     log.info(
-                        f"⏳ [Standby] Leader '{lock.leader_name}' (Priority {lock.priority}) is active "
+                        f"⏳ [Standby] Leader '{lock.leader_name}' (Priority {lock.priority}) is actively running "
                         f"(heartbeat {int(time_diff)}s ago). '{instance_name}' standing by..."
                     )
                     await record_host_telemetry("STANDBY")
                     await asyncio.sleep(5)
                     continue
 
-                # Case 3: Current leader is stale (>15s) or lower-priority -> Takeover!
+                # Case 3: Current leader is stale (>=15s) -> Takeover!
                 old_leader = lock.leader_name
                 old_priority = lock.priority  # capture BEFORE overwriting
                 lock.leader_name = instance_name

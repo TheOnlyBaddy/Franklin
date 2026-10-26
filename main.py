@@ -1287,7 +1287,9 @@ async def main() -> None:
                 else:
                     log.error(f"  ❌  Discord HTTP Exception ({http_err}). Retrying in {backoff_time}s (attempt #{consecutive_failures})...")
 
-                if consecutive_failures >= 3:
+                # On Cloudflare 429 IP ban, yield immediately (attempt 1) so standby node can take over
+                fail_threshold = 1 if is_429 else 3
+                if consecutive_failures >= fail_threshold:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
@@ -1297,8 +1299,8 @@ async def main() -> None:
                             await failover.resume_render_service("render-2")
                         except Exception:
                             pass
-                        log.warning("  ⚠️  Gateway failures persisted — released leadership lock. Yielding 45s for standby node to take over...")
-                        await asyncio.sleep(45)
+                        log.warning("  ⚠️  Gateway failures persisted — released leadership lock. Yielding 60s for standby node to take over...")
+                        await asyncio.sleep(60)
                         is_leader, _ = await failover.wait_for_leadership()
                         consecutive_failures = 0
                     except Exception as fail_err:
