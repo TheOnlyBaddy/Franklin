@@ -336,7 +336,8 @@ class RadioStationBot(discord.Bot):
     @tasks.loop(seconds=20)
     async def voice_watchdog(self):
         """24/7 Watchdog: Ensures the bot stays connected and self-deafened in its assigned Voice Channel."""
-        if self.is_closed() or not self.is_ready():
+        ws = getattr(self, "ws", None)
+        if self.is_closed() or not self.is_ready() or ws is None or not getattr(ws, "open", False):
             return
 
         if self._voice_connect_lock.locked():

@@ -613,8 +613,10 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     while not bot.is_closed():
         await asyncio.sleep(5)
 
-        # Check Discord gateway connectivity
-        bot_online = hasattr(bot, "is_ready") and bot.is_ready()
+        # Check true Discord gateway connectivity (both is_ready event and active websocket)
+        ws = getattr(bot, "ws", None)
+        ws_open = ws is not None and getattr(ws, "open", False)
+        bot_online = hasattr(bot, "is_ready") and bot.is_ready() and ws_open
         if bot_online:
             _has_ever_connected = True
             _unready_seconds = 0

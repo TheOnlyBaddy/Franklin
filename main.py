@@ -44,6 +44,23 @@ except (AttributeError, ImportError):
     except AttributeError:
         pass
 
+# ── Monkey-patch: Cap py-cord's Gateway reconnect backoff to 30s max ─────────
+# By default, py-cord's ExponentialBackoff scales up to 2^10 = 1024s (~17 minutes!).
+# If a network blip occurs, pycord waits up to 866 seconds before attempting to
+# reconnect, leaving Franklin and the radio bots showing offline in Discord.
+# Capping it at 30.0s forces rapid reconnects within seconds.
+try:
+    import discord.backoff
+    _orig_backoff_delay = discord.backoff.ExponentialBackoff.delay
+
+    def _capped_backoff_delay(self):
+        val = _orig_backoff_delay(self)
+        return min(val, 30.0)
+
+    discord.backoff.ExponentialBackoff.delay = _capped_backoff_delay
+except Exception:
+    pass
+
 # ── Monkey-patch: fix py-cord bug in HTTPClient session recreation ───────────
 # If the underlying aiohttp.ClientSession is closed during network reconnects or startup,
 # Py-cord fails to auto-recreate the session before calling request() or ws_connect(),
