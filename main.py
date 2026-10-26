@@ -329,7 +329,7 @@ def setup_logging() -> None:
             # Any cog that logs a discord.HTTPException containing Cloudflare HTML will be
             # caught here and replaced with a clean single-line warning instead of 200 lines of HTML.
             if "<!doctype" in msg.lower() or (
-                ("429" in msg or "1015" in msg) and ("<html" in msg.lower() or "cloudflare" in msg.lower())
+                "<html" in msg.lower() and ("429" in msg or "1015" in msg or "cloudflare" in msg.lower())
             ):
                 record.levelno = logging.WARNING
                 record.levelname = "WARNING"
@@ -1168,10 +1168,12 @@ async def main() -> None:
     # reducing the chance Cloudflare flags the IP as a burst source.
     # Skip jitter when a proxy is configured (proxy bypasses the IP issue).
     import random as _rand
-    if not _DISCORD_PROXY:
-        _jitter_sec = _rand.uniform(10, 90)
+    inst_name = _os.getenv("INSTANCE_NAME", "render-1").lower().strip()
+    is_local = "local" in inst_name
+    if not _DISCORD_PROXY and not is_local:
+        _jitter_sec = _rand.uniform(10, 45)
         _startup_stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
-        log.info(f"  ⏳  Startup Jitter  : Waiting {_jitter_sec:.0f}s to avoid Cloudflare 429 IP ban on shared Render IP...")
+        log.info(f"  ⏳  Startup Jitter  : Staggering login by {_jitter_sec:.0f}s for cluster balance...")
         await asyncio.sleep(_jitter_sec)
     else:
         _startup_stage = "Proxy Active"
