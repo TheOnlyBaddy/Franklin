@@ -975,16 +975,39 @@ async def main() -> None:
         try:
             from aiohttp import web
 
+            _boot_time = datetime.now(timezone.utc)
+
             async def health_check(request):
-                ready = bool(bot and getattr(bot, "is_ready", lambda: False)())
-                stage = "Online & Fully Synchronized" if ready else TelemetryState.stage
+                # Verify true Discord gateway connectivity (both ready event and active websocket)
+                ws = getattr(bot, "ws", None)
+                ws_open = ws is not None and getattr(ws, "open", False)
+                ready = bool(bot and getattr(bot, "is_ready", lambda: False)() and ws_open)
+
+                uptime_sec = int((datetime.now(timezone.utc) - _boot_time).total_seconds())
+
+                # Grace period: during first 60s of container boot, return 200 while starting.
+                # After 60s, if gateway is not connected, return 503 so UptimeRobot alerts the user.
+                in_startup_grace = uptime_sec < 60 and not ready
+                http_status = 200 if (ready or in_startup_grace) else 503
+
+                if ready:
+                    stage = "Online & Fully Synchronized"
+                    status_text = "online"
+                elif in_startup_grace:
+                    stage = TelemetryState.stage
+                    status_text = "starting"
+                else:
+                    stage = TelemetryState.stage
+                    status_text = "disconnected"
+
                 return web.json_response({
-                    "status": "online" if ready else "connecting",
+                    "status": status_text,
                     "bot_ready": ready,
                     "stage": stage,
                     "last_error": str(TelemetryState.last_error) if TelemetryState.last_error else None,
                     "service": os.getenv("INSTANCE_NAME", "render"),
-                })
+                    "uptime_seconds": uptime_sec,
+                }, status=http_status)
 
             async def get_logs(request):
                 try:
@@ -997,8 +1020,12 @@ async def main() -> None:
                     return web.Response(text=f"Error reading logs: {e}", status=500)
 
             app = web.Application()
+            async def ping_check(request):
+                return web.json_response({"status": "alive", "service": os.getenv("INSTANCE_NAME", "render")})
+
             app.router.add_get("/", health_check)
             app.router.add_get("/health", health_check)
+            app.router.add_get("/ping", ping_check)
             app.router.add_get("/logs", get_logs)
 
             web_runner = web.AppRunner(app)
@@ -1330,12 +1357,12 @@ async def main() -> None:
                 )
                 TelemetryState.last_error = "Force-restart: bot was stuck in reconnect loop"
                 try:
-                    bot.clear()  # Reset _ready state and internal caches
+                    if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
+                        await bot.http.close()
                 except Exception:
                     pass
                 try:
-                    if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
-                        await bot.http.close()
+                    bot.clear()  # Reset _ready state and internal caches
                 except Exception:
                     pass
                 consecutive_failures = 0  # Fresh start, reset counter

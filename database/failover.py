@@ -670,7 +670,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     # connected, break py-cord's internal infinite reconnect loop by setting
                     # the flag and force-closing the WebSocket. The backoff monkey-patch in
                     # main.py checks this flag and raises GatewayNotFound to escape.
-                    if _has_ever_connected and _unready_seconds >= 300 and _unready_seconds % 300 < 10:
+                    if _unready_seconds >= 90 and (_unready_seconds - 90) % 60 < 10:
                         global _force_gateway_restart
                         _force_gateway_restart = True
                         log.warning(
