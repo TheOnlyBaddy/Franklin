@@ -54,6 +54,19 @@ try:
     _orig_backoff_delay = discord.backoff.ExponentialBackoff.delay
 
     def _capped_backoff_delay(self):
+        # If force-restart flag is set by the heartbeat watchdog, raise to break
+        # out of py-cord's internal infinite reconnect loop inside Client.connect().
+        # This lets our outer retry loop in main() catch the error and do a fresh start.
+        try:
+            import database.failover as _fo
+            if getattr(_fo, '_force_gateway_restart', False):
+                _fo._force_gateway_restart = False
+                logging.getLogger("architect").warning(
+                    "  🔄  Gateway Restart : Force-restart flag detected — breaking out of py-cord reconnect loop..."
+                )
+                raise discord.GatewayNotFound()
+        except (ImportError, AttributeError):
+            pass
         val = _orig_backoff_delay(self)
         return min(val, 30.0)
 
@@ -1308,6 +1321,25 @@ async def main() -> None:
                     except Exception as fail_err:
                         log.debug(f"Standby failover notice: {fail_err}")
                 await asyncio.sleep(backoff_time)
+            except discord.GatewayNotFound:
+                # Force-restart: heartbeat watchdog detected bot stuck in reconnect loop
+                # and set the flag to break out. Clean up and retry fresh immediately.
+                log.warning(
+                    "  🔄  Gateway Restart : Caught GatewayNotFound from force-restart escape hatch. "
+                    "Cleaning up for fresh gateway connection..."
+                )
+                TelemetryState.last_error = "Force-restart: bot was stuck in reconnect loop"
+                try:
+                    bot.clear()  # Reset _ready state and internal caches
+                except Exception:
+                    pass
+                try:
+                    if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
+                        await bot.http.close()
+                except Exception:
+                    pass
+                consecutive_failures = 0  # Fresh start, reset counter
+                await asyncio.sleep(5)  # Brief cooldown before fresh connect
             except Exception as conn_err:
                 TelemetryState.last_error = f"{type(conn_err).__name__}: {conn_err}"
                 try:

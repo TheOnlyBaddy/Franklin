@@ -564,6 +564,10 @@ async def wait_for_leadership() -> tuple[bool, bool]:
             await asyncio.sleep(5)
 
 
+
+# Force-restart flag: set by heartbeat watchdog, read by backoff monkey-patch in main.py
+_force_gateway_restart: bool = False
+
 async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     """
     Maintains the heartbeat lock in the database every 5 seconds.
@@ -662,6 +666,25 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                             f"  ⚠️  Cluster Leader : '{instance_name}' Discord connection pending ({_unready_seconds}s). "
                             "No standby nodes available to take over; continuing connection attempts..."
                         )
+                    # Force-restart: if bot has been offline >300s (5 min) and previously
+                    # connected, break py-cord's internal infinite reconnect loop by setting
+                    # the flag and force-closing the WebSocket. The backoff monkey-patch in
+                    # main.py checks this flag and raises GatewayNotFound to escape.
+                    if _has_ever_connected and _unready_seconds >= 300 and _unready_seconds % 300 < 10:
+                        global _force_gateway_restart
+                        _force_gateway_restart = True
+                        log.warning(
+                            f"  🔄  Gateway Restart : Bot stuck in reconnect loop for {_unready_seconds}s. "
+                            "Setting force-restart flag to break out of py-cord internal loop..."
+                        )
+                        # Also try to force-close the WebSocket to trigger ConnectionClosed
+                        try:
+                            ws = getattr(bot, "ws", None)
+                            if ws is not None:
+                                await ws.close(code=4000)
+                                log.info("  🔌  Gateway Restart : WebSocket force-closed with code 4000.")
+                        except Exception as ws_err:
+                            log.debug(f"WebSocket force-close notice: {ws_err}")
 
         try:
             async with await get_session() as session:
