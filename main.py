@@ -1335,12 +1335,14 @@ async def main() -> None:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
-                        # If render-2 is suspended or on standby, attempt to wake it up
+                        # If the partner node is suspended or on standby, wake it up to bypass IP block
                         try:
-                            log.info("  🚀  Attempting to wake backup node 'render-2' to bypass IP block...")
-                            await failover.resume_render_service("render-2")
-                        except Exception:
-                            pass
+                            inst_name = os.getenv("INSTANCE_NAME", "")
+                            target_node = "render-1" if "2" in inst_name else "render-2"
+                            log.info(f"  🚀  Attempting to wake partner node '{target_node}' to bypass IP block...")
+                            await failover.resume_render_service(target_node)
+                        except Exception as wake_err:
+                            log.debug(f"Partner wake notice: {wake_err}")
                         log.warning("  ⚠️  Gateway failures persisted — released leadership lock. Yielding 60s for standby node to take over...")
                         await asyncio.sleep(60)
                         is_leader, _ = await failover.wait_for_leadership()
