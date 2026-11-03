@@ -476,6 +476,11 @@ class ArchitectBot(discord.Bot):
             proxy=_DISCORD_PROXY,  # Route all Discord REST API + WS through proxy if configured
         )
         self.boot_timestamp: int = int(datetime.now(timezone.utc).timestamp())
+        # on_ready fires again after every IDENTIFY (i.e. every reconnect that isn't a
+        # RESUME). The one-time boot work below — forced command sync, DB indexing,
+        # the #bot-logs boot embed — must not repeat on reconnects: each repeat is a
+        # REST burst that helps get this host IP rate limited.
+        self._boot_sequence_done: bool = False
 
     async def on_ready(self) -> None:
         ist_tz = timezone(timedelta(hours=5, minutes=30))
@@ -533,6 +538,20 @@ class ArchitectBot(discord.Bot):
                 name="over the Richmen's Estate"
             )
         )
+
+        # Everything past this point is one-time boot work. on_ready fires again on every
+        # reconnect, and repeating the forced command sync + boot announcement there is a
+        # REST burst that contributes to Cloudflare rate limiting this host IP.
+        if self._boot_sequence_done:
+            log.info("  🔁  Estate Gateway : Reconnected to Discord — presence restored, boot sequence skipped.")
+            stats_cog = self.get_cog("StatsCog")
+            if stats_cog and hasattr(stats_cog, "update_status_dashboard"):
+                try:
+                    await stats_cog.update_status_dashboard()
+                except Exception as e:
+                    log.debug(f"Reconnect status dashboard sync notice: {e}")
+            return
+        self._boot_sequence_done = True
 
         # Index commands into DB (debug_guilds already auto-registers guild commands during connect)
         try:
@@ -966,7 +985,7 @@ async def main() -> None:
 
     # Start web server for cloud hosting environments (Render / Koyeb) IMMEDIATELY
     # so port binding succeeds in <1s and Render health checks pass without delay.
-    _startup_stage = "Initializing"
+    TelemetryState.stage = _startup_stage = "Initializing"
 
     import os
     port_env = os.getenv("PORT")
@@ -1033,10 +1052,47 @@ async def main() -> None:
             site = web.TCPSite(web_runner, "0.0.0.0", int(port_env))
             await site.start()
             log.info(f"  🌐  Web Server     : Running on port {port_env} (Instant bind)")
+
+            # ── Self keep-alive ───────────────────────────────────────────────
+            # A Render free instance spins down after ~15 minutes without inbound
+            # HTTP, and the dashboard still reports the service as "Live" while it
+            # sleeps — so Franklin just silently disappears from Discord. An
+            # external monitor is still the primary defence, but requesting our own
+            # public URL also counts as inbound traffic, so this keeps us awake even
+            # if that monitor is paused or pointed at the wrong service.
+            keepalive_url = (
+                os.getenv("KEEPALIVE_URL", "").strip()
+                or os.getenv("RENDER_EXTERNAL_URL", "").strip()
+            )
+            if keepalive_url:
+                keepalive_target = keepalive_url.rstrip("/") + "/ping"
+                keepalive_interval = int(os.getenv("KEEPALIVE_INTERVAL_SEC", "600"))
+
+                async def _self_keepalive():
+                    await asyncio.sleep(30)
+                    while True:
+                        try:
+                            async with aiohttp.ClientSession() as ka_sess:
+                                async with ka_sess.get(
+                                    keepalive_target,
+                                    timeout=aiohttp.ClientTimeout(total=30),
+                                ) as ka_resp:
+                                    log.debug(f"Keep-alive ping → {keepalive_target} ({ka_resp.status})")
+                        except Exception as ka_err:
+                            log.debug(f"Keep-alive ping notice: {ka_err}")
+                        await asyncio.sleep(keepalive_interval)
+
+                asyncio.create_task(_self_keepalive())
+                log.info(
+                    f"  💓  Keep-Alive     : Self-ping every {keepalive_interval // 60}m "
+                    f"→ {keepalive_target} (anti spin-down)"
+                )
+            else:
+                log.info("  💓  Keep-Alive     : Disabled (no RENDER_EXTERNAL_URL / KEEPALIVE_URL set)")
         except Exception as web_err:
             log.error(f"  ⚠️   Web Server     : Failed to start: {web_err}")
 
-    _startup_stage = "Connecting to Supabase PostgreSQL"
+    TelemetryState.stage = _startup_stage = "Connecting to Supabase PostgreSQL"
     max_db_attempts = 5
     for attempt in range(1, max_db_attempts + 1):
         try:
@@ -1164,7 +1220,7 @@ async def main() -> None:
         # If it doesn't match, raise the restriction error
         raise ChannelRestrictionError()
 
-    _startup_stage = "Loading Estate Modules"
+    TelemetryState.stage = _startup_stage = "Loading Estate Modules"
     failed = []
     loaded = []
 
@@ -1195,7 +1251,7 @@ async def main() -> None:
     log.info("  🚀  Discord Sync   : Connecting Franklin to Estate Gateway...")
 
     # Check multi-host failover leadership before connecting to Discord
-    _startup_stage = "Checking Cluster Leader Lock"
+    TelemetryState.stage = _startup_stage = "Checking Cluster Leader Lock"
     import database.failover as failover
     is_leader, was_takeover = await failover.wait_for_leadership()
     if not is_leader:
@@ -1204,19 +1260,21 @@ async def main() -> None:
     # ── Startup Jitter ────────────────────────────────────────────────────────
     # Render assigns shared outbound IPs. If many bots on the same physical
     # host all boot at the same moment, Cloudflare bans that IP for 60–120s.
-    # A random 10–90s jitter spreads our login attempt across time, dramatically
-    # reducing the chance Cloudflare flags the IP as a burst source.
+    # A small random jitter spreads our login attempt across time, reducing the
+    # chance Cloudflare flags the IP as a burst source. Kept short on purpose:
+    # a free Render instance cold-starts on every wake, so every second here is
+    # a second Franklin shows offline in Discord.
     # Skip jitter when a proxy is configured (proxy bypasses the IP issue).
     import random as _rand
     inst_name = _os.getenv("INSTANCE_NAME", "render-1").lower().strip()
     is_local = "local" in inst_name
     if not _DISCORD_PROXY and not is_local:
-        _jitter_sec = _rand.uniform(10, 45)
-        _startup_stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
+        _jitter_sec = _rand.uniform(3, 10)
+        TelemetryState.stage = _startup_stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
         log.info(f"  ⏳  Startup Jitter  : Staggering login by {_jitter_sec:.0f}s for cluster balance...")
         await asyncio.sleep(_jitter_sec)
     else:
-        _startup_stage = "Proxy Active"
+        TelemetryState.stage = _startup_stage = "Proxy Active"
         log.info(f"  🌐  Proxy Active    : DISCORD_PROXY configured — routing all Discord traffic through proxy (no jitter needed).")
     # ─────────────────────────────────────────────────────────────────────────
 
@@ -1297,8 +1355,15 @@ async def main() -> None:
     # Start background task to maintain heartbeat lock while online, watching Franklin and all music bots
     heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot, radio_bots))
 
+    # Cloudflare/Discord IP-level blocks are lifted by silence, not by retrying sooner:
+    # escalating cooldowns, fully quiet in between.
+    IP_BLOCK_COOLDOWNS = (600, 900, 1800)
+    PARTNER_WAKE_COOLDOWN = 1800.0
+
     try:
         consecutive_failures = 0
+        ip_block_strikes = 0
+        last_partner_wake = float("-inf")
         while not bot.is_closed():
             try:
                 TelemetryState.stage = f"Connecting to Discord Gateway (attempt #{consecutive_failures + 1})"
@@ -1319,14 +1384,19 @@ async def main() -> None:
 
                 consecutive_failures += 1
                 is_429 = http_err.status == 429 or "1015" in str(http_err) or "rate limit" in str(http_err).lower()
-                # Cloudflare 1015 bans require 60s+ of silence to reset edge ban timer
-                backoff_time = min(180, (60 if is_429 else 25) + (consecutive_failures * 20))
                 if is_429:
+                    # Retrying every couple of minutes renews the edge ban instead of
+                    # clearing it, so escalate 10m -> 15m -> 30m of total silence.
+                    ip_block_strikes += 1
+                    backoff_time = IP_BLOCK_COOLDOWNS[min(ip_block_strikes, len(IP_BLOCK_COOLDOWNS)) - 1]
+                    TelemetryState.stage = f"Cloudflare IP block — silent for {backoff_time // 60}m"
                     log.warning(
-                        f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord rate limited this host IP. "
-                        f"Cooling down for {backoff_time}s to reset Cloudflare edge filter (attempt #{consecutive_failures})..."
+                        f"  ⚠️  [Cloudflare 429 IP Rate Limit] Discord is blocking this host IP. "
+                        f"Going fully silent for {backoff_time // 60}m so the edge ban can expire "
+                        f"(strike #{ip_block_strikes})..."
                     )
                 else:
+                    backoff_time = min(180, 25 + (consecutive_failures * 20))
                     log.error(f"  ❌  Discord HTTP Exception ({http_err}). Retrying in {backoff_time}s (attempt #{consecutive_failures})...")
 
                 # On Cloudflare 429 IP ban, yield immediately (attempt 1) so standby node can take over
@@ -1335,21 +1405,40 @@ async def main() -> None:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
-                        # If the partner node is suspended or on standby, wake it up to bypass IP block
-                        try:
-                            inst_name = os.getenv("INSTANCE_NAME", "")
-                            target_node = "render-1" if "2" in inst_name else "render-2"
-                            log.info(f"  🚀  Attempting to wake partner node '{target_node}' to bypass IP block...")
-                            await failover.resume_render_service(target_node)
-                        except Exception as wake_err:
-                            log.debug(f"Partner wake notice: {wake_err}")
-                        log.warning("  ⚠️  Gateway failures persisted — released leadership lock. Yielding 60s for standby node to take over...")
-                        await asyncio.sleep(60)
+                        # The partner node sits on a different Render IP, so it may connect
+                        # while we cannot. Wake it at most once per cooldown window — this
+                        # resumes a suspended service and triggers a deploy, so it must not
+                        # fire on every retry.
+                        _now_mono = asyncio.get_running_loop().time()
+                        if _now_mono - last_partner_wake >= PARTNER_WAKE_COOLDOWN:
+                            last_partner_wake = _now_mono
+                            try:
+                                inst_name = os.getenv("INSTANCE_NAME", "")
+                                target_node = "render-1" if "2" in inst_name else "render-2"
+                                log.info(f"  🚀  Attempting to wake partner node '{target_node}' to bypass IP block...")
+                                woke = await failover.resume_render_service(target_node)
+                                log.info(
+                                    f"  🚀  Partner Wake    : '{target_node}' resume request "
+                                    f"{'accepted' if woke else 'declined / service not found'}"
+                                )
+                            except Exception as wake_err:
+                                log.warning(f"  ⚠️  Partner Wake    : failed — {type(wake_err).__name__}: {wake_err}")
+                        log.warning(
+                            f"  ⚠️  Gateway blocked — released leadership lock. Standing down for "
+                            f"{backoff_time // 60}m so a standby node can take over..."
+                        )
+                        failover.begin_gateway_cooldown(backoff_time)
+                        await asyncio.sleep(backoff_time)
+                        failover.end_gateway_cooldown()
                         is_leader, _ = await failover.wait_for_leadership()
-                        consecutive_failures = 0
+                        if not is_429:
+                            consecutive_failures = 0
+                        continue
                     except Exception as fail_err:
-                        log.debug(f"Standby failover notice: {fail_err}")
+                        log.warning(f"  ⚠️  Standby failover notice: {type(fail_err).__name__}: {fail_err}")
+                failover.begin_gateway_cooldown(backoff_time)
                 await asyncio.sleep(backoff_time)
+                failover.end_gateway_cooldown()
             except discord.GatewayNotFound:
                 # Force-restart: heartbeat watchdog detected bot stuck in reconnect loop
                 # and set the flag to break out. Clean up and retry fresh immediately.

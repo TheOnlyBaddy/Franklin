@@ -239,7 +239,7 @@ async def get_render_service_id(instance_name: str) -> str | None:
         return _render_service_id_cache[canon]
 
     # 1. Check explicit environment variables
-        env_id_map = {
+    env_id_map = {
         "render-1": (
             os.getenv("RENDER_SERVICE_ID_1", "")
             or os.getenv("RENDER_SERVICE_ID_SECONDARY", "")
@@ -568,6 +568,34 @@ async def wait_for_leadership() -> tuple[bool, bool]:
 # Force-restart flag: set by heartbeat watchdog, read by backoff monkey-patch in main.py
 _force_gateway_restart: bool = False
 
+# Deliberate gateway cooldown (Cloudflare IP block): set by main.py's connect loop so the
+# watchdog doesn't treat a planned silence as a stuck connection.
+_gateway_cooldown_until: float = 0.0
+
+
+def begin_gateway_cooldown(seconds: float) -> None:
+    """Tell the watchdog that main.py is intentionally not connecting for `seconds`."""
+    global _gateway_cooldown_until
+    try:
+        _gateway_cooldown_until = asyncio.get_running_loop().time() + max(0.0, seconds)
+    except RuntimeError:
+        _gateway_cooldown_until = 0.0
+
+
+def end_gateway_cooldown() -> None:
+    global _gateway_cooldown_until
+    _gateway_cooldown_until = 0.0
+
+
+def in_gateway_cooldown() -> bool:
+    if not _gateway_cooldown_until:
+        return False
+    try:
+        return asyncio.get_running_loop().time() < _gateway_cooldown_until
+    except RuntimeError:
+        return False
+
+
 async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     """
     Maintains the heartbeat lock in the database every 5 seconds.
@@ -614,6 +642,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     _last_month_seen: str = datetime.now(timezone.utc).strftime("%Y-%m")
     _unready_seconds: int = 0
     _has_ever_connected: bool = False
+    _last_force_restart_at: int = -10 ** 6
 
     while not bot.is_closed():
         await asyncio.sleep(5)
@@ -625,6 +654,12 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
         if bot_online:
             _has_ever_connected = True
             _unready_seconds = 0
+            _last_force_restart_at = -10 ** 6
+        elif in_gateway_cooldown():
+            # main.py is deliberately holding off (Cloudflare IP block). Don't count this
+            # as a stuck connection and don't force-restart a connect we aren't attempting.
+            _unready_seconds = 0
+            _last_force_restart_at = -10 ** 6
         else:
             _unready_seconds += 5
             # 120s grace period during initial startup; 60s if it previously dropped after being online
@@ -666,11 +701,13 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                             f"  ⚠️  Cluster Leader : '{instance_name}' Discord connection pending ({_unready_seconds}s). "
                             "No standby nodes available to take over; continuing connection attempts..."
                         )
-                    # Force-restart: if bot has been offline >300s (5 min) and previously
-                    # connected, break py-cord's internal infinite reconnect loop by setting
-                    # the flag and force-closing the WebSocket. The backoff monkey-patch in
-                    # main.py checks this flag and raises GatewayNotFound to escape.
-                    if _unready_seconds >= 90 and (_unready_seconds - 90) % 60 < 10:
+                    # Force-restart: if bot has been offline >90s, break py-cord's internal
+                    # infinite reconnect loop by setting the flag and force-closing the
+                    # WebSocket. The backoff monkey-patch in main.py checks this flag and
+                    # raises GatewayNotFound to escape. Fire at most once per 60s — a window
+                    # test fired twice per cycle against the 5s loop step.
+                    if _unready_seconds >= 90 and (_unready_seconds - _last_force_restart_at) >= 60:
+                        _last_force_restart_at = _unready_seconds
                         global _force_gateway_restart
                         _force_gateway_restart = True
                         log.warning(
@@ -699,7 +736,12 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     # Crucial: Only refresh heartbeat if bot is actually connected to Discord
                     # or still in early connection window (< 45s). Prevents offline node from
                     # holding the database lock hostage while failing to connect.
-                    if bot_online or _unready_seconds < 45:
+                    # release_leadership() only backdates the heartbeat, so without the
+                    # cooldown guard this loop would re-stamp the lock within 5s and no
+                    # standby node could ever take over while we sit out an IP block.
+                    if in_gateway_cooldown():
+                        await record_host_telemetry("STANDBY")
+                    elif bot_online or _unready_seconds < 45:
                         lock.last_heartbeat = now_utc
                         await session.commit()
                         await record_host_telemetry("ACTIVE")
