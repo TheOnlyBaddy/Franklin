@@ -90,8 +90,13 @@ TTS_LANGUAGES = {
 from radio.manager import get_allotted_radio_vcs, get_radio_bot_by_channel
 
 DEFAULT_VOICE = "en-IN-NeerjaExpressiveNeural"
-# Silence duration (seconds) before repeating the speaker's name on continuous messages
-TTS_NAME_BREAK_TIMEOUT = 15.0
+# How long a speaker must have been silent before TTS announces their name
+# again. The name is ALWAYS announced when the speaker changes, so this only
+# governs repeats by the same person — which means it wants to be comfortably
+# longer than the pause between two messages someone types in a row. The old
+# 15s was shorter than it takes to type a sentence, so the name came back on
+# nearly every line.
+TTS_NAME_BREAK_TIMEOUT = float(os.getenv("TTS_NAME_REPEAT_SECONDS", "90"))
 
 
 # ── Language regions ─────────────────────────────────────────────────────────
@@ -323,6 +328,21 @@ class TTSSession:
         self.last_speaker_id: int | None = None
         self.last_spoken_time: float = 0.0
 
+    def should_announce_name(self, author_id: int | None, now: float) -> bool:
+        """Whether this message should be read out as "<name> says: ...".
+
+        Announce whenever the speaker changes, so listeners always know who is
+        talking, and again once a speaker has been quiet long enough that the
+        context is stale. Stay quiet while one person types message after
+        message: repeating their name on every line is noise.
+        """
+        if author_id is None:
+            # No author to attribute it to; name it so the line is not anonymous.
+            return True
+        if self.last_speaker_id != author_id:
+            return True
+        return (now - self.last_spoken_time) >= TTS_NAME_BREAK_TIMEOUT
+
 
 class TTSCog(commands.Cog):
 
@@ -469,19 +489,11 @@ class TTSCog(commands.Cog):
                     break
 
                 now = time.time()
-                # Check if this message is continuous from the same speaker
-                # (same author and gap since last speech is under TTS_NAME_BREAK_TIMEOUT)
-                is_continuous = (
-                    author_id is not None
-                    and session.last_speaker_id == author_id
-                    and (now - session.last_spoken_time) < TTS_NAME_BREAK_TIMEOUT
-                )
-
-                if is_continuous:
-                    full_speech_text = text
-                else:
+                if session.should_announce_name(author_id, now):
                     full_speech_text = f"{author_name} says: {text}"
                     session.last_speaker_id = author_id
+                else:
+                    full_speech_text = text
 
                 # Generate temporary MP3 file using the author's chosen language/voice
                 temp_filename = os.path.join(tempfile.gettempdir(), f"tts_{uuid.uuid4().hex}.mp3")
@@ -499,6 +511,9 @@ class TTSCog(commands.Cog):
                     session.vc.play(audio_source)
                 except Exception as play_err:
                     log.error(f"FFmpeg playback error (is ffmpeg installed and on PATH?): {play_err}")
+                    # Still stamp the clock: this speaker did take their turn, and
+                    # leaving it stale would re-announce their name on the next line.
+                    session.last_spoken_time = time.time()
                     session.queue.task_done()
                     if os.path.exists(temp_filename):
                         try:
