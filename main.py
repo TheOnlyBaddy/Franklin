@@ -148,6 +148,26 @@ discord.http.HTTPClient.request = _patched_http_request
 discord.http.HTTPClient.ws_connect = _patched_http_ws_connect
 # ─────────────────────────────────────────────────────────────────────────────
 
+# ── Opt out of DAVE (Discord's end-to-end voice encryption) ─────────────────
+# Every audio path was producing real audio that nobody could hear: ffmpeg
+# delivered frames (TTS logged "spoke 2.9s of audio"), the voice state was
+# clean, the mode was a current AEAD one — and every connection reported
+# dave_protocol=1 with an active session. If that key exchange is off by so
+# much as a transition, we encrypt frames no client can decrypt, and nothing
+# anywhere reports an error. py-cord advertises DAVE purely because davey is
+# importable; telling Discord we support version 0 keeps the normal transport
+# encryption (aead_xchacha20_poly1305_rtpsize) that worked for years.
+# Set ENABLE_DAVE=true to put it back once py-cord's DAVE support is trusted.
+if _os.getenv("ENABLE_DAVE", "false").lower() not in ("true", "1", "yes"):
+    try:
+        import discord.voice.state as _voice_state
+
+        _voice_state.DAVE_PROTOCOL_VERSION = 0
+        logging.getLogger("architect").debug("DAVE voice encryption disabled (ENABLE_DAVE not set).")
+    except Exception as _dave_err:
+        logging.getLogger("architect").warning(f"Could not disable DAVE voice encryption: {_dave_err}")
+# ─────────────────────────────────────────────────────────────────────────────
+
 # Custom exception for channel-specific command restrictions
 class ChannelRestrictionError(commands.CheckFailure):
     pass
