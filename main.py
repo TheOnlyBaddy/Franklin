@@ -410,7 +410,19 @@ def setup_logging() -> None:
         ]
     )
 
-    # Set internal external chatty discord loggers to WARNING to keep terminal clean
+    # Set internal external chatty discord loggers to WARNING to keep terminal clean.
+    #
+    # VOICE_DEBUG=true opens up the voice stack instead. This matters: with the
+    # voice loggers pinned at WARNING, py-cord's entire handshake (IDENTIFY ->
+    # READY -> UDP IP discovery -> SELECT_PROTOCOL -> SESSION_DESCRIPTION) is
+    # logged at INFO/DEBUG and is therefore completely invisible. A station that
+    # never connects looks identical to one that connects fine, which is how a
+    # permanent voice failure hid here for days. Turn this on to see which step
+    # actually dies, and leave it off in normal operation.
+    _voice_debug = _os.getenv("VOICE_DEBUG", "false").lower() in ("true", "1", "yes")
+
+    _VOICE_LOGGERS = ("discord.voice", "discord.voice.gateway", "discord.voice.state",
+                      "discord.voice.client", "discord.voice_client")
     for _noisy_logger in (
         "discord",
         "discord.client",
@@ -422,9 +434,19 @@ def setup_logging() -> None:
         "aiohttp",
         "aiohttp.access",
     ):
+        if _voice_debug and _noisy_logger in _VOICE_LOGGERS:
+            continue
         l = logging.getLogger(_noisy_logger)
         l.setLevel(logging.WARNING)
         l.addFilter(clean_filter)
+
+    if _voice_debug:
+        # No clean_filter on these: we want py-cord's raw words, not a tidied summary.
+        for _vl in _VOICE_LOGGERS:
+            logging.getLogger(_vl).setLevel(logging.DEBUG)
+        logging.getLogger("architect").warning(
+            "  VOICE_DEBUG=true - full voice handshake logging is ON (verbose)."
+        )
 
 
 log = logging.getLogger("architect")

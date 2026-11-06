@@ -137,6 +137,11 @@ class RadioStationBot(discord.Bot):
         self.voice_client: discord.VoiceClient | None = None
         self.next_song_event = asyncio.Event()
         self._voice_connect_lock = asyncio.Lock()
+        # Consecutive ensure_voice_connection() failures. A station that can never
+        # reach voice used to log an identical INFO "reconnecting..." line every
+        # ~43s forever, which reads like a transient blip and hid a total outage
+        # for days. After a few strikes we escalate and say what actually failed.
+        self._voice_fail_streak: int = 0
 
     def is_in_assigned_vc(self, member: discord.Member) -> bool:
         """Check if a member is physically connected to this radio's assigned Voice Channel."""
@@ -232,8 +237,22 @@ class RadioStationBot(discord.Bot):
                     except Exception as deaf_err:
                         log.warning(f"  📻  Radio Network  : [{self.station_name}] Could not self-deafen — {deaf_err}")
                 log.info(f"  📻  Radio Network  : {self.station_name} ({self.freq}) ── Joined #{channel.name}")
+                self._voice_fail_streak = 0
             except (asyncio.TimeoutError, discord.errors.ConnectionClosed) as e:
-                log.info(f"  📻  Radio Network  : [{self.station_name}] Voice connection paused ({type(e).__name__}); reconnecting...")
+                self._voice_fail_streak += 1
+                detail = f"{type(e).__name__}: {e}".strip().rstrip(':')
+                if self._voice_fail_streak >= 3:
+                    log.error(
+                        f"  ❌  Radio Network  : [{self.station_name}] CANNOT REACH VOICE — "
+                        f"{self._voice_fail_streak} consecutive failures joining #{channel.name} ({detail}). "
+                        f"This station has been silent since the last success; it is not a passing blip. "
+                        f"Set VOICE_DEBUG=true to log the full handshake."
+                    )
+                else:
+                    log.warning(
+                        f"  ⚠️  Radio Network  : [{self.station_name}] Voice connect failed "
+                        f"(attempt {self._voice_fail_streak}) — {detail}; retrying..."
+                    )
             except discord.ClientException as e:
                 if "already connected" in str(e).lower():
                     self.voice_client = channel.guild.voice_client
