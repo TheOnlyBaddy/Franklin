@@ -270,9 +270,14 @@ class TTSCog(commands.Cog):
                 communicate = edge_tts.Communicate(full_speech_text, voice)
                 await communicate.save(temp_filename)
 
-                # Play audio via FFmpeg
+                # Play audio via FFmpeg.
+                # -loglevel panic used to be set here, which threw away every ffmpeg
+                # error and left silent speech indistinguishable from working speech.
+                # py-cord already passes -loglevel warning, so errors now surface.
                 try:
-                    audio_source = discord.FFmpegPCMAudio(temp_filename, options="-vn -loglevel panic")
+                    from radio.audio import StreamAudioSource, describe_voice_transport
+
+                    audio_source = StreamAudioSource(temp_filename, options="-vn")
                     session.vc.play(audio_source)
                 except Exception as play_err:
                     log.error(f"FFmpeg playback error (is ffmpeg installed and on PATH?): {play_err}")
@@ -287,6 +292,18 @@ class TTSCog(commands.Cog):
                 # Wait for audio to finish playing
                 while session.vc and session.vc.is_connected() and (session.vc.is_playing() or session.vc.is_paused()):
                     await asyncio.sleep(0.3)
+
+                if getattr(audio_source, "frames_sent", 1) == 0:
+                    log.error(
+                        "TTS SILENT — ffmpeg produced 0 audio frames from the generated MP3 "
+                        f"({temp_filename}). edge-tts output or ffmpeg is the problem, not Discord. "
+                        f"{describe_voice_transport(session.vc)}"
+                    )
+                else:
+                    log.info(
+                        f"TTS spoke {getattr(audio_source, 'seconds_sent', '?')}s of audio. "
+                        f"{describe_voice_transport(session.vc)}"
+                    )
 
                 session.last_spoken_time = time.time()
                 session.queue.task_done()

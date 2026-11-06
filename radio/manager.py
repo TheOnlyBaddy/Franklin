@@ -12,7 +12,7 @@ import discord
 from discord.ext import commands, tasks
 
 import config
-from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song
+from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song, describe_voice_transport
 
 log = logging.getLogger("architect")
 
@@ -421,14 +421,25 @@ class RadioStationBot(discord.Bot):
 
                     source = create_audio_source(song.stream_url, duration=song.duration)
 
-                    def after_playback(err, _pe=playback_error):
+                    def after_playback(err, _pe=playback_error, _src=source, _title=song.title):
                         if err:
                             _pe[0] = err
                             log.warning(f"  📻  Radio Network  : [{self.station_name}] Playback error: {err}")
+                        elif getattr(_src, "frames_sent", 1) == 0:
+                            # ffmpeg exited without ever producing audio: the stream was
+                            # unreachable. Without this the track just "finishes" and the
+                            # station moves on, so a dead source looks exactly like a
+                            # played one and the channel is silent for no visible reason.
+                            _pe[0] = RuntimeError("stream produced no audio (0 frames)")
+                            log.error(
+                                f"  📻  Radio Network  : [{self.station_name}] SILENT TRACK — ffmpeg produced "
+                                f"0 audio frames for '{_title}'. The stream URL was unreachable from this host."
+                            )
                         self.loop.call_soon_threadsafe(self.next_song_event.set)
 
                     self.voice_client.play(source, after=after_playback)
                     log.info(f"  📻  Radio Network  : [{self.station_name}] Now playing: '{song.title}'")
+                    log.info(f"  🔐  Voice {self.station_name[:12]:<12}: {describe_voice_transport(self.voice_client)}")
                     await self._broadcast_now_playing(song)
 
                 except Exception as play_err:

@@ -18,7 +18,7 @@ from radio.manager import (
     ACTIVE_RADIO_BOTS,
     RadioControlView,
 )
-from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song
+from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song, describe_voice_transport
 from utils.checks import is_staff
 
 log = logging.getLogger("architect")
@@ -276,14 +276,23 @@ class FranklinRecordsPlayer:
 
                 source = create_audio_source(song.stream_url, duration=song.duration)
 
-                def after_playback(err, _pe=playback_error):
+                def after_playback(err, _pe=playback_error, _src=source, _title=song.title):
                     if err:
                         _pe[0] = err
                         log.warning(f"Franklin Records playback error: {err}")
+                    elif getattr(_src, "frames_sent", 1) == 0:
+                        # See radio/manager.py: 0 frames means ffmpeg never got the
+                        # stream, which otherwise reads as a normal finished track.
+                        _pe[0] = RuntimeError("stream produced no audio (0 frames)")
+                        log.error(
+                            f"Franklin Records SILENT TRACK — ffmpeg produced 0 audio frames for "
+                            f"'{_title}'. The stream URL was unreachable from this host."
+                        )
                     self.bot.loop.call_soon_threadsafe(self.next_song_event.set)
 
                 self.voice_client.play(source, after=after_playback)
                 log.info(f"Franklin Records now playing: '{song.title}'")
+                log.info(f"Franklin Records {describe_voice_transport(self.voice_client)}")
                 await self._broadcast_now_playing(song)
 
             except Exception as play_err:

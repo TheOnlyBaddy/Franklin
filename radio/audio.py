@@ -83,7 +83,9 @@ YTDL_OPTIONS = {
     "logger": YTDLLogger(),
     "default_search": "ytsearch",
     "source_address": "0.0.0.0",  # Bind to IPv4
-    "socket_timeout": 5,
+    "socket_timeout": 20,
+    "retries": 3,
+    "extractor_retries": 3,
     "extractor_args": {
         "youtube": {
             "player_client": ["android", "ios_embedded", "android_vr"],
@@ -102,7 +104,9 @@ YTDL_SEARCH_OPTIONS = {
     "noplaylist": True,
     "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
-    "socket_timeout": 3,
+    "socket_timeout": 12,
+    "retries": 2,
+    "extractor_retries": 2,
     "extractor_args": {
         "youtube": {
             "player_client": ["android", "ios_embedded", "android_vr"],
@@ -118,7 +122,9 @@ YTDL_FALLBACK_OPTIONS = {
     "noplaylist": True,
     "logger": YTDLLogger(),
     "source_address": "0.0.0.0",
-    "socket_timeout": 5,
+    "socket_timeout": 20,
+    "retries": 3,
+    "extractor_retries": 3,
     "extractor_args": {
         "youtube": {
             "player_client": ["android", "ios_embedded", "android_vr"],
@@ -131,9 +137,21 @@ if os.path.exists(COOKIES_FILE):
     YTDL_SEARCH_OPTIONS["cookiefile"] = COOKIES_FILE
     YTDL_FALLBACK_OPTIONS["cookiefile"] = COOKIES_FILE
 
-# FFmpeg streaming buffer options for rock-solid HTTP/HTTPS cloud playback
+# FFmpeg streaming buffer options for rock-solid HTTP/HTTPS cloud playback.
+#
+# -rw_timeout is the important one on a cloud host. FFmpegPCMAudio.read() does a
+# BLOCKING read on ffmpeg's stdout, so when ffmpeg can neither pull the stream nor
+# fail outright — googlevideo stalling a datacenter IP, a half-open TCP connection —
+# it writes nothing and never exits, the player thread blocks forever, and the track
+# plays silence until the end of time: no sound, no error, no next song. The timeout
+# (microseconds) makes ffmpeg give up on a stalled read so the player can recover.
 FFMPEG_OPTIONS = {
-    "before_options": "-protocol_whitelist file,http,https,tcp,tls,crypto -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -probesize 10M -analyzeduration 10M",
+    "before_options": (
+        "-protocol_whitelist file,http,https,tcp,tls,crypto "
+        "-rw_timeout 15000000 "
+        "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 "
+        "-probesize 10M -analyzeduration 10M"
+    ),
     "options": "-vn",
 }
 
@@ -461,11 +479,60 @@ async def refresh_song_stream(song: "Song") -> "Song":
     return song
 
 
-def create_audio_source(stream_url: str, duration: int = 0) -> discord.FFmpegPCMAudio:
+class StreamAudioSource(discord.FFmpegPCMAudio):
+    """FFmpegPCMAudio that records how much audio it actually handed to Discord.
+
+    "Now playing" only means play() was accepted; it says nothing about whether a
+    single PCM frame ever came out of ffmpeg. Without this counter a dead stream and
+    a healthy one look identical in the logs, which is exactly how silent playback
+    went unnoticed. frames_sent == 0 at the end of a track means ffmpeg never
+    produced audio — the stream was unreachable, not merely quiet.
+    """
+
+    def __init__(self, source: str, **kwargs) -> None:
+        super().__init__(source, **kwargs)
+        self.frames_sent: int = 0
+
+    def read(self) -> bytes:
+        data = super().read()
+        if data:
+            self.frames_sent += 1
+        return data
+
+    @property
+    def seconds_sent(self) -> float:
+        # py-cord delivers one 20ms frame per read
+        return round(self.frames_sent * 0.02, 1)
+
+
+def create_audio_source(stream_url: str, duration: int = 0) -> StreamAudioSource:
     """Create an FFmpeg audio source for voice playback."""
     before_opts = FFMPEG_OPTIONS["before_options"]
     opts = FFMPEG_OPTIONS["options"]
     if duration > 0:
         opts = f"{opts} -t {duration}"
-    return discord.FFmpegPCMAudio(stream_url, before_options=before_opts, options=opts)
+    return StreamAudioSource(stream_url, before_options=before_opts, options=opts)
+
+
+def describe_voice_transport(voice_client) -> str:
+    """One-line summary of how this voice connection is actually encrypted.
+
+    DAVE (Discord's end-to-end voice encryption) is negotiated per connection and
+    is invisible at runtime: if the key exchange misbehaves, we encrypt frames that
+    no client can decrypt and everything else still looks perfectly healthy.
+    """
+    try:
+        conn = getattr(voice_client, "_connection", None)
+        if conn is None:
+            return "transport=unknown"
+        dave_ver = getattr(conn, "dave_protocol_version", 0)
+        has_session = getattr(conn, "dave_session", None) is not None
+        mode = getattr(conn, "mode", "?")
+        endpoint = getattr(conn, "endpoint", "?")
+        return (
+            f"transport: mode={mode} endpoint={endpoint} "
+            f"dave_protocol={dave_ver}{' (session active)' if has_session else ''}"
+        )
+    except Exception as exc:
+        return f"transport=probe-failed ({exc})"
 
