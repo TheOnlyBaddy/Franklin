@@ -18,6 +18,11 @@ build/
 *.db
 *.sqlite3
 
+# Runtime state written by the bot, not source. tts_voices.json is the local
+# fallback cache of per-user TTS voice preferences (user_id -> voice code), so
+# it is both machine-specific and member data; the real store is the database.
+database/tts_voices.json
+
 # Virtual environment
 venv/
 .venv/

@@ -14,7 +14,14 @@ PyNaCl>=1.5.0
 davey>=0.1.6,<0.2
 
 # TTS & Audio
-edge-tts>=7.2.8
+# edge-tts talks to Microsoft's readaloud endpoint, which authenticates with a
+# time-based Sec-MS-GEC token and refuses clients it considers stale. 7.2.8
+# (2026-03-22) is now rejected outright: the websocket handshake fails with
+# 403 "Invalid response status", so TTS joins the channel, accepts a voice and
+# then speaks nothing at all. 7.3.1 (2026-10-13) is accepted. This floor is a
+# hard requirement rather than a preference — anything below it means silent
+# TTS. Capped below 8 so a breaking major cannot land unnoticed on a rebuild.
+edge-tts>=7.3.1,<8
 static-ffmpeg>=2.5
 yt-dlp>=2024.8.6
 
