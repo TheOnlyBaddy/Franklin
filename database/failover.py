@@ -4,6 +4,7 @@
 #  Priority: Render 1 (Primary) (1) -> Render 2 (Backup) (2) -> Local (99)
 # ============================================================
 
+import calendar
 import asyncio
 import logging
 import os
@@ -51,10 +52,66 @@ FAILOVER_SEQUENCE = [
     "render-2",
 ]
 
-# Render monthly free-tier quotas and safety transition threshold (hours)
+# Render monthly free-tier quota (hours per Render account, per calendar month)
 RENDER_MONTHLY_LIMIT_HOURS = 750
-RENDER_SAFETY_FAILOVER_HOURS = 745          # Hand over at 745h (5h safety buffer)
-RENDER_PREWARM_HOURS = 744                  # Pre-warm next node at 744h (1h before handover)
+RENDER_QUOTA_SAFETY_HOURS = 5               # Headroom to keep under the account allowance
+RENDER_PREWARM_LEAD_HOURS = 1               # Wake the standby this long before handing over
+
+
+def _render_nodes() -> list[str]:
+    """The render nodes in failover order. 'local' needs no API control and is excluded."""
+    return [n for n in FAILOVER_SEQUENCE if n != "local"]
+
+
+def get_quota_thresholds(
+    instance_name: str,
+    shared_apps: int = 1,
+    now_utc: datetime | None = None,
+) -> tuple[int, int]:
+    """
+    Returns (prewarm_seconds, handover_seconds) for THIS node in the current month.
+
+    These used to be fixed at 744h pre-warm / 745h hand over, which could never
+    fire. They are compared against `seconds_this_month`, which counts runtime
+    inside one calendar month and resets at rollover - and a calendar month holds
+    at most 744 hours (31 days), only 720 in a 30-day month. So the pre-warm never
+    triggered, the hand-over never triggered, and whichever node booted first
+    simply held leadership for the entire month while its partner stayed suspended.
+
+    Thresholds are now derived from the month we are actually in, split evenly
+    across the render nodes, then capped by the account's free allowance.
+
+    The last node in the sequence is deliberately exempt: it has nobody to hand
+    over to, and the hand-over path releases the leader lock, so making it stand
+    down on quota would take the bot offline outright. It runs to its allowance.
+    """
+    now_utc = now_utc or datetime.now(timezone.utc)
+    shared_apps = max(1, int(shared_apps or 1))
+
+    # Never exceed what the account actually grants, however the month is split.
+    allowance_h = (RENDER_MONTHLY_LIMIT_HOURS - RENDER_QUOTA_SAFETY_HOURS) / shared_apps
+
+    nodes = _render_nodes()
+    canon = canonical_instance_name(instance_name)
+    idx = nodes.index(canon) if canon in nodes else -1
+    has_successor = 0 <= idx < len(nodes) - 1
+
+    hours_in_month = calendar.monthrange(now_utc.year, now_utc.month)[1] * 24
+
+    if not has_successor or len(nodes) < 2:
+        # Nobody to hand over to. Standing down here does not move the work
+        # anywhere, it just releases the leader lock and takes the bot offline
+        # early, so never fire: return a threshold unreachable within the month.
+        # If this node really does outrun the account allowance, Render suspends
+        # it and the partner is resumed at month rollover - which at least keeps
+        # the bot up until the quota is genuinely gone.
+        handover_h = hours_in_month + 24.0
+    else:
+        fair_share_h = hours_in_month / len(nodes) / shared_apps
+        handover_h = min(fair_share_h, allowance_h)
+
+    prewarm_h = max(1.0, handover_h - RENDER_PREWARM_LEAD_HOURS)
+    return int(prewarm_h * 3600), int(handover_h * 3600)
 
 
 def canonical_instance_name(name: str | None) -> str:
@@ -779,8 +836,9 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
 
                         import config
                         configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
-                        prewarm_sec = int(max(4, RENDER_PREWARM_HOURS / configured_apps) * 3600)
-                        safety_sec = int(max(5, RENDER_SAFETY_FAILOVER_HOURS / configured_apps) * 3600)
+                        prewarm_sec, safety_sec = get_quota_thresholds(
+                            instance_name, configured_apps, now_utc.replace(tzinfo=timezone.utc)
+                        )
 
                         # ── Pre-warm: resume next node before handover ─────────────
                         if h_rec and h_rec.seconds_this_month >= prewarm_sec:
