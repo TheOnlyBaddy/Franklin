@@ -3,6 +3,7 @@
 # ============================================================
 
 import asyncio
+import re
 import logging
 import sys
 import traceback
@@ -245,7 +246,10 @@ def setup_logging() -> None:
                 "is waiting to be set as running",
                 "PyNaCl",
                 "Identifying ourselves:",
-                "Socket reader voice-socket-event-reader",
+                # "Socket reader voice-socket-event-reader ... waiting to be set as
+                # running" is NOT suppressed: it means the voice UDP reader thread
+                # has not been scheduled yet, which is a real symptom on a
+                # CPU-throttled host and is part of the voice failure we are chasing.
                 # "Terminating voice handshake" / "Voice handshake complete" are NOT
                 # suppressed: the stations sit in a 20s connect-timeout loop and these
                 # lines are the only way to see which step of the handshake dies.
@@ -336,15 +340,56 @@ def setup_logging() -> None:
                 record.args = ()
                 return True
 
-            # 4. Clean up WebSocket connection closes in Gateway
-            if "WebSocket closed with" in msg or "Gateway is closing" in msg:
-                record.levelno = logging.INFO
-                record.levelname = "INFO"
+            # 4. WebSocket connection closes.
+            #
+            # This used to flatten every close to "Gateway connection resetting"
+            # and throw the close code away. Two things were wrong with that.
+            # First, the close code is the entire diagnosis: 1000/1006 is a
+            # routine reconnect, while 4006/4014/4004/4008 each mean something
+            # specific and none of them resolve on their own. Second, py-cord
+            # raises ConnectionClosed with this same wording for VOICE
+            # websockets, so voice sessions dying were being reported as
+            # harmless main-gateway resets.
+            _low = msg.lower()
+            if "ebsocket closed with" in _low or "gateway is closing" in _low:
+                detail = msg
+                if record.exc_info and record.exc_info[1]:
+                    detail = f"{msg} [{record.exc_info[0].__name__}: {record.exc_info[1]}]"
+                detail = " ".join(str(detail).split())[:300]
+
                 record.exc_info = None
                 record.exc_text = None
                 record.stack_info = None
-                record.msg = "🔄 Gateway connection resetting. Reconnecting session..."
                 record.args = ()
+
+                code_match = re.search(r"closed with (\d{3,4})", detail, re.I)
+                code = code_match.group(1) if code_match else "?"
+                is_voice = record.name.startswith("discord.voice") or "voice" in record.name
+
+                # 1000 = clean, 1006 = abnormal close; both are normal churn.
+                if code in ("1000", "1006") and not is_voice:
+                    record.levelno = logging.INFO
+                    record.levelname = "INFO"
+                    record.msg = f"🔄 Gateway reconnecting (close {code})"
+                else:
+                    meanings = {
+                        "4006": "session no longer valid - another session took this token's voice slot",
+                        "4014": "disallowed intents",
+                        "4004": "authentication failed - bad token",
+                        "4008": "rate limited - reconnecting too fast",
+                        "4009": "session timed out",
+                        "4011": "sharding required",
+                        "4022": "voice server crashed / region change",
+                    }
+                    why = meanings.get(code, "")
+                    where = "VOICE" if is_voice else "GATEWAY"
+                    record.levelno = logging.WARNING
+                    record.levelname = "WARNING"
+                    record.msg = (
+                        f"⚠️  {where} websocket closed with {code}"
+                        + (f" ({why})" if why else "")
+                        + f" — logger={record.name} — {detail}"
+                    )
                 return True
 
             # 5. Sanitize any transient network disconnect / DNS lookup failure tracebacks
