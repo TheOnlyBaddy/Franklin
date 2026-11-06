@@ -279,13 +279,29 @@ def setup_logging() -> None:
                     )
                 )
             ):
-                record.levelno = logging.INFO
-                record.levelname = "INFO"
+                # Drop the traceback, but NEVER drop the reason: a close code or
+                # error string is the only clue to why voice went quiet, and
+                # flattening every one of these to "network blip" hid a total
+                # audio outage for days. A real blip is 1006/1000/timeout; a
+                # 4006/4014/4016 or an encryption fault is a genuine fault.
+                detail = msg
+                if record.exc_info and record.exc_info[1]:
+                    detail = f"{msg} [{record.exc_info[0].__name__}: {record.exc_info[1]}]"
+                detail = " ".join(str(detail).split())[:300]
+
+                is_benign = any(code in detail for code in ("1006", "1000", "TimeoutError", "ServerDisconnectedError"))
                 record.exc_info = None
                 record.exc_text = None
                 record.stack_info = None
-                record.msg = "🔄 Voice connection momentarily interrupted (network blip). Auto-reconnecting..."
                 record.args = ()
+                if is_benign:
+                    record.levelno = logging.INFO
+                    record.levelname = "INFO"
+                    record.msg = f"🔄 Voice connection interrupted, auto-reconnecting — {detail}"
+                else:
+                    record.levelno = logging.WARNING
+                    record.levelname = "WARNING"
+                    record.msg = f"⚠️  Voice connection fault (not a blip) — {detail}"
                 return True
 
             # 3. Handle Gateway auto-reconnect logs without multi-line tracebacks
@@ -980,6 +996,27 @@ async def main() -> None:
         "THE ARCHITECT — EXECUTIVE CONSOLE"
     ])
     log.info(f"  🏛️  Guild ID       : {config.GUILD_ID}")
+
+    # ── Voice stack report ────────────────────────────────────────────────────
+    # Audio can fail completely while the bot still reports "now playing": no
+    # libopus means PCM can't be encoded, and a davey the installed py-cord
+    # can't drive means every frame is encrypted with a key nobody has. Both
+    # are invisible at runtime, so state them once at boot.
+    try:
+        import ctypes.util
+
+        _opus_ok = discord.opus.is_loaded() or discord.opus._load_default()
+        _opus_path = ctypes.util.find_library("opus") or "bundled/none"
+        try:
+            import davey as _davey
+            _davey_ver = getattr(_davey, "__version__", "unknown")
+            _dave_warn = "" if _davey_ver.startswith("0.1.") else "  ⚠️  UNSUPPORTED by py-cord 2.8 — expect silent audio!"
+        except Exception:
+            _davey_ver = "not installed (DAVE disabled, plain voice)"
+            _dave_warn = ""
+        log.info(f"  🔊  Voice Stack    : opus={'loaded' if _opus_ok else 'MISSING — PCM audio will fail!'} ({_opus_path}) · davey={_davey_ver}{_dave_warn}")
+    except Exception as _voice_probe_err:
+        log.warning(f"  ⚠️  Voice Stack    : probe failed — {_voice_probe_err}")
 
     bot = ArchitectBot()
 
