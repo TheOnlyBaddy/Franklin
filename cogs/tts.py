@@ -94,6 +94,224 @@ DEFAULT_VOICE = "en-IN-NeerjaExpressiveNeural"
 TTS_NAME_BREAK_TIMEOUT = 15.0
 
 
+# ── Language regions ─────────────────────────────────────────────────────────
+# A Discord select menu holds at most 25 options and there are 34 voices, so the
+# Language button asks for a region first and then shows that region's voices.
+# Regions are listed explicitly rather than sliced out of TTS_LANGUAGES by
+# position, so adding a voice cannot silently reshuffle them; anything not
+# listed here still appears, under "Other".
+_TTS_REGION_SPEC: dict[str, list[str]] = {
+    "🇮🇳 Indian Regional": [
+        "🇮🇳 Indian English", "🇮🇳 Hindi", "🇮🇳 Bengali", "🇮🇳 Tamil", "🇮🇳 Telugu",
+        "🇮🇳 Kannada", "🇮🇳 Malayalam", "🇮🇳 Marathi", "🇮🇳 Gujarati", "🇮🇳 Urdu",
+    ],
+    "🌍 English Accents": [
+        "🇺🇸 US English", "🇬🇧 British English", "🇦🇺 Australian English",
+        "🇨🇦 Canadian English", "🇮🇪 Irish English",
+    ],
+    "🌏 Asian & Middle Eastern": [
+        "🇯🇵 Japanese", "🇰🇷 Korean", "🇨🇳 Chinese (Mandarin)", "🇹🇼 Chinese (Taiwanese)",
+        "🇻🇳 Vietnamese", "🇹🇭 Thai", "🇮🇩 Indonesian", "🇦🇪 Arabic", "🇹🇷 Turkish",
+    ],
+    "🇪🇺 European": [
+        "🇫🇷 French", "🇪🇸 Spanish", "🇩🇪 German", "🇮🇹 Italian", "🇷🇺 Russian",
+        "🇵🇹 Portuguese", "🇵🇱 Polish", "🇳🇱 Dutch", "🇸🇪 Swedish", "🇬🇷 Greek",
+    ],
+}
+
+
+def _build_tts_regions() -> dict[str, list[str]]:
+    regions = {
+        label: [k for k in keys if k in TTS_LANGUAGES]
+        for label, keys in _TTS_REGION_SPEC.items()
+    }
+    assigned = {k for keys in regions.values() for k in keys}
+    leftover = [k for k in TTS_LANGUAGES if k not in assigned]
+    if leftover:
+        regions["🎙️ Other"] = leftover
+    # Drop empty regions and respect the 25-option select cap.
+    return {label: keys[:25] for label, keys in regions.items() if keys}
+
+
+TTS_LANGUAGE_REGIONS: dict[str, list[str]] = _build_tts_regions()
+
+
+def voice_display_name(voice_code: str) -> str:
+    """Human-readable name for a stored voice code."""
+    return next((k for k, v in TTS_LANGUAGES.items() if v == voice_code), voice_code)
+
+
+class _TTSOwnedView(discord.ui.View):
+    """Base view that only answers the member who opened it.
+
+    These panels are ephemeral, so in practice nobody else can see the buttons,
+    but the check costs nothing and keeps the panel correct if that ever changes.
+    """
+
+    def __init__(self, cog, author_id: int, *, timeout: float = 300.0):
+        super().__init__(timeout=timeout)
+        self.cog = cog
+        self.author_id = author_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user and interaction.user.id == self.author_id:
+            return True
+        await interaction.response.send_message(
+            "❌ This TTS panel belongs to someone else. Run `/tts` to get your own.",
+            ephemeral=True,
+        )
+        return False
+
+
+class TTSLanguageSelect(discord.ui.Select):
+    """The voices inside one region."""
+
+    def __init__(self, cog, author_id: int, region_label: str, language_keys: list[str]):
+        self.cog = cog
+        self.author_id = author_id
+        super().__init__(
+            placeholder=f"Pick your narrator voice · {region_label}"[:150],
+            min_values=1,
+            max_values=1,
+            options=[
+                discord.SelectOption(label=key[:100], value=key[:100])
+                for key in language_keys[:25]
+            ],
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        key = self.values[0]
+        voice_code = TTS_LANGUAGES.get(key)
+        if not voice_code:
+            await interaction.response.send_message(
+                f"❌ `{key}` is no longer an available voice.", ephemeral=True
+            )
+            return
+
+        await self.cog._save_user_voice(interaction.user.id, voice_code)
+
+        embed = discord.Embed(
+            title="🌐  Personal TTS Voice Set",
+            description=(
+                f"Your narrator voice is now **{key}**! 🎙️\n\n"
+                f"• Whenever **you** type in this VC chat, everyone hears your words in **{key}**.\n"
+                f"• Other members keep their own chosen voices.\n"
+                f"• *Your preference is saved across sessions.*"
+            ),
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · Multilingual Per-User TTS")
+        await interaction.response.edit_message(
+            embed=embed, view=TTSControlView(self.cog, self.author_id)
+        )
+        log.info(f"✅ [ACTION] TTS voice set to {key} by @{interaction.user}")
+
+
+class TTSRegionSelect(discord.ui.Select):
+    """Region picker, needed because 34 voices do not fit a single select."""
+
+    def __init__(self, cog, author_id: int):
+        self.cog = cog
+        self.author_id = author_id
+        super().__init__(
+            placeholder="Choose a language region…",
+            min_values=1,
+            max_values=1,
+            options=[
+                discord.SelectOption(
+                    label=label[:100],
+                    value=label[:100],
+                    description=f"{len(keys)} voices",
+                )
+                for label, keys in TTS_LANGUAGE_REGIONS.items()
+            ],
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        region = self.values[0]
+        embed = discord.Embed(
+            title=f"🌐  {region}",
+            description="Pick your narrator voice below.",
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · TTS System")
+        await interaction.response.edit_message(
+            embed=embed,
+            view=TTSLanguageView(self.cog, self.author_id, region=region),
+        )
+
+
+class TTSLanguageView(_TTSOwnedView):
+    """The region list, or one region's voices, with a way back."""
+
+    def __init__(self, cog, author_id: int, region: str | None = None):
+        super().__init__(cog, author_id)
+        if region is None:
+            self.add_item(TTSRegionSelect(cog, author_id))
+        else:
+            self.add_item(
+                TTSLanguageSelect(cog, author_id, region, TTS_LANGUAGE_REGIONS.get(region, []))
+            )
+
+    @discord.ui.button(label="Back", emoji="⬅️", style=discord.ButtonStyle.secondary, row=2)
+    async def back_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        await interaction.response.edit_message(
+            embed=self.cog.tts_panel_embed(interaction.guild, interaction.user),
+            view=TTSControlView(self.cog, self.author_id),
+        )
+
+
+class TTSControlView(_TTSOwnedView):
+    """What `/tts` hands you: change your voice, or disconnect Franklin."""
+
+    @discord.ui.button(label="Language", emoji="🌐", style=discord.ButtonStyle.primary)
+    async def language_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        total = sum(len(v) for v in TTS_LANGUAGE_REGIONS.values())
+        embed = discord.Embed(
+            title="🌐  Choose Your Narrator Voice",
+            description=(
+                f"**{total} voices** available, grouped by region.\n\n"
+                f"Pick a region to see its voices."
+            ),
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · TTS System")
+        await interaction.response.edit_message(
+            embed=embed, view=TTSLanguageView(self.cog, self.author_id)
+        )
+
+    @discord.ui.button(label="Leave", emoji="👋", style=discord.ButtonStyle.danger)
+    async def leave_button(self, button: discord.ui.Button, interaction: discord.Interaction):
+        guild_id = interaction.guild.id
+        session = self.cog.sessions.get(guild_id)
+        if not session:
+            await interaction.response.edit_message(
+                embed=discord.Embed(
+                    title="⚠️  TTS Not Active",
+                    description="Franklin is not currently in a Voice Channel.",
+                    colour=0xC9A84C,
+                ),
+                view=None,
+            )
+            return
+
+        vc_name = (
+            session.vc.channel.name
+            if (session.vc and session.vc.channel)
+            else "Voice Channel"
+        )
+        await self.cog._stop_session(guild_id)
+
+        embed = discord.Embed(
+            title="🛑  TTS System Deactivated",
+            description=f"Franklin has disconnected from **{vc_name}**.",
+            colour=0xC9A84C,
+        )
+        embed.set_footer(text="The Richmen's Estate · TTS System")
+        await interaction.response.edit_message(embed=embed, view=None)
+        log.info(f"✅ [ACTION] TTS leave via panel by @{interaction.user} ({vc_name})")
+
+
 class TTSSession:
 
     def __init__(self, vc: discord.VoiceClient, channel_id: int, voice: str = DEFAULT_VOICE):
@@ -447,60 +665,49 @@ class TTSCog(commands.Cog):
 
     # ── Slash Command /tts ─────────────────────────────────────────
 
+    def tts_panel_embed(self, guild: discord.Guild, user) -> discord.Embed:
+        """The TTS panel embed. Shared by /tts and the panel's Back button."""
+        session = self.sessions.get(guild.id) if guild else None
+        vc_name = (
+            session.vc.channel.name
+            if session and session.vc and session.vc.channel
+            else None
+        )
+        voice_display = voice_display_name(self.user_voices.get(user.id, DEFAULT_VOICE))
+        if vc_name:
+            title = "🎤  TTS System Active"
+            desc = (
+                f"Franklin is active in **{vc_name}**! 🔊\n\n"
+                f"**Your Voice:** {voice_display} 🎙️\n"
+                f"**Member Filter:** Active 🔒 *(only members inside the VC are spoken)*\n\n"
+                f"• Type in this VC chat to hear it spoken out loud\n"
+                f"• **🌐 Language** — change your narrator voice\n"
+                f"• **👋 Leave** — disconnect Franklin"
+            )
+        else:
+            title = "⚠️  TTS Not Active"
+            desc = (
+                "Franklin is not currently connected.\n\n"
+                "Run `/tts` from inside a Voice Channel's built-in chat to summon him."
+            )
+        embed = discord.Embed(title=title, description=desc, colour=0xC9A84C)
+        embed.set_footer(text="The Richmen's Estate · TTS System")
+        return embed
+
     @discord.slash_command(
         name="tts",
-        description="Summon Franklin to join Voice Channel for TTS, change language, or disconnect.",
+        description="Summon Franklin for TTS — then change voice or disconnect from the panel.",
     )
-    async def tts(
-        self,
-        ctx: discord.ApplicationContext,
-        action: discord.Option(
-            str,
-            "Action to perform",
-            choices=["leave"],
-            required=False,
-            default=None,
-        ) = None,
-        language: discord.Option(
-            str,
-            "Select narrator voice/language (e.g. Hindi, Japanese, French, Indian English)",
-            autocomplete=_language_autocomplete,
-            required=False,
-            default=None,
-        ) = None,
-    ) -> None:
+    async def tts(self, ctx: discord.ApplicationContext) -> None:
+        """Join the caller's voice channel and hand back a control panel.
+
+        This used to take `action` and `language` options. That meant Discord
+        showed an argument picker before the command would run at all, and the
+        two things people actually want - change my voice, make it leave - were
+        buried behind typing option values. The command now takes nothing: it
+        joins, and Leave / Language are buttons on the response.
+        """
         await ctx.defer(ephemeral=True)
-        guild_id = ctx.guild.id
-
-        # ── 1. LEAVE Action ───────────────────────────────────────────
-        if action == "leave":
-            if guild_id not in self.sessions:
-                await ctx.respond("⚠️ Franklin is not currently active in any Voice Channel.", ephemeral=True)
-                return
-
-            vc_name = self.sessions[guild_id].vc.channel.name if (self.sessions[guild_id].vc and self.sessions[guild_id].vc.channel) else "Voice Channel"
-            await self._stop_session(guild_id)
-
-            embed = discord.Embed(
-                title="🛑  TTS System Deactivated",
-                description=f"Franklin has disconnected from **{vc_name}**.",
-                colour=0xC9A84C,
-            )
-            embed.set_footer(text="The Richmen's Estate · TTS System")
-            await ctx.respond("👋 Franklin has left the Voice Channel and TTS is deactivated.", ephemeral=True)
-            log.info(f"✅ [ACTION] /tts action=leave by @{ctx.author} in guild {ctx.guild.name}")
-            return
-
-        # ── 2. LANGUAGE / DEFAULT JOIN Flow ───────────────────────────
-        if language:
-            voice_code = TTS_LANGUAGES.get(language)
-            if not voice_code:
-                match = next((v for k, v in TTS_LANGUAGES.items() if language.lower() in k.lower()), None)
-                if match:
-                    voice_code = match
-            if voice_code:
-                await self._save_user_voice(ctx.author.id, voice_code)
-
         await self._tts_join_flow(ctx)
 
     async def _tts_join_flow(self, ctx: discord.ApplicationContext) -> None:
@@ -543,23 +750,11 @@ class TTSCog(commands.Cog):
         vc = ctx.guild.voice_client
         if vc and vc.is_connected() and guild_id in self.sessions:
             if vc.channel.id == target_vc.id:
-                curr_voice = next((k for k, v in TTS_LANGUAGES.items() if v == self.user_voices.get(ctx.author.id, DEFAULT_VOICE)), "🇮🇳 Indian English")
-                desc = (
-                    f"Franklin is already active in **{target_vc.name}**! 🔊\n\n"
-                    f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat)*\n"
-                    f"**Your Voice:** {curr_voice} 🎙️\n"
-                    f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in the VC will be spoken)*\n\n"
-                    "• Send messages in this chat to hear them spoken\n"
-                    "• Change your voice with `/tts language:<name>`\n"
-                    "• Disconnect Franklin with `/tts action:leave`"
+                await ctx.respond(
+                    embed=self.tts_panel_embed(ctx.guild, ctx.author),
+                    view=TTSControlView(self, ctx.author.id),
+                    ephemeral=True,
                 )
-                embed = discord.Embed(
-                    title="🎤  TTS System Active",
-                    description=desc,
-                    colour=0xC9A84C,
-                )
-                embed.set_footer(text="The Richmen's Estate · TTS System")
-                await ctx.respond(embed=embed, ephemeral=True)
                 log.info(f"✅ [ACTION] /tts: already active for @{ctx.author} in #{target_vc.name}")
                 return
             else:
@@ -594,22 +789,12 @@ class TTSCog(commands.Cog):
         session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
         self.sessions[guild_id] = session
 
-        user_voice_display = next((k for k, v in TTS_LANGUAGES.items() if v == self.user_voices.get(ctx.author.id, DEFAULT_VOICE)), "🇮🇳 Indian English")
-        embed = discord.Embed(
-            title="🎤  TTS System Active",
-            description=(
-                f"Franklin has joined **{target_vc.name}**! 🔊\n\n"
-                f"**Bound Text Chat:** <#{target_vc.id}> *(Built-in VC Chat Only)*\n"
-                f"**Your Voice:** {user_voice_display} 🎙️\n"
-                f"**Member Filter:** Active 🔒 *(Only messages sent in this VC chat by members currently in **{target_vc.name}** will be spoken)*\n\n"
-                f"• Type in this chat to speak out loud\n"
-                f"• Change your voice anytime with `/tts language:<name>`\n"
-                f"• Disconnect Franklin anytime with `/tts action:leave`"
-            ),
-            colour=0xC9A84C,
+        user_voice_display = voice_display_name(self.user_voices.get(ctx.author.id, DEFAULT_VOICE))
+        await ctx.respond(
+            embed=self.tts_panel_embed(ctx.guild, ctx.author),
+            view=TTSControlView(self, ctx.author.id),
+            ephemeral=True,
         )
-        embed.set_footer(text="The Richmen's Estate · TTS System")
-        await ctx.respond(embed=embed, ephemeral=True)
         log.info(f"✅ [ACTION] /tts join joined #{target_vc.name} for @{ctx.author} (Voice: {user_voice_display})")
 
     # ── Programmatic TTS Control ──────────────────────────────────

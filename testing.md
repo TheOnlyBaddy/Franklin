@@ -575,10 +575,14 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
    * Have a member outside the voice channel send a message in that VC chat.
    * *Expected:* Skipped (only members physically in the VC are vocalized).
 4. **Changing Language / Accent:**
-   * Run `/tts language:<name>`.
-   * Autocomplete search for `Hindi`, `Japanese`, `Spanish`, `British English`, etc.
-   * *Expected:* Voice automatically updates to that language's native female AI voice model with a gold confirmation card.
-5. **Auto-Leave on Empty VC:**
+   * On the `/tts` panel, click **🌐 Language**.
+   * *Expected:* A region picker appears — `🇮🇳 Indian Regional`, `🌍 English Accents`, `🌏 Asian & Middle Eastern`, `🇪🇺 European`. (Discord select menus hold 25 options and there are 34 voices, hence the two steps.)
+   * Pick a region, then a voice (`Hindi`, `Japanese`, `Spanish`, `British English`, …). **⬅️ Back** returns to the panel.
+   * *Expected:* Voice updates to that language's native female AI voice model with a gold confirmation card, and the preference persists across restarts.
+5. **Disconnecting TTS:**
+   * On the `/tts` panel, click **👋 Leave**.
+   * *Expected:* Franklin disconnects and the panel becomes `🛑 TTS System Deactivated` with the buttons removed.
+6. **Auto-Leave on Empty VC:**
    * Disconnect from the Voice Channel so zero human members remain.
    * *Expected:* Franklin instantly cuts off any active speech, empties the pending queue, and cleanly disconnects from the Voice Channel.
 
