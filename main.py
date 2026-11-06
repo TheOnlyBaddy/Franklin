@@ -149,24 +149,27 @@ discord.http.HTTPClient.request = _patched_http_request
 discord.http.HTTPClient.ws_connect = _patched_http_ws_connect
 # ─────────────────────────────────────────────────────────────────────────────
 
-# ── Opt out of DAVE (Discord's end-to-end voice encryption) ─────────────────
-# Every audio path was producing real audio that nobody could hear: ffmpeg
-# delivered frames (TTS logged "spoke 2.9s of audio"), the voice state was
-# clean, the mode was a current AEAD one — and every connection reported
-# dave_protocol=1 with an active session. If that key exchange is off by so
-# much as a transition, we encrypt frames no client can decrypt, and nothing
-# anywhere reports an error. py-cord advertises DAVE purely because davey is
-# importable; telling Discord we support version 0 keeps the normal transport
-# encryption (aead_xchacha20_poly1305_rtpsize) that worked for years.
-# Set ENABLE_DAVE=true to put it back once py-cord's DAVE support is trusted.
-if _os.getenv("ENABLE_DAVE", "false").lower() not in ("true", "1", "yes"):
-    try:
-        import discord.voice.state as _voice_state
-
-        _voice_state.DAVE_PROTOCOL_VERSION = 0
-        logging.getLogger("architect").debug("DAVE voice encryption disabled (ENABLE_DAVE not set).")
-    except Exception as _dave_err:
-        logging.getLogger("architect").warning(f"Could not disable DAVE voice encryption: {_dave_err}")
+# ── DAVE (Discord's end-to-end voice encryption) is MANDATORY ───────────────
+# Do not disable it, and do not add a switch to disable it.
+#
+# Discord began enforcing DAVE on all non-stage voice calls on 2026-03-02. A
+# client that advertises max_dave_protocol_version = 0 is refused: the voice
+# gateway closes the socket immediately with close code 4017 ("E2EE/DAVE
+# protocol required"). py-cord 2.8.1 does not special-case 4017 the way it
+# does 4014/4015/4022, so it simply retries forever, which surfaces as a 20s
+# asyncio.TimeoutError out of VoiceChannel.connect() with no stated reason.
+#
+# This file previously forced DAVE_PROTOCOL_VERSION = 0, on the theory that a
+# bad DAVE key exchange was encrypting audio nobody could decrypt. That was
+# wrong, and it was the direct cause of every radio station, /play and TTS
+# going silent: advertising version 0 is exactly what Discord rejects.
+# Observed in production as an unbroken stream of 4017 closes, and confirmed
+# from a clean host - with DAVE left enabled the same code negotiates
+# dave_protocol=1 and streams a full 8s tone with audio audible.
+#
+# py-cord advertises DAVE only when the `davey` package is importable, so
+# "supporting DAVE" here means keeping davey installed and on a version
+# py-cord drives correctly. requirements.txt pins that; see the note there.
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Custom exception for channel-specific command restrictions
@@ -1095,14 +1098,42 @@ async def main() -> None:
 
         _opus_ok = discord.opus.is_loaded() or discord.opus._load_default()
         _opus_path = ctypes.util.find_library("opus") or "bundled/none"
+        # DAVE is mandatory for non-stage voice since 2026-03-02; a client that
+        # advertises version 0 is rejected with close code 4017. py-cord only
+        # advertises DAVE when `davey` imports, so a missing or wrong-version
+        # davey means every voice connect dies, and py-cord reports it merely
+        # as a 20s TimeoutError. Say so loudly here instead.
+        _dave_fatal = ""
         try:
             import davey as _davey
             _davey_ver = getattr(_davey, "__version__", "unknown")
-            _dave_warn = "" if _davey_ver.startswith("0.1.") else "  ⚠️  UNSUPPORTED by py-cord 2.8 — expect silent audio!"
+            if not _davey_ver.startswith("0.1."):
+                _dave_fatal = (
+                    f"davey {_davey_ver} is outside the 0.1.x line py-cord 2.8 can drive"
+                )
+        except Exception as _davey_err:
+            _davey_ver = "NOT INSTALLED"
+            _dave_fatal = f"davey is not importable ({_davey_err})"
+
+        try:
+            import discord.voice.state as _vs_probe
+            _adv_dave = getattr(_vs_probe, "DAVE_PROTOCOL_VERSION", "?")
         except Exception:
-            _davey_ver = "not installed (DAVE disabled, plain voice)"
-            _dave_warn = ""
-        log.info(f"  🔊  Voice Stack    : opus={'loaded' if _opus_ok else 'MISSING — PCM audio will fail!'} ({_opus_path}) · davey={_davey_ver}{_dave_warn}")
+            _adv_dave = "?"
+        if _adv_dave == 0:
+            _dave_fatal = "DAVE_PROTOCOL_VERSION is 0 — something in this process disabled DAVE"
+
+        log.info(
+            f"  🔊  Voice Stack    : opus={'loaded' if _opus_ok else 'MISSING — PCM audio will fail!'} "
+            f"({_opus_path}) · davey={_davey_ver} · DAVE advertised=v{_adv_dave}"
+        )
+        if _dave_fatal:
+            log.error(
+                f"  ❌  Voice Stack    : {_dave_fatal}. Discord has required DAVE for "
+                f"non-stage voice since 2026-03-02 and will reject every voice connection "
+                f"with close code 4017, which py-cord surfaces only as a 20s TimeoutError. "
+                f"All radio stations, /play and TTS will be completely silent until this is fixed."
+            )
     except Exception as _voice_probe_err:
         log.warning(f"  ⚠️  Voice Stack    : probe failed — {_voice_probe_err}")
 
