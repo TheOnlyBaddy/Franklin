@@ -442,7 +442,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 
 ## MODULE 15 — YouTube Spotlight
 
-**Commands Tested:** `/spotlight list`, `/spotlight check`, `/spotlight add`, `/spotlight remove`
+**Commands Tested:** `/spotlight list`, `/spotlight check`, `/spotlight add`, `/spotlight remove`, `/spotlight broadcast`
 
 1. **Spotlight Showcase Menu:**
    ```text
@@ -463,6 +463,31 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
    /spotlight check
    ```
    * *Expected:* Triggers an immediate scrape check of all Spotlight creator feeds.
+4. **Broadcast Alert Diagnostics:**
+   ```text
+   /spotlight broadcast
+   ```
+   * *Expected:* A per-gate report. Every line should be a green tick: alerts
+     channel resolved to `#broadcast-alerts`, channel visible, bot able to post
+     embeds, Estate guild cached, YouTube Data API key present, seeding
+     complete, and both loops running. Underneath, each creator shows their
+     current YouTube state (`LIVE` / `not live` / `unknown`), whether they are
+     in a voice channel, and whether a stream is being tracked.
+   * A red cross on **Alerts channel** means `#broadcast-alerts` is missing or
+     renamed — the bot resolves it by name, or from `CHANNEL_BROADCAST_ALERTS`.
+   * A `❔ unknown` YouTube state means the live check could not be completed.
+     This is deliberately *not* treated as "stream ended", so an existing alert
+     is held rather than deleted.
+5. **Live Broadcast Alert (end to end):**
+   * A real alert needs both halves at once: a tracked creator **live on
+     YouTube** *and* **inside an Estate voice channel**. There is no way to
+     fake the first half, so test it during an actual stream.
+   * While a creator is live, join a voice channel as that creator and run
+     `/spotlight broadcast` — their row should read `🔴 LIVE · in voice: …`,
+     and within 15s an **ON AIR** embed should post to `#broadcast-alerts`.
+   * Leave the voice channel: the embed should transition to **STREAM OFFLINE**.
+   * If no alert appears, the log now says why — look for
+     `📡 Broadcast alert for <name> not sent — <reason>`.
 
 ---
 

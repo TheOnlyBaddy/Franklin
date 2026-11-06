@@ -129,6 +129,13 @@ sync_youtube_creators()
 RSS_BASE      = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
 POLL_INTERVAL = 1  # minutes
 
+# How often the VC scanner is allowed to re-ask YouTube whether a tracked stream
+# is still live. The scanner itself ticks every 15s for voice-channel presence;
+# this throttle keeps the YouTube traffic (and API quota) sane.
+LIVE_RECHECK_SECONDS = 120
+# Consecutive "not live" answers needed before a broadcast alert is taken down.
+NOT_LIVE_STRIKES_TO_END = 2
+
 
 async def fetch_youtube_channel_stats(session: aiohttp.ClientSession, channel_id: str) -> dict:
     url = f"https://www.youtube.com/channel/{channel_id}"
@@ -303,6 +310,76 @@ async def is_video_actively_live(session: aiohttp.ClientSession, video_id: str) 
     return False
 
 
+# ── Liveness results ─────────────────────────────────────────────
+# Three states, not two. UNKNOWN means "could not determine right now" and must
+# NEVER be treated as "the stream ended": the VC scanner tears a broadcast alert
+# down when it believes a stream is over, so collapsing UNKNOWN into NOT_LIVE
+# means one timeout or one bot-check page from YouTube silently deletes a live
+# alert. That is exactly how this feature used to fail.
+LIVE_YES = "live"
+LIVE_NO = "not_live"
+LIVE_UNKNOWN = "unknown"
+
+
+async def api_live_status(session: aiohttp.ClientSession, video_id: str) -> str:
+    """Authoritative live check via the YouTube Data API (1 quota unit).
+
+    Preferred over scraping the watch page: the API answers from Google's own
+    index, so it does not care that we are calling from a datacenter IP, and it
+    cannot be fooled by a consent wall or a bot-check interstitial.
+    """
+    if not video_id or not YouTube.API_KEY:
+        return LIVE_UNKNOWN
+    try:
+        async with session.get(
+            "https://www.googleapis.com/youtube/v3/videos",
+            params={"part": "snippet,liveStreamingDetails", "id": video_id, "key": YouTube.API_KEY},
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as resp:
+            if resp.status != 200:
+                log.debug(f"YouTube API live check returned {resp.status} for {video_id}; status unknown.")
+                return LIVE_UNKNOWN
+            data = await resp.json()
+    except Exception as e:
+        log.debug(f"YouTube API live check unavailable for {video_id} ({type(e).__name__}: {e}); status unknown.")
+        return LIVE_UNKNOWN
+
+    items = data.get("items") or []
+    if not items:
+        # The API answered and the video is not there: deleted, private or bad id.
+        return LIVE_NO
+
+    item = items[0]
+    lsd = item.get("liveStreamingDetails") or {}
+    broadcast = (item.get("snippet") or {}).get("liveBroadcastContent") or "none"
+
+    if lsd.get("actualEndTime"):
+        return LIVE_NO
+    if broadcast == "live":
+        return LIVE_YES
+    if broadcast == "upcoming":
+        return LIVE_NO
+    if lsd.get("actualStartTime"):
+        return LIVE_YES
+    return LIVE_NO
+
+
+async def resolve_live_status(session: aiohttp.ClientSession, video_id: str) -> str:
+    """Live status of a video, API first and watch-page scrape second."""
+    status = await api_live_status(session, video_id)
+    if status != LIVE_UNKNOWN:
+        return status
+    # No API key, or the API was unreachable. Fall back to the scraper, but note
+    # that it cannot tell "ended" from "could not read the page" — it returns
+    # False for both — so a False here only ever means UNKNOWN.
+    try:
+        if await is_video_actively_live(session, video_id):
+            return LIVE_YES
+    except Exception as e:
+        log.debug(f"Watch-page live fallback failed for {video_id}: {e}")
+    return LIVE_UNKNOWN
+
+
 async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_id: str) -> str:
     media = entry.get("media_group", {})
     duration = ""
@@ -310,6 +387,13 @@ async def detect_video_type(session: aiohttp.ClientSession, entry: dict, video_i
         duration = str(media.get("media_content", [{}])[0].get("duration", ""))
     if duration and duration.isdigit() and int(duration) <= 60:
         return "short"
+
+    # Ask the Data API first. It is authoritative about live status, so a live
+    # broadcast is recognised even when the watch-page scrape below would be
+    # served a consent wall and fall through to "video".
+    if video_id and YouTube.API_KEY:
+        if await api_live_status(session, video_id) == LIVE_YES:
+            return "live"
 
     if video_id:
         url = f"https://www.youtube.com/watch?v={video_id}"
@@ -599,6 +683,9 @@ class YouTubeCog(commands.Cog):
         self._seeding_complete: bool = False
         self._active_live_alerts: dict[str, dict] = {}
         self._active_live_streams: dict[str, dict] = {}
+        # Why each creator's broadcast alert is currently not being dispatched.
+        # Used to log a blocked dispatch once instead of every 15s tick.
+        self._dispatch_block_reasons: dict[str, str] = {}
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -925,6 +1012,7 @@ class YouTubeCog(commands.Cog):
                 stats = creator_stats.get(name, {"avatar": None, "subscribers": "N/A", "videos": "N/A"})
                 avatar = stats.get("avatar") or (old_embed.thumbnail.url if old_embed.thumbnail else None)
                 subs = stats.get("subscribers", "N/A")
+                vids = stats.get("videos", "N/A")
                 ch_id = discord_ch_id or getattr(YouTube, f"DISCORD_{name.upper()}", 0)
                 if not ch_id and target_channel and target_channel.guild:
                     g = target_channel.guild
@@ -1027,31 +1115,61 @@ class YouTubeCog(commands.Cog):
         vc = self._get_streamer_vc(guild, creator_name)
         return vc is not None and len(vc.members) > 0
 
+    def _dispatch_blocked(self, creator_name: str, reason: str) -> bool:
+        """Record and return the reason a broadcast alert was not dispatched.
+
+        Every one of these conditions used to be a bare `return False`. The VC
+        scanner calls the dispatcher every 15 seconds, so a feature that stopped
+        at any of them produced no log output whatsoever and looked like it
+        simply did not exist. Logged once per reason-change so a stream waiting
+        for its host to join voice does not write four lines a minute.
+        """
+        if self._dispatch_block_reasons.get(creator_name) != reason:
+            self._dispatch_block_reasons[creator_name] = reason
+            log.info(f"📡 Broadcast alert for {creator_name} not sent — {reason}")
+        return False
+
     async def _dispatch_broadcast_alert(self, creator_name: str, guild: discord.Guild | None = None) -> bool:
         """Check if a live creator is in a VC in The Richmen's Estate and dispatch the Broadcast Alert to #broadcast-alerts."""
         stream_info = self._active_live_streams.get(creator_name)
         if not stream_info:
-            return False
+            return self._dispatch_blocked(creator_name, "no live stream is being tracked for this creator")
 
         if stream_info.get("posted_broadcast"):
-            return False
+            return False  # already on air; not a failure, nothing to report
 
         broadcast_ch_id = Channels.BROADCAST_ALERTS
         if not broadcast_ch_id:
-            return False
+            return self._dispatch_blocked(
+                creator_name,
+                "Channels.BROADCAST_ALERTS is not set — create a #broadcast-alerts "
+                "channel or set CHANNEL_BROADCAST_ALERTS in the environment",
+            )
 
         broadcast_ch = self.bot.get_channel(broadcast_ch_id)
         if not broadcast_ch:
-            return False
+            return self._dispatch_blocked(
+                creator_name,
+                f"the alerts channel {broadcast_ch_id} is not in the bot's cache "
+                f"(wrong id, or the bot cannot see that channel)",
+            )
 
         # Strictly enforce The Richmen's Estate guild only
-        estate_guild = self.bot.get_guild(config.GUILD_ID) or (broadcast_ch.guild if broadcast_ch.guild.id == config.GUILD_ID else None)
+        estate_guild = self.bot.get_guild(config.GUILD_ID) or (
+            broadcast_ch.guild if broadcast_ch.guild.id == config.GUILD_ID else None
+        )
         if not estate_guild:
-            return False
+            return self._dispatch_blocked(
+                creator_name, f"the Estate guild {config.GUILD_ID} is not in the bot's cache"
+            )
 
         streamer_vc = self._get_streamer_vc(estate_guild, creator_name)
         if not streamer_vc:
-            return False
+            return self._dispatch_blocked(
+                creator_name,
+                "the streamer is live on YouTube but is not in any Estate voice "
+                "channel yet — the alert will fire as soon as they join",
+            )
 
         try:
             b_embed = build_broadcast_alert_embed(
@@ -1088,6 +1206,7 @@ class YouTubeCog(commands.Cog):
                 "thumbnail_url": stream_info.get("thumbnail_url", ""),
                 "vc_channel_id": streamer_vc.id,
             }
+            self._dispatch_block_reasons.pop(creator_name, None)
             log.info(f"📡  Live broadcast alert dispatched for {creator_name} in #{streamer_vc.name} to #{broadcast_ch.name}")
             return True
         except Exception as b_err:
@@ -1100,14 +1219,40 @@ class YouTubeCog(commands.Cog):
         if not self._active_live_streams:
             return
         estate_guild = self.bot.get_guild(config.GUILD_ID)
+        now = datetime.now(timezone.utc)
         async with aiohttp.ClientSession() as session:
             for creator_name, stream_info in list(self._active_live_streams.items()):
-                # 1. Periodically verify if the stream is still actively live on YouTube
+                # 1. Re-verify the stream is still live on YouTube — but throttled.
+                #    This loop runs every 15s because VC presence has to be picked
+                #    up quickly, and that check is free (it reads the local member
+                #    cache). Asking YouTube is not free: at 15s it burns ~5.7k API
+                #    quota units a day per live creator and, when falling back to
+                #    the scraper, looks enough like a bot to get served a captcha.
                 video_id = stream_info.get("video_id")
-                is_live = await is_video_actively_live(session, video_id)
-                if not is_live:
-                    await self._end_live_stream(creator_name)
-                    continue
+                last_check = stream_info.get("last_live_check")
+                due = last_check is None or (now - last_check).total_seconds() >= LIVE_RECHECK_SECONDS
+                if due:
+                    stream_info["last_live_check"] = now
+                    status = await resolve_live_status(session, video_id)
+                    if status == LIVE_NO:
+                        # Require consecutive confirmations before tearing the alert
+                        # down, so one bad answer cannot delete a live broadcast.
+                        strikes = stream_info.get("not_live_strikes", 0) + 1
+                        stream_info["not_live_strikes"] = strikes
+                        if strikes >= NOT_LIVE_STRIKES_TO_END:
+                            await self._end_live_stream(creator_name)
+                            continue
+                        log.info(
+                            f"📡 {creator_name} reported not-live "
+                            f"({strikes}/{NOT_LIVE_STRIKES_TO_END}) — holding the alert until confirmed."
+                        )
+                    elif status == LIVE_YES:
+                        stream_info["not_live_strikes"] = 0
+                    else:
+                        log.debug(
+                            f"Live status for {creator_name} ({video_id}) is UNKNOWN — "
+                            f"keeping the broadcast alert up."
+                        )
 
                 # 2. If already posted, check if streamer is still in VC
                 if stream_info.get("posted_broadcast"):
@@ -1351,6 +1496,120 @@ class YouTubeCog(commands.Cog):
             description="\n".join(results),
             colour=0xC9A84C,
             timestamp=datetime.now(timezone.utc),
+        )
+        embed.set_footer(text="The Richmen's · Spotlight")
+        await ctx.respond(embed=embed, ephemeral=True)
+
+    # ── /spotlight broadcast ──────────────────────────────────
+
+    @spotlight_group.command(
+        name="broadcast",
+        description="Diagnose the live broadcast alert pipeline. Staff only.",
+    )
+    @is_staff()
+    async def broadcast_diag(self, ctx: discord.ApplicationContext) -> None:
+        """Walk every gate a broadcast alert has to pass and report which one blocks.
+
+        A broadcast alert needs a creator to be live on YouTube *and* sitting in
+        an Estate voice channel at the same time, so there is no way to sit and
+        watch it work. This reports the state of each precondition instead.
+        """
+        await ctx.defer(ephemeral=True)
+
+        checks: list[str] = []
+
+        ch_id = Channels.BROADCAST_ALERTS
+        checks.append(
+            f"{'✅' if ch_id else '❌'} **Alerts channel** — "
+            + (f"<#{ch_id}>" if ch_id else "not resolved; create `#broadcast-alerts` or set `CHANNEL_BROADCAST_ALERTS`")
+        )
+
+        broadcast_ch = self.bot.get_channel(ch_id) if ch_id else None
+        if ch_id:
+            checks.append(
+                f"{'✅' if broadcast_ch else '❌'} **Channel visible to the bot** — "
+                + (f"`#{broadcast_ch.name}`" if broadcast_ch else "not in cache")
+            )
+        if broadcast_ch is not None and getattr(broadcast_ch, "guild", None) is not None:
+            me = broadcast_ch.guild.me
+            perms = broadcast_ch.permissions_for(me) if me else None
+            if perms is not None:
+                can_post = perms.send_messages and perms.embed_links
+                checks.append(
+                    f"{'✅' if can_post else '❌'} **Can post there** — "
+                    f"send_messages={perms.send_messages}, embed_links={perms.embed_links}"
+                )
+
+        estate_guild = self.bot.get_guild(config.GUILD_ID)
+        checks.append(
+            f"{'✅' if estate_guild else '❌'} **Estate guild cached** — "
+            + (estate_guild.name if estate_guild else str(config.GUILD_ID))
+        )
+        checks.append(
+            f"{'✅' if YouTube.API_KEY else '⚠️'} **YouTube Data API key** — "
+            + ("present (authoritative live checks)" if YouTube.API_KEY
+               else "missing; falls back to scraping the watch page, which is unreliable from a datacenter IP")
+        )
+        checks.append(
+            f"{'✅' if self._seeding_complete else '⏳'} **Feed seeding complete**"
+        )
+        checks.append(
+            f"{'✅' if self.broadcast_vc_scanner.is_running() else '❌'} **VC scanner loop running** "
+            f"(every 15s)"
+        )
+        checks.append(
+            f"{'✅' if self.youtube_poll.is_running() else '❌'} **Feed poll loop running** "
+            f"(every {POLL_INTERVAL}m)"
+        )
+
+        creator_lines: list[str] = []
+        async with aiohttp.ClientSession() as session:
+            for yt_id, name, _ in CREATORS:
+                try:
+                    entries = await self._fetch_latest_videos(session, yt_id)
+                except Exception as e:
+                    creator_lines.append(f"• **{name}** — feed error: `{str(e)[:40]}`")
+                    continue
+                if not entries:
+                    creator_lines.append(f"• **{name}** — feed returned nothing")
+                    continue
+
+                vid = entries[0].get("yt_videoid", "")
+                status = await resolve_live_status(session, vid)
+                badge = {LIVE_YES: "🔴 LIVE", LIVE_NO: "⚪ not live", LIVE_UNKNOWN: "❔ unknown"}[status]
+
+                vc = self._get_streamer_vc(estate_guild, name) if estate_guild else None
+                tracked = name in self._active_live_streams
+                posted = bool((self._active_live_streams.get(name) or {}).get("posted_broadcast"))
+
+                creator_lines.append(
+                    f"• **{name}** — {badge} · in voice: "
+                    + (vc.mention if vc else "no")
+                    + f" · tracked: {'yes' if tracked else 'no'}"
+                    + (" · **on air**" if posted else "")
+                )
+                blocked = self._dispatch_block_reasons.get(name)
+                if blocked and not posted:
+                    creator_lines.append(f"  ↳ blocked: {blocked}")
+                await asyncio.sleep(0.2)
+
+        embed = discord.Embed(
+            title="📡  Broadcast Alert Diagnostics",
+            description="\n".join(checks),
+            colour=0xC9A84C,
+            timestamp=datetime.now(timezone.utc),
+        )
+        detail = "\n".join(creator_lines) or "No creators configured."
+        embed.add_field(name="🎬  Creators", value=detail[:1024], inline=False)
+        embed.add_field(
+            name="ℹ️  How an alert fires",
+            value=(
+                "A creator must be **live on YouTube** *and* **inside an Estate "
+                "voice channel** at the same time. When both are true the alert "
+                f"posts to {f'<#{ch_id}>' if ch_id else 'the alerts channel'} "
+                "within 15 seconds."
+            ),
+            inline=False,
         )
         embed.set_footer(text="The Richmen's · Spotlight")
         await ctx.respond(embed=embed, ephemeral=True)
