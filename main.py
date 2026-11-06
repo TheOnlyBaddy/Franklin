@@ -246,12 +246,13 @@ def setup_logging() -> None:
                 "PyNaCl",
                 "Identifying ourselves:",
                 "Socket reader voice-socket-event-reader",
-                "Terminating voice handshake",
+                # "Terminating voice handshake" / "Voice handshake complete" are NOT
+                # suppressed: the stations sit in a 20s connect-timeout loop and these
+                # lines are the only way to see which step of the handshake dies.
                 "has connected to Gateway",
                 "connected to Gateway:",
                 "logging in using static token",
                 "has sent the IDENTIFY payload",
-                "Voice handshake complete",
                 "Shard ID None has",
                 "Session ID:",
                 "Resuming session",
@@ -1037,6 +1038,42 @@ async def main() -> None:
         log.info(f"  🔊  Voice Stack    : opus={'loaded' if _opus_ok else 'MISSING — PCM audio will fail!'} ({_opus_path}) · davey={_davey_ver}{_dave_warn}")
     except Exception as _voice_probe_err:
         log.warning(f"  ⚠️  Voice Stack    : probe failed — {_voice_probe_err}")
+
+    # ── UDP reachability probe ────────────────────────────────────────────────
+    # Discord voice runs its media over UDP and does a UDP round-trip ("IP
+    # discovery") during the handshake. A host that allows TCP but drops UDP
+    # gets a perfectly healthy gateway, a voice handshake that times out after
+    # 20s, and no audio — with nothing in the logs naming UDP as the cause.
+    # A STUN binding request is the cheapest honest test of that path.
+    def _probe_udp() -> None:
+        import socket as _socket
+        import struct as _struct
+
+        req = _struct.pack(">HHI12s", 0x0001, 0x0000, 0x2112A442, os.urandom(12))
+        for host, port in (("stun.l.google.com", 19302), ("stun1.l.google.com", 19302)):
+            sock = None
+            try:
+                sock = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
+                sock.settimeout(6.0)
+                sock.sendto(req, (host, port))
+                data, _ = sock.recvfrom(1024)
+                if len(data) >= 20 and _struct.unpack(">H", data[:2])[0] == 0x0101:
+                    log.info(f"  📡  UDP Egress     : OK — STUN round-trip to {host} succeeded ({len(data)}B). Voice media can flow.")
+                    return
+                log.warning(f"  ⚠️  UDP Egress     : {host} replied with an unexpected packet ({len(data)}B).")
+                return
+            except Exception as udp_err:
+                log.warning(f"  ⚠️  UDP Egress     : no STUN reply from {host}:{port} — {type(udp_err).__name__}: {udp_err}")
+            finally:
+                if sock is not None:
+                    sock.close()
+        log.error(
+            "  ❌  UDP Egress     : NO UDP round-trip from this host. Discord voice cannot work here — "
+            "the voice handshake will time out and every track will be silent, whatever the bot code does."
+        )
+
+    # Blocking sockets, so keep it off the event loop.
+    asyncio.create_task(asyncio.to_thread(_probe_udp))
 
     bot = ArchitectBot()
 
