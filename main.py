@@ -532,6 +532,7 @@ COGS = [
     "cogs.channel_guide",
     "cogs.channel_guard",
     "cogs.setups",
+    "cogs.festivals",
 ]
 
 COG_LABELS = {
@@ -567,6 +568,7 @@ COG_LABELS = {
     "cogs.channel_guide": ("🗺️ ", "Channel Guide"),
     "cogs.channel_guard": ("🛡️", "Channel Guard"),
     "cogs.setups":        ("🖥️", "Setup Lounge"),
+    "cogs.festivals":     ("🎉", "Festivals & Holidays"),
 }
 
 
