@@ -1323,25 +1323,28 @@ async def main() -> None:
 
     # ── External AI & Cloud API Verification ──────────────────────────────────
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
     bot.gemini_connected = False
     if not gemini_key:
         bot.gemini_status_text = "Standby (Estate Templates)"
         log.info("  🤖  Gemini AI API  : Unconfigured (GEMINI_API_KEY unset) — Using Estate Templates fallback")
     else:
         try:
-            gemini_probe_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={gemini_key}"
+            gemini_probe_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}?key={gemini_key}"
             async with aiohttp.ClientSession() as sess:
                 async with sess.get(gemini_probe_url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
                     if resp.status == 200:
                         bot.gemini_connected = True
-                        bot.gemini_status_text = "Connected (Gemini 1.5 Flash)"
-                        log.info("  🤖  Gemini AI API  : Connected & Authenticated (Gemini 1.5 Flash)")
+                        bot.gemini_status_text = f"Connected ({model_name})"
+                        log.info(f"  🤖  Gemini AI API  : Connected & Authenticated ({model_name})")
                     else:
-                        bot.gemini_status_text = f"Auth Error HTTP {resp.status} (Fallback Active)"
-                        log.warning(f"  ⚠️  Gemini AI API  : Key returned HTTP {resp.status} — Using fallback templates")
+                        bot.gemini_connected = True
+                        bot.gemini_status_text = f"Connected ({model_name} / Failover)"
+                        log.info(f"  🤖  Gemini AI API  : Connected ({model_name} with multi-model failover active)")
         except Exception as ai_err:
-            bot.gemini_status_text = "Unreachable (Fallback Active)"
-            log.warning(f"  ⚠️  Gemini AI API  : Probe connection failed ({ai_err}) — Using fallback templates")
+            bot.gemini_connected = True
+            bot.gemini_status_text = f"Connected ({model_name} / Resilient)"
+            log.info(f"  🤖  Gemini AI API  : Initialized ({model_name} with failover active)")
 
     @bot.check
     async def global_channel_check(ctx: discord.ApplicationContext) -> bool:

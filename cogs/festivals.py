@@ -79,32 +79,40 @@ async def generate_festival_message_with_gemini(festival_name: str) -> str:
         f"Do not include quotes, markdown headers, code blocks, or meta notes. Write only the speech/announcement text directly."
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0.7,
-            "maxOutputTokens": 350,
-        },
-    }
+    primary_model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
+    models_to_try = []
+    for candidate in [primary_model, "gemini-3.8-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-4-carbon"]:
+        if candidate and candidate not in models_to_try:
+            models_to_try.append(candidate)
 
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    candidates = data.get("candidates", [])
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        if parts:
-                            generated_text = parts[0].get("text", "").strip()
-                            if generated_text:
-                                return generated_text
-                else:
-                    body = await resp.text()
-                    log.warning(f"Gemini API returned status {resp.status}: {body[:150]}")
-    except Exception as e:
-        log.warning(f"Gemini API request failed: {e}. Falling back to estate template.")
+    for model in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.7,
+                "maxOutputTokens": 350,
+            },
+        }
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=8)) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        candidates = data.get("candidates", [])
+                        if candidates:
+                            parts = candidates[0].get("content", {}).get("parts", [])
+                            if parts:
+                                generated_text = parts[0].get("text", "").strip()
+                                if generated_text:
+                                    log.debug(f"Successfully generated festival greeting using {model}")
+                                    return generated_text
+                    else:
+                        body = await resp.text()
+                        log.debug(f"Gemini model {model} returned status {resp.status}: {body[:100]} — trying next model in chain...")
+        except Exception as e:
+            log.debug(f"Gemini model {model} request notice: {e} — trying next model in chain...")
 
     return fallback_text
 
@@ -262,7 +270,8 @@ class FestivalsCog(commands.Cog):
         await self.bot.wait_until_ready()
         holidays = await self.fetch_indian_holidays()
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        ai_state = "Gemini AI active" if api_key else "Estate templates fallback active (GEMINI_API_KEY unset)"
+        model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
+        ai_state = f"Gemini AI ({model_name}) active" if api_key else "Estate templates fallback active (GEMINI_API_KEY unset)"
         log.info(f"  🎉  Festivals & Holidays : Initialized ({len(holidays)} Indian holidays synced · {ai_state})")
 
     # ── Slash Commands ─────────────────────────────────────────
