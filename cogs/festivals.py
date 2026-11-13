@@ -260,6 +260,10 @@ class FestivalsCog(commands.Cog):
     @daily_festival_loop.before_loop
     async def before_daily_festival_loop(self):
         await self.bot.wait_until_ready()
+        holidays = await self.fetch_indian_holidays()
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        ai_state = "Gemini AI active" if api_key else "Estate templates fallback active (GEMINI_API_KEY unset)"
+        log.info(f"  🎉  Festivals & Holidays : Initialized ({len(holidays)} Indian holidays synced · {ai_state})")
 
     # ── Slash Commands ─────────────────────────────────────────
 

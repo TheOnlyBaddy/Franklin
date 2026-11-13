@@ -632,11 +632,20 @@ class ArchitectBot(discord.Bot):
             except Exception as e:
                 log.warning(f"  ⚠️  Discovery      : Could not sync YouTube creators — {e}")
 
+        failed_cogs = getattr(self, "_failed_cogs", [])
+        if not failed_cogs:
+            cogs_banner_text = f"All {len(self.cogs)} Cogs Loaded (100% OK)"
+        else:
+            cogs_banner_text = f"⚠️ {len(self.cogs)} Loaded ({len(failed_cogs)} Failed)"
+
+        ai_banner_text = getattr(self, "gemini_status_text", "Standby (Estate Templates)")
+
         render_banner(["🟢  ESTATE MASTER CONTROLLER — ONLINE  🟢"], [
             ("🎩  Architect   ", f"Franklin ({self.user})"),
             ("🏛️   Domain      ", "The Richmen's Estate"),
             ("🖥️   Host Node   ", f"{host_emoji} {display_name}"),
-            ("🧩  Capabilities", f"{len(self.cogs)} Modules Active & Integrated"),
+            ("🧩  Architecture", cogs_banner_text),
+            ("🤖  AI Engine   ", ai_banner_text),
             ("📜  Commands    ", "94 Application Commands Synced"),
             ("🕐  Synchronized", now),
             ("📊  Audit Stream", "Live Command & Staff Action Logging")
@@ -729,13 +738,22 @@ class ArchitectBot(discord.Bot):
                         import database.failover as failover
                         host_emoji, display_name = failover.get_instance_display()
 
+                        ai_log_text = getattr(self, "gemini_status_text", "Standby (Estate Templates)")
+                        failed_list = getattr(self, "_failed_cogs", [])
+                        cogs_log_text = (
+                            f"All {len(self.cogs)} loaded successfully 🟢"
+                            if not failed_list
+                            else f"⚠️ {len(self.cogs)} loaded ({len(failed_list)} failed)"
+                        )
+
                         log_embed = discord.Embed(
                             title="🤖  System Boot Successful  ⚙️",
                             description=(
                                 f"**Status:** Online & Fully Operational 🟢\n"
                                 f"**Guild:** The Richmen's Estate 🏛️\n"
                                 f"**Boot Time:** <t:{now_timestamp}:F> (<t:{now_timestamp}:R>) 📅\n"
-                                f"**Cogs Active:** {len(self.cogs)} loaded successfully 🧩\n"
+                                f"**Cogs Status:** {cogs_log_text} 🧩\n"
+                                f"**Gemini AI API:** {ai_log_text} 🤖\n"
                                 f"**Hosting Server:** {host_emoji} {display_name}"
                             ),
                             colour=0xC9A84C,
@@ -1303,6 +1321,28 @@ async def main() -> None:
                 log.critical(f"  ❌  Database       : Connection failed after {max_db_attempts} attempts — {e}")
                 sys.exit(1)
 
+    # ── External AI & Cloud API Verification ──────────────────────────────────
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    bot.gemini_connected = False
+    if not gemini_key:
+        bot.gemini_status_text = "Standby (Estate Templates)"
+        log.info("  🤖  Gemini AI API  : Unconfigured (GEMINI_API_KEY unset) — Using Estate Templates fallback")
+    else:
+        try:
+            gemini_probe_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={gemini_key}"
+            async with aiohttp.ClientSession() as sess:
+                async with sess.get(gemini_probe_url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                    if resp.status == 200:
+                        bot.gemini_connected = True
+                        bot.gemini_status_text = "Connected (Gemini 1.5 Flash)"
+                        log.info("  🤖  Gemini AI API  : Connected & Authenticated (Gemini 1.5 Flash)")
+                    else:
+                        bot.gemini_status_text = f"Auth Error HTTP {resp.status} (Fallback Active)"
+                        log.warning(f"  ⚠️  Gemini AI API  : Key returned HTTP {resp.status} — Using fallback templates")
+        except Exception as ai_err:
+            bot.gemini_status_text = "Unreachable (Fallback Active)"
+            log.warning(f"  ⚠️  Gemini AI API  : Probe connection failed ({ai_err}) — Using fallback templates")
+
     @bot.check
     async def global_channel_check(ctx: discord.ApplicationContext) -> bool:
         # Strictly block all commands in auxiliary servers (Silent DM Relay Mode)
@@ -1437,10 +1477,14 @@ async def main() -> None:
             traceback.print_exc()
             failed.append(cog_path)
 
+    bot._failed_cogs = failed
+    bot._loaded_cogs = loaded
+
     if failed:
-        log.warning(f"  ⚠️  Architecture   : {len(failed)} module(s) failed to load: {failed}")
+        log.error(f"  ❌  Architecture   : ⚠️ {len(failed)} of {len(COGS)} module(s) failed to load: {', '.join(failed)}")
     else:
-        log.info(f"  🧩  Architecture   : All {len(loaded)} Estate Modules Loaded")
+        total_cogs = len(bot.cogs)
+        log.info(f"  🧩  Architecture   : All {len(loaded)}/{len(COGS)} Estate Modules Loaded ({total_cogs}/{total_cogs} Cogs Active — 100% Operational)")
 
     log.info("  🚀  Discord Sync   : Connecting Franklin to Estate Gateway...")
 
