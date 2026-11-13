@@ -583,9 +583,50 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                     await record_host_telemetry("ACTIVE")
                     return True, False  # resuming our own previous session — no collision
 
-                # Case 2: Any existing leader is currently active and healthy (< 15s) — stand by
+                # Case 2: Any existing leader is currently active and healthy (< 15s) — stand by or suspend
                 # To prevent destructive flapping, never preempt a healthy running leader!
                 if time_diff < 15:
+                    # Check if the active leader is within its 1-hour prewarm window before quota exhaustion
+                    import config
+                    configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
+                    prewarm_sec, handover_sec = get_quota_thresholds(lock.leader_name, configured_apps, now_utc)
+
+                    leader_tel_res = await session.execute(
+                        select(HostTelemetry).where(HostTelemetry.instance_name == lock.leader_name)
+                    )
+                    leader_tel = leader_tel_res.scalar_one_or_none()
+                    is_prewarm = bool(leader_tel and leader_tel.seconds_this_month >= prewarm_sec)
+
+                    if is_prewarm:
+                        # Leader is within 1 hour of quota exhaustion — stay awake in standby to take over smoothly
+                        log.info(
+                            f"⏳ [Prewarm Standby] Leader '{lock.leader_name}' reached prewarm window ({leader_tel.seconds_this_month // 3600}h). "
+                            f"'{instance_name}' standing by for upcoming handover in < 1h..."
+                        )
+                        await record_host_telemetry("STANDBY")
+                        await asyncio.sleep(5)
+                        continue
+
+                    # If not in prewarm window and we are a lower-priority backup node on Render, suspend to save free hours!
+                    auto_suspend = os.getenv("FAILOVER_AUTO_SUSPEND", "true").lower() in ("true", "1", "yes")
+                    if auto_suspend and instance_name.startswith("render-") and priority > lock.priority:
+                        used_h = (leader_tel.seconds_this_month // 3600) if leader_tel else 0
+                        target_h = prewarm_sec // 3600
+                        log.info(
+                            f"💤 [Standby -> Suspend] Leader '{lock.leader_name}' (Priority {lock.priority}) is actively running "
+                            f"({int(time_diff)}s ago, {used_h}h / {target_h}h). "
+                            f"Suspending '{instance_name}' via Render API to preserve free hours until prewarm (1h before exhaustion)..."
+                        )
+                        await record_host_telemetry("STANDBY")
+                        suspended = await suspend_render_service(instance_name)
+                        if suspended:
+                            log.info(f"🛑 [Standby -> Suspend] '{instance_name}' suspension requested. Sleeping for container shutdown...")
+                            await asyncio.sleep(60)
+                            continue
+                        else:
+                            await asyncio.sleep(15)
+                            continue
+
                     log.info(
                         f"⏳ [Standby] Leader '{lock.leader_name}' (Priority {lock.priority}) is actively running "
                         f"(heartbeat {int(time_diff)}s ago). '{instance_name}' standing by..."
@@ -679,7 +720,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
     # By default, lower-priority nodes remain running in DB standby mode so they
     # can take over within 15 seconds if this leader crashes or exhausts quota.
     # Auto-suspension is only performed if explicitly requested via FAILOVER_AUTO_SUSPEND=true.
-    auto_suspend_backups = os.getenv("FAILOVER_AUTO_SUSPEND", "false").lower() in ("true", "1", "yes")
+    auto_suspend_backups = os.getenv("FAILOVER_AUTO_SUSPEND", "true").lower() in ("true", "1", "yes")
     if auto_suspend_backups:
         canon_self = canonical_instance_name(instance_name)
         try:
