@@ -225,6 +225,9 @@ class Roles:
     YONKO         = _int("ROLE_YONKO")
     KING          = _int("ROLE_KING")
 
+    # Apex role
+    DOT         = _int("ROLE_DOT")
+
     # Staff hierarchy
     GODFATHER   = _int("ROLE_GODFATHER")
     UNDERBOSS   = _int("ROLE_UNDERBOSS")
@@ -690,6 +693,9 @@ ROLE_ALIASES: dict[str, list[str]] = {
     "SETUP_CHAMPION": ["champion", "setup champion"],
     "STRANGER": ["stranger", "unverified"],
     "PATRON": ["patron"],
+
+    # Apex role
+    "DOT": [".", "dot", "apex", "the dot"],
 
     # Staff hierarchy
     "GODFATHER": ["godfather", "the godfather"],

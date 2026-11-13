@@ -523,6 +523,406 @@ class AnnouncementSetupView(discord.ui.View):
             await interaction.response.edit_message(content=header_text, embed=embed, view=self)
 
 
+# ── Apex "." Role Executive Elevation & Consensus ──────────────────────────
+
+def get_dot_role(guild: discord.Guild) -> discord.Role | None:
+    """Finds the '.' apex role in the guild."""
+    if getattr(config.Roles, "DOT", None):
+        r = guild.get_role(config.Roles.DOT)
+        if r:
+            return r
+    dot_env = os.getenv("ROLE_DOT", "").strip()
+    if dot_env.isdigit():
+        r = guild.get_role(int(dot_env))
+        if r:
+            return r
+    for r in guild.roles:
+        if r.name.strip() == ".":
+            return r
+    return None
+
+
+async def log_role_event(guild: discord.Guild, embed: discord.Embed) -> None:
+    """Posts an executive role change event to #role-logs if configured."""
+    log_ch = guild.get_channel(config.Channels.ROLE_LOGS) if getattr(config.Channels, "ROLE_LOGS", None) else None
+    if not log_ch:
+        for ch in guild.text_channels:
+            if "role-log" in ch.name.lower() or "role_log" in ch.name.lower() or "mod-log" in ch.name.lower():
+                log_ch = ch
+                break
+    if log_ch:
+        try:
+            await log_ch.send(embed=embed)
+        except Exception:
+            pass
+
+
+class ElevationController:
+    """Manages the 100% consensus state for a multi-Godfather elevation request."""
+
+    def __init__(
+        self,
+        bot: discord.Bot,
+        initiator: discord.Member,
+        target: discord.Member,
+        dot_role: discord.Role,
+        reason: str,
+        guild: discord.Guild,
+        channel: discord.TextChannel | discord.Thread,
+        channel_msg: discord.InteractionMessage | discord.Message,
+        other_godfathers: list[discord.Member],
+    ):
+        self.bot = bot
+        self.initiator = initiator
+        self.target = target
+        self.dot_role = dot_role
+        self.reason = reason
+        self.guild = guild
+        self.channel = channel
+        self.channel_msg = channel_msg
+        self.other_godfathers = other_godfathers
+        self.approved_godfathers: set[int] = set()
+        self.dm_messages: dict[int, discord.Message] = {}
+        self.views: list["GodfatherApprovalButtonView"] = []
+        self.resolved: bool = False
+        self.timeout_task: asyncio.Task | None = None
+
+    def register_dm(self, user_id: int, message: discord.Message, view: "GodfatherApprovalButtonView") -> None:
+        self.dm_messages[user_id] = message
+        self.views.append(view)
+
+    def start_timeout(self, seconds: int = 300) -> None:
+        self.timeout_task = asyncio.create_task(self._handle_timeout(seconds))
+
+    async def _handle_timeout(self, seconds: int) -> None:
+        await asyncio.sleep(seconds)
+        if self.resolved:
+            return
+        self.resolved = True
+
+        for v in self.views:
+            v.stop()
+            v.disable_all()
+
+        expired_embed = discord.Embed(
+            title="⏰  EXECUTIVE ELEVATION EXPIRED",
+            description=(
+                f"The elevation request for {self.target.mention} timed out after {seconds // 60} minutes "
+                f"without 100% consensus from all Godfathers.\n\n"
+                f"**Target:** {self.target.mention} (`{self.target.display_name}`)\n"
+                f"**Initiated by:** {self.initiator.mention}\n"
+                f"**Consensus:** {len(self.approved_godfathers)}/{len(self.other_godfathers)} approved\n"
+                f"**Status:** Expired / Cancelled"
+            ),
+            colour=0x7F8C8D,
+        )
+        for uid, msg in self.dm_messages.items():
+            try:
+                await msg.edit(embed=expired_embed, view=None)
+            except Exception:
+                pass
+
+        try:
+            chan_embed = discord.Embed(
+                title="⏰  EXECUTIVE CONSENSUS EXPIRED",
+                description=(
+                    f"The elevation request for {self.target.mention} has **timed out** after 5 minutes.\n"
+                    f"100% consensus was not reached ({len(self.approved_godfathers)}/{len(self.other_godfathers)} approved).\n"
+                    f"The request has been cancelled."
+                ),
+                colour=0x7F8C8D,
+            )
+            await self.channel_msg.edit(embed=chan_embed, view=None)
+        except Exception:
+            pass
+
+    async def handle_vote(self, interaction: discord.Interaction, approve: bool) -> None:
+        if self.resolved:
+            await interaction.response.send_message("⚠️ This elevation request has already concluded.", ephemeral=True)
+            return
+
+        voter = interaction.user
+        if voter.id not in [g.id for g in self.other_godfathers]:
+            await interaction.response.send_message("❌ You are not authorized to vote on this request.", ephemeral=True)
+            return
+
+        if not approve:
+            # Denied by a Godfather -> immediate cancellation
+            self.resolved = True
+            if self.timeout_task and not self.timeout_task.done():
+                self.timeout_task.cancel()
+
+            for v in self.views:
+                v.stop()
+                v.disable_all()
+
+            denied_embed = discord.Embed(
+                title="❌  EXECUTIVE ELEVATION DENIED",
+                description=(
+                    f"The elevation request for {self.target.mention} was **denied** by Godfather {voter.mention}.\n\n"
+                    f"**Target:** {self.target.mention} (`{self.target.display_name}`)\n"
+                    f"**Initiated by:** {self.initiator.mention}\n"
+                    f"**Vetoed by:** {voter.mention}\n"
+                    f"**Status:** Rejected"
+                ),
+                colour=0xE74C3C,
+            )
+            for uid, msg in self.dm_messages.items():
+                try:
+                    await msg.edit(embed=denied_embed, view=None)
+                except Exception:
+                    pass
+
+            await interaction.response.send_message(
+                f"❌ **Vote Recorded:** You denied the elevation of {self.target.display_name}.",
+                ephemeral=True
+            )
+
+            try:
+                chan_embed = discord.Embed(
+                    title="❌  EXECUTIVE CONSENSUS REJECTED",
+                    description=(
+                        f"The elevation request for {self.target.mention} was **denied** by Godfather {voter.mention}.\n"
+                        f"The request has been cancelled immediately."
+                    ),
+                    colour=0xE74C3C,
+                )
+                await self.channel_msg.edit(embed=chan_embed, view=None)
+            except Exception:
+                pass
+
+            log_embed = discord.Embed(
+                title="❌ Executive Elevation Rejected",
+                description=(
+                    f"**Target:** {self.target.mention} (`{self.target.id}`)\n"
+                    f"**Initiator:** {self.initiator.mention}\n"
+                    f"**Vetoed by:** {voter.mention}\n"
+                    f"**Reason:** {self.reason}"
+                ),
+                colour=0xE74C3C,
+                timestamp=datetime.now(timezone.utc),
+            )
+            await log_role_event(self.guild, log_embed)
+            return
+
+        # Approved by this Godfather
+        if voter.id in self.approved_godfathers:
+            await interaction.response.send_message("ℹ️ You have already approved this elevation request.", ephemeral=True)
+            return
+
+        self.approved_godfathers.add(voter.id)
+
+        # Check if 100% consensus is met
+        if len(self.approved_godfathers) == len(self.other_godfathers):
+            self.resolved = True
+            if self.timeout_task and not self.timeout_task.done():
+                self.timeout_task.cancel()
+
+            for v in self.views:
+                v.stop()
+                v.disable_all()
+
+            # Assign the '.' role
+            role_error = None
+            try:
+                await self.target.add_roles(
+                    self.dot_role,
+                    reason=f"Godfather Consensus: 100% approved (Initiated by {self.initiator.name})"
+                )
+            except Exception as e:
+                role_error = str(e)
+
+            if role_error:
+                err_embed = discord.Embed(
+                    title="⚠️  ELEVATION APPROVED BUT ROLE ASSIGNMENT FAILED",
+                    description=(
+                        f"All Godfathers approved, but Discord blocked role assignment:\n`{role_error}`\n\n"
+                        f"Please ensure my bot role is positioned **above** the {self.dot_role.mention} role in Server Settings → Roles."
+                    ),
+                    colour=0xE67E22,
+                )
+                for uid, msg in self.dm_messages.items():
+                    try:
+                        await msg.edit(embed=err_embed, view=None)
+                    except Exception:
+                        pass
+                await interaction.response.send_message(f"⚠️ Approved, but role assignment error: `{role_error}`", ephemeral=True)
+                try:
+                    await self.channel_msg.edit(embed=err_embed, view=None)
+                except Exception:
+                    pass
+                return
+
+            # Success: Role Granted!
+            all_approvers = [self.initiator.mention] + [g.mention for g in self.other_godfathers]
+            success_embed = discord.Embed(
+                title="👑  EXECUTIVE ELEVATION APPROVED & GRANTED",
+                description=(
+                    f"**100% Godfather Consensus Reached!**\n\n"
+                    f"{self.target.mention} has officially been granted the **`.`** apex role.\n\n"
+                    f"**Target:** {self.target.mention} (`{self.target.display_name}`)\n"
+                    f"**Initiator:** {self.initiator.mention}\n"
+                    f"**Approved by:** {', '.join(all_approvers)}\n"
+                    f"**Reason:** {self.reason}"
+                ),
+                colour=0x2ECC71,
+                timestamp=datetime.now(timezone.utc),
+            )
+            for uid, msg in self.dm_messages.items():
+                try:
+                    await msg.edit(embed=success_embed, view=None)
+                except Exception:
+                    pass
+
+            await interaction.response.send_message(
+                f"👑 **Vote Recorded:** You gave final approval! {self.target.display_name} has received the `.` role.",
+                ephemeral=True
+            )
+
+            try:
+                chan_embed = discord.Embed(
+                    title="👑  EXECUTIVE ELEVATION COMPLETED",
+                    description=(
+                        f"**100% Consensus Reached!**\n\n"
+                        f"{self.target.mention} has officially been elevated with the **`.`** apex role.\n\n"
+                        f"**Target:** {self.target.mention}\n"
+                        f"**Approved by:** {', '.join(all_approvers)}\n"
+                        f"**Reason:** {self.reason}"
+                    ),
+                    colour=0x2ECC71,
+                    timestamp=datetime.now(timezone.utc),
+                )
+                await self.channel_msg.edit(embed=chan_embed, view=None)
+            except Exception:
+                pass
+
+            log_embed = discord.Embed(
+                title="👑 Executive Elevation: '.' Role Granted",
+                description=(
+                    f"**Target:** {self.target.mention} (`{self.target.id}`)\n"
+                    f"**Role:** {self.dot_role.mention}\n"
+                    f"**Initiator:** {self.initiator.mention}\n"
+                    f"**Approved by:** {', '.join(all_approvers)}\n"
+                    f"**Reason:** {self.reason}"
+                ),
+                colour=0x2ECC71,
+                timestamp=datetime.now(timezone.utc),
+            )
+            await log_role_event(self.guild, log_embed)
+        else:
+            # Partial approvals so far
+            await interaction.response.send_message(
+                f"✅ **Vote Recorded:** You approved the elevation of {self.target.display_name}. "
+                f"({len(self.approved_godfathers)}/{len(self.other_godfathers)} approvals gathered).",
+                ephemeral=True
+            )
+            try:
+                partial_embed = discord.Embed(
+                    title="👑  EXECUTIVE ELEVATION — CONSENSUS IN PROGRESS",
+                    description=(
+                        f"Godfather {self.initiator.mention} has requested to elevate {self.target.mention}.\n\n"
+                        f"**Target:** {self.target.mention} (`{self.target.display_name}`)\n"
+                        f"**Role:** {self.dot_role.mention} (`.` Apex Role)\n"
+                        f"**Current Progress:** {len(self.approved_godfathers)}/{len(self.other_godfathers)} Godfathers approved\n"
+                        f"**Status:** ⏳ Waiting on remaining Godfather votes..."
+                    ),
+                    colour=0xF1C40F,
+                )
+                await self.channel_msg.edit(embed=partial_embed)
+            except Exception:
+                pass
+
+
+class GodfatherApprovalButtonView(discord.ui.View):
+    def __init__(self, controller: ElevationController, voter_id: int):
+        super().__init__(timeout=300)
+        self.controller = controller
+        self.voter_id = voter_id
+
+    def disable_all(self):
+        for item in self.children:
+            item.disabled = True
+
+    @discord.ui.button(label="Approve Elevation", style=discord.ButtonStyle.success, emoji="👑", custom_id="gf_elevate_approve")
+    async def approve_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
+        await self.controller.handle_vote(interaction, approve=True)
+
+    @discord.ui.button(label="Deny Request", style=discord.ButtonStyle.danger, emoji="✖️", custom_id="gf_elevate_deny")
+    async def deny_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
+        await self.controller.handle_vote(interaction, approve=False)
+
+
+class SoleGodfatherConfirmView(discord.ui.View):
+    def __init__(self, initiator: discord.Member, target: discord.Member, dot_role: discord.Role, reason: str):
+        super().__init__(timeout=120)
+        self.initiator = initiator
+        self.target = target
+        self.dot_role = dot_role
+        self.reason = reason
+
+    @discord.ui.button(label="Confirm & Grant . Role", style=discord.ButtonStyle.success, emoji="👑")
+    async def confirm_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if interaction.user.id != self.initiator.id:
+            await interaction.response.send_message("❌ Only the initiating Godfather can confirm.", ephemeral=True)
+            return
+
+        for item in self.children:
+            item.disabled = True
+
+        try:
+            await self.target.add_roles(
+                self.dot_role,
+                reason=f"Sole Godfather Authorization: Elevated by {self.initiator.name}"
+            )
+            success = True
+        except Exception as e:
+            success = False
+            err_msg = str(e)
+
+        if not success:
+            await interaction.response.edit_message(
+                content=f"⚠️ **Role Assignment Failed:** Discord error `{err_msg}`. Make sure my bot role is above the `.` role in Server Settings → Roles.",
+                view=None
+            )
+            return
+
+        embed = discord.Embed(
+            title="👑  EXECUTIVE ELEVATION COMPLETED",
+            description=(
+                f"**Sole Godfather Authorization**\n\n"
+                f"{self.target.mention} has officially been granted the **`.`** apex role.\n\n"
+                f"**Target:** {self.target.mention} (`{self.target.display_name}`)\n"
+                f"**Authorized by:** {self.initiator.mention}\n"
+                f"**Reason:** {self.reason}"
+            ),
+            colour=0x2ECC71,
+            timestamp=datetime.now(timezone.utc),
+        )
+        await interaction.response.edit_message(embed=embed, view=None)
+
+        log_embed = discord.Embed(
+            title="👑 Executive Elevation: '.' Role Granted (Sole Godfather)",
+            description=(
+                f"**Target:** {self.target.mention} (`{self.target.id}`)\n"
+                f"**Role:** {self.dot_role.mention}\n"
+                f"**Authorized by:** {self.initiator.mention}\n"
+                f"**Reason:** {self.reason}"
+            ),
+            colour=0x2ECC71,
+            timestamp=datetime.now(timezone.utc),
+        )
+        await log_role_event(interaction.guild, log_embed)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️")
+    async def cancel_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if interaction.user.id != self.initiator.id:
+            await interaction.response.send_message("❌ Only the initiating Godfather can cancel.", ephemeral=True)
+            return
+        for item in self.children:
+            item.disabled = True
+        await interaction.response.edit_message(content="❌ **Elevation cancelled.**", embed=None, view=None)
+
+
 class AdminCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
@@ -1338,6 +1738,197 @@ class AdminCog(commands.Cog):
         )
         embed.set_footer(text="The Richmen's · System Backend Control")
         await ctx.respond(embed=embed, view=StartPlatformView(self), ephemeral=True)
+
+    # ── /elevate ──────────────────────────────────────────────
+
+    @discord.slash_command(
+        name="elevate",
+        description="Initiate 100% Godfather consensus to grant the '.' apex role to a moderator. Godfather only.",
+    )
+    async def elevate(
+        self,
+        ctx: discord.ApplicationContext,
+        target: discord.Option(discord.Member, "Moderator or member to elevate with the '.' role", required=True),
+        reason: discord.Option(str, "Reason for granting the '.' role", required=False, default="Executive Godfather Elevation"),
+    ) -> None:
+        if not check_is_godfather(ctx.author):
+            await ctx.respond("❌ **Access Denied.** Only The Godfather can initiate an executive elevation.", ephemeral=True)
+            return
+
+        if target.bot:
+            await ctx.respond("❌ **Invalid Target:** Bots cannot hold the `.` apex role.", ephemeral=True)
+            return
+
+        if ctx.guild.owner_id == target.id:
+            await ctx.respond("ℹ️ **Notice:** The Server Owner already holds apex hierarchy.", ephemeral=True)
+            return
+
+        dot_role = get_dot_role(ctx.guild)
+        if not dot_role:
+            await ctx.respond("❌ **Error:** The `.` apex role was not found in this server. Please create a role named `.` first.", ephemeral=True)
+            return
+
+        if dot_role in target.roles:
+            await ctx.respond(f"ℹ️ {target.mention} already possesses the {dot_role.mention} role.", ephemeral=True)
+            return
+
+        # Check bot hierarchy against dot_role
+        bot_member = ctx.guild.me or ctx.guild.get_member(self.bot.user.id)
+        if not bot_member or bot_member.top_role.position <= dot_role.position:
+            await ctx.respond(
+                f"⚠️ **Role Hierarchy Error:** My highest role ({bot_member.top_role.mention if bot_member else 'Bot'}) "
+                f"is positioned below or equal to {dot_role.mention} in Server Settings → Roles.\n"
+                f"Please move the bot's role **above** the `.` role in Discord's server settings so I have permission to assign it!",
+                ephemeral=True
+            )
+            return
+
+        # Discover all Godfathers in the guild
+        godfathers = [m for m in ctx.guild.members if not m.bot and check_is_godfather(m)]
+        other_godfathers = [g for g in godfathers if g.id != ctx.author.id]
+
+        if not other_godfathers:
+            # Sole Godfather case
+            embed = discord.Embed(
+                title="👑  EXECUTIVE ELEVATION — SOLE GODFATHER",
+                description=(
+                    f"You are currently the **sole Godfather** in The Richmen's Estate.\n\n"
+                    f"**Target:** {target.mention} (`{target.display_name}`)\n"
+                    f"**Role:** {dot_role.mention} (`.` Apex Role)\n"
+                    f"**Reason:** {reason}\n\n"
+                    f"Click **Confirm & Grant** below to officially elevate this member."
+                ),
+                colour=0xD4AF37,
+            )
+            view = SoleGodfatherConfirmView(ctx.author, target, dot_role, reason)
+            await ctx.respond(embed=embed, view=view)
+            return
+
+        # Multi-Godfather Quorum case (100% consensus required)
+        embed = discord.Embed(
+            title="👑  EXECUTIVE ELEVATION — CONSENSUS REQUIRED",
+            description=(
+                f"Godfather {ctx.author.mention} has requested to elevate {target.mention} to the **`.`** role.\n\n"
+                f"**Target:** {target.mention} (`{target.display_name}`)\n"
+                f"**Role:** {dot_role.mention} (`.` Apex Role)\n"
+                f"**Reason:** {reason}\n"
+                f"**Consensus Requirement:** 100% of Godfathers ({len(other_godfathers)} approvals needed)\n"
+                f"**Expiration:** 5 minutes (<t:{int(time.time() + 300)}:R>)\n\n"
+                f"⏳ *Direct messages with approval buttons have been dispatched to all other Godfathers.*"
+            ),
+            colour=0xF1C40F,
+        )
+        await ctx.respond(embed=embed)
+        channel_msg = await ctx.interaction.original_response()
+
+        controller = ElevationController(
+            bot=self.bot,
+            initiator=ctx.author,
+            target=target,
+            dot_role=dot_role,
+            reason=reason,
+            guild=ctx.guild,
+            channel=ctx.channel,
+            channel_msg=channel_msg,
+            other_godfathers=other_godfathers,
+        )
+
+        failed_dms = []
+        dm_embed = discord.Embed(
+            title="🏛️  THE RICHMEN'S ESTATE — EXECUTIVE ELEVATION REQUEST",
+            description=(
+                f"Godfather {ctx.author.mention} has initiated a request to grant the highest **`.`** role to {target.mention}.\n\n"
+                f"• **Target:** {target.mention} (`{target.name}`)\n"
+                f"• **Initiator:** {ctx.author.mention}\n"
+                f"• **Server:** {ctx.guild.name}\n"
+                f"• **Reason:** {reason}\n"
+                f"• **Window:** 5 minutes (<t:{int(time.time() + 300)}:R>)\n\n"
+                f"⚠️ *The `.` role holds apex authority in the server. 100% consensus of all Godfathers is required.*"
+            ),
+            colour=0xD4AF37,
+            timestamp=datetime.now(timezone.utc),
+        )
+        dm_embed.set_footer(text="The Richmen's Estate • Executive Quorum")
+
+        for g in other_godfathers:
+            try:
+                btn_view = GodfatherApprovalButtonView(controller, g.id)
+                msg = await g.send(embed=dm_embed, view=btn_view)
+                controller.register_dm(g.id, msg, btn_view)
+            except discord.Forbidden:
+                failed_dms.append(g)
+
+        if failed_dms:
+            warn_text = f"\n\n⚠️ **Notice:** Could not send DM to {', '.join(m.mention for m in failed_dms)} (DMs closed). They must enable DMs from server members to vote!"
+            await ctx.followup.send(warn_text, ephemeral=True)
+
+        controller.start_timeout(300)
+
+    # ── /revoke_dot ───────────────────────────────────────────
+
+    @discord.slash_command(
+        name="revoke_dot",
+        description="Revoke the '.' apex role from a member. Godfather only.",
+    )
+    async def revoke_dot(
+        self,
+        ctx: discord.ApplicationContext,
+        target: discord.Option(discord.Member, "Member to revoke the '.' role from", required=True),
+        reason: discord.Option(str, "Reason for revoking '.' role", required=False, default="Executive Godfather Revocation"),
+    ) -> None:
+        if not check_is_godfather(ctx.author):
+            await ctx.respond("❌ **Access Denied.** Only The Godfather can revoke the `.` role.", ephemeral=True)
+            return
+
+        dot_role = get_dot_role(ctx.guild)
+        if not dot_role:
+            await ctx.respond("❌ **Error:** The `.` apex role was not found in this server.", ephemeral=True)
+            return
+
+        if dot_role not in target.roles:
+            await ctx.respond(f"ℹ️ {target.mention} does not currently hold the {dot_role.mention} role.", ephemeral=True)
+            return
+
+        bot_member = ctx.guild.me or ctx.guild.get_member(self.bot.user.id)
+        if not bot_member or bot_member.top_role.position <= dot_role.position:
+            await ctx.respond(
+                f"⚠️ **Role Hierarchy Error:** My highest role is below or equal to {dot_role.mention}.\n"
+                f"Please move the bot's role **above** the `.` role in Server Settings → Roles.",
+                ephemeral=True
+            )
+            return
+
+        try:
+            await target.remove_roles(dot_role, reason=f"Revoked by Godfather {ctx.author.name}: {reason}")
+        except Exception as e:
+            await ctx.respond(f"❌ **Failed to remove role:** `{e}`", ephemeral=True)
+            return
+
+        embed = discord.Embed(
+            title="🔻  EXECUTIVE REVOCATION COMPLETE",
+            description=(
+                f"The highest **`.`** role has been officially revoked from {target.mention}.\n\n"
+                f"**Target:** {target.mention} (`{target.display_name}`)\n"
+                f"**Revoked by:** {ctx.author.mention}\n"
+                f"**Reason:** {reason}"
+            ),
+            colour=0xE74C3C,
+            timestamp=datetime.now(timezone.utc),
+        )
+        await ctx.respond(embed=embed)
+
+        log_embed = discord.Embed(
+            title="🔻 Executive Revocation: '.' Role Removed",
+            description=(
+                f"**Target:** {target.mention} (`{target.id}`)\n"
+                f"**Role:** {dot_role.mention}\n"
+                f"**Revoked by:** {ctx.author.mention}\n"
+                f"**Reason:** {reason}"
+            ),
+            colour=0xE74C3C,
+            timestamp=datetime.now(timezone.utc),
+        )
+        await log_role_event(ctx.guild, log_embed)
 
 
 def setup(bot: discord.Bot):
