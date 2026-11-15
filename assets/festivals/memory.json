@@ -45,6 +45,198 @@
           "text": "Distinguished members of The Richmen's Estate, as the celestial radiance of Diwali illuminates our homes and hearts, we extend our most honorable greetings to you and your families. May the triumphant light of the sacred Diya banish all shadows, ushering in boundless abundance, supreme wisdom, and timeless victory. Stand victorious, walk with honor, and let your brilliance shine across the Estate."
         }
       ]
+    },
+    "holi": {
+      "festival_name": "Holi",
+      "canonical_key": "holi",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/holi.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/holi.jpg",
+          "text": "Distinguished members of The Richmen's Estate, as the radiant spectrum of Holi envelops our community in joyous celebration, we extend our most honorable greetings to you and your families. May this festival of colors dissolve all barriers, infusing your journey with vibrant triumph, boundless brotherhood, and glorious prosperity. Stand united, celebrate proudly, and let your brilliance illuminate the Estate."
+        }
+      ]
+    },
+    "eid": {
+      "festival_name": "Eid-ul-Fitr",
+      "canonical_key": "eid",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/eid.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/eid.jpg",
+          "text": "Distinguished members of The Richmen's Estate, on this sacred and blessed occasion of Eid, we extend our warmest and most dignified felicitations. May the divine blessings of peace, honor, and prosperity grace your homes, rewarding your discipline and perseverance with enduring abundance. Walk with pride, cherish the brotherhood of the Estate, and celebrate this noble day with supreme fulfillment."
+        }
+      ]
+    },
+    "ganesh_chaturthi": {
+      "festival_name": "Ganesh Chaturthi",
+      "canonical_key": "ganesh_chaturthi",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/ganesh_chaturthi.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/ganesh_chaturthi.jpg",
+          "text": "Distinguished members of The Richmen's Estate, as we welcome the supreme remover of all obstacles, Lord Ganesha, we extend our most revered wishes on the auspicious occasion of Ganesh Chaturthi. May wisdom, auspicious beginnings, and unshakeable victory guide your every ambition. Overcome every barrier, stand victorious, and let honor define your legacy."
+        }
+      ]
+    },
+    "navratri": {
+      "festival_name": "Navratri",
+      "canonical_key": "navratri",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/navratri.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/navratri.jpg",
+          "text": "Distinguished members of The Richmen's Estate, as the sacred nights of Navratri commence, we honor the supreme divine power of strength, virtue, and victory. May the divine feminine energy empower you with steadfast discipline, unstoppable focus, and eternal protection. Celebrate with reverence, lead with fortitude, and rise triumphant."
+        }
+      ]
+    },
+    "durga_puja": {
+      "festival_name": "Durga Puja",
+      "canonical_key": "durga_puja",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/durga_puja.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/durga_puja.jpg",
+          "text": "Distinguished members of The Richmen's Estate, on the joyous occasion of Durga Puja, we celebrate the eternal triumph of righteousness and courage. May Maa Durga grant you the strength to conquer all adversity and lead with unwavering valor. Stand victorious, cherish your brotherhood, and celebrate with dignity."
+        }
+      ]
+    },
+    "independence_day": {
+      "festival_name": "Independence Day",
+      "canonical_key": "independence_day",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/independence_day.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/independence_day.jpg",
+          "text": "Distinguished members of The Richmen's Estate, on this proud and historic day of Independence, we salute the timeless spirit of liberty, sacrifice, and sovereign honor. May the brilliance of our national heritage inspire unyielding excellence, leadership, and unity across the Estate. Stand tall, honor the legacy, and lead with pride."
+        }
+      ]
+    },
+    "republic_day": {
+      "festival_name": "Republic Day",
+      "canonical_key": "republic_day",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/republic_day.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/republic_day.jpg",
+          "text": "Distinguished members of The Richmen's Estate, as we celebrate the supreme Constitution and sovereign majesty of our Republic, we honor the principles of justice, dignity, and brotherhood. May your endeavors reflect unwavering integrity and victorious dedication to our community. Stand steadfast, lead with distinction, and honor the Republic."
+        }
+      ]
+    },
+    "maha_shivratri": {
+      "festival_name": "Maha Shivratri",
+      "canonical_key": "maha_shivratri",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/maha_shivratri.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/maha_shivratri.jpg",
+          "text": "Distinguished members of The Richmen's Estate, on the sacred night of Maha Shivratri, we immerse in profound meditation, divine stillness, and cosmic strength. May the grace of Lord Shiva awaken supreme clarity, fortitude, and unwavering purpose within your soul. Stand grounded, master your destiny, and lead with supreme honor."
+        }
+      ]
+    },
+    "raksha_bandhan": {
+      "festival_name": "Raksha Bandhan",
+      "canonical_key": "raksha_bandhan",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/raksha_bandhan.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/raksha_bandhan.jpg",
+          "text": "Distinguished members of The Richmen's Estate, on this cherished occasion of Raksha Bandhan, we celebrate the sacred bond of protection, trust, and timeless loyalty. May the threads of unity and brotherhood within our community remain forever unbreakable. Protect what you build, stand by your brothers, and celebrate with heartfelt honor."
+        }
+      ]
+    },
+    "janmashtami": {
+      "festival_name": "Krishna Janmashtami",
+      "canonical_key": "janmashtami",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/janmashtami.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/janmashtami.jpg",
+          "text": "Distinguished members of The Richmen's Estate, on the auspicious birth of Lord Krishna, we celebrate the divine embodiment of wisdom, righteous action, and strategic brilliance. May your path be guided by clear discernment, unyielding purpose, and honorable victory in every realm. Walk with wisdom, act with duty, and conquer all challenges."
+        }
+      ]
+    },
+    "dussehra": {
+      "festival_name": "Dussehra (Vijayadashami)",
+      "canonical_key": "dussehra",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/dussehra.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/dussehra.jpg",
+          "text": "Distinguished members of The Richmen's Estate, on the auspicious occasion of Vijayadashami, we celebrate the ultimate victory of light over darkness and virtue over discord. May Lord Rama's unwavering righteousness illuminate your life with clarity, strength, and triumph in all battles you undertake. Lead with honor, uphold the legacy of our Estate, and stand victorious."
+        }
+      ]
+    },
+    "makar_sankranti": {
+      "festival_name": "Makar Sankranti",
+      "canonical_key": "makar_sankranti",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/makar_sankranti.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/makar_sankranti.jpg",
+          "text": "Distinguished members of The Richmen's Estate, as the sun enters its northward journey on Makar Sankranti, we welcome the season of harvest, renewal, and radiant warmth. May your endeavors soar high like the kites in the sky, bringing sweetness, good fortune, and grand prosperity into your life and home. Stand proud, celebrate the harvest of your hard work, and rise with the dawn."
+        }
+      ]
     }
   }
 }
