@@ -29,6 +29,22 @@
           "text": "Distinguished members of The Richmen's Estate, as the celestial glow of dawn breaks across sacred waters, we extend our most revered wishes on the auspicious occasion of **Chhath Puja (Surya Shashthi)**. Rooted in unparalleled discipline, unwavering perseverance, and deep reverence for the cosmic source of all life and abundance, this sacred festival honors both the setting and rising sun—a timeless testament that true strength rises through devotion, purity of purpose, and resilience. May Lord Surya illuminate your path with boundless vision, vitality, and prosperity, and may Chhathi Maiya bless you and your families with enduring peace, honor, and unstoppable success. Stand steadfast, lead with integrity, and rise like the dawn."
         }
       ]
+    },
+    "diwali": {
+      "festival_name": "Diwali (Festival of Lights)",
+      "canonical_key": "diwali",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/diwali.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "luxury-card-studio",
+          "banner_path": "assets/festivals/diwali.jpg",
+          "text": "Distinguished members of The Richmen's Estate, as the celestial radiance of Diwali illuminates our homes and hearts, we extend our most honorable greetings to you and your families. May the triumphant light of the sacred Diya banish all shadows, ushering in boundless abundance, supreme wisdom, and timeless victory. Stand victorious, walk with honor, and let your brilliance shine across the Estate."
+        }
+      ]
     }
   }
 }
