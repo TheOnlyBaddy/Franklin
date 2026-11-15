@@ -127,7 +127,7 @@ CREATORS: list[tuple[str, str, int]] = []
 sync_youtube_creators()
 
 RSS_BASE      = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
-POLL_INTERVAL = 1  # minutes
+POLL_INTERVAL = 2  # minutes (preserves quota & prevents edge CDN 404/429 rate limiting)
 
 # How often the VC scanner is allowed to re-ask YouTube whether a tracked stream
 # is still live. The scanner itself ticks every 15s for voice-channel presence;
@@ -752,8 +752,13 @@ class YouTubeCog(commands.Cog):
         
         # Fallback to RSS feed
         url = RSS_BASE.format(yt_channel_id)
+        rss_headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Accept': 'application/rss+xml, application/xml, text/xml, */*'
+        }
         try:
-            async with session.get(url, timeout=aiohttp.ClientTimeout(total=12)) as resp:
+            async with session.get(url, headers=rss_headers, timeout=aiohttp.ClientTimeout(total=12)) as resp:
                 if resp.status == 200:
                     text = await resp.text()
                     feed = feedparser.parse(text)
@@ -770,14 +775,14 @@ class YouTubeCog(commands.Cog):
                             })
                     return videos
                 else:
-                    log.warning(f"RSS feed returned status {resp.status} for {yt_channel_id}")
+                    log.debug(f"RSS feed returned status {resp.status} for {yt_channel_id}")
         except (aiohttp.ClientConnectorError, aiohttp.ServerConnectionError, socket.gaierror, asyncio.TimeoutError) as e:
             err_detail = str(e).strip() or type(e).__name__
-            log.info(f"RSS feed network notice for {yt_channel_id} ({err_detail}), will retry next cycle.")
+            log.debug(f"RSS feed network notice for {yt_channel_id} ({err_detail}), will retry next cycle.")
             return None
         except Exception as e:
             err_detail = str(e).strip() or type(e).__name__
-            log.warning(f"RSS feed notice for {yt_channel_id}: {err_detail}")
+            log.debug(f"RSS feed notice for {yt_channel_id}: {err_detail}")
             return None
             
         return []
@@ -1665,7 +1670,12 @@ class YouTubeCog(commands.Cog):
         try:
             async with aiohttp.ClientSession() as session:
                 url  = RSS_BASE.format(youtube_channel_id)
-                resp = await session.get(url, timeout=aiohttp.ClientTimeout(total=15))
+                headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'Accept-Language': 'en-US,en;q=0.9',
+                    'Accept': 'application/rss+xml, application/xml, text/xml, */*'
+                }
+                resp = await session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=15))
                 text = await resp.text()
                 feed = feedparser.parse(text)
                 if feed.entries:
