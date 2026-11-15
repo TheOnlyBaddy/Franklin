@@ -12,7 +12,7 @@
           "date": "2026-11-15",
           "model": "gemini-3.5-flash-lite",
           "banner_path": "assets/festivals/chhath_puja.jpg",
-          "text": "As the golden rays of the setting sun gently embrace the sacred waters, we gather in spirit to honor the profound devotion, endurance, and grace of Chhath Puja. Across The Richmen’s Estate, we celebrate this timeless festival of gratitude not only as a tribute to the life-sustaining Surya Dev and Chhathi Maiya, but as a reflection of the unbreakable bonds of discipline, purity, and excellence that define our brotherhood. May this auspicious occasion illuminate your path with boundless prosperity, fortify your spirit with unwavering resolve, and fill your endeavors with the radiant success you so richly deserve. Wishing all our esteemed members and your cherished families a blessed, joyous, and truly magnificent Chhath Puja."
+          "text": "As the golden rays of the setting sun gently embrace the sacred waters, we gather in spirit to honor the profound devotion, endurance, and grace of Chhath Puja. Across The Richmen\u2019s Estate, we celebrate this timeless festival of gratitude not only as a tribute to the life-sustaining Surya Dev and Chhathi Maiya, but as a reflection of the unbreakable bonds of discipline, purity, and excellence that define our brotherhood. May this auspicious occasion illuminate your path with boundless prosperity, fortify your spirit with unwavering resolve, and fill your endeavors with the radiant success you so richly deserve. Wishing all our esteemed members and your cherished families a blessed, joyous, and truly magnificent Chhath Puja."
         },
         {
           "year": 2026,
@@ -26,7 +26,7 @@
           "date": "2026-11-15",
           "model": "gemini-3.5-flash-lite",
           "banner_path": "assets/festivals/chhath_puja.jpg",
-          "text": "Distinguished members of The Richmen's Estate, as the celestial glow of dawn breaks across sacred waters, we extend our most revered wishes on the auspicious occasion of **Chhath Puja (Surya Shashthi)**. Rooted in unparalleled discipline, unwavering perseverance, and deep reverence for the cosmic source of all life and abundance, this sacred festival honors both the setting and rising sun—a timeless testament that true strength rises through devotion, purity of purpose, and resilience. May Lord Surya illuminate your path with boundless vision, vitality, and prosperity, and may Chhathi Maiya bless you and your families with enduring peace, honor, and unstoppable success. Stand steadfast, lead with integrity, and rise like the dawn."
+          "text": "Distinguished members of The Richmen's Estate, as the celestial glow of dawn breaks across sacred waters, we extend our most revered wishes on the auspicious occasion of **Chhath Puja (Surya Shashthi)**. Rooted in unparalleled discipline, unwavering perseverance, and deep reverence for the cosmic source of all life and abundance, this sacred festival honors both the setting and rising sun\u2014a timeless testament that true strength rises through devotion, purity of purpose, and resilience. May Lord Surya illuminate your path with boundless vision, vitality, and prosperity, and may Chhathi Maiya bless you and your families with enduring peace, honor, and unstoppable success. Stand steadfast, lead with integrity, and rise like the dawn."
         }
       ]
     },
@@ -235,6 +235,22 @@
           "model": "estate-vault",
           "banner_path": "assets/festivals/makar_sankranti.jpg",
           "text": "Distinguished members of The Richmen's Estate, as the sun enters its northward journey on Makar Sankranti, we welcome the season of harvest, renewal, and radiant warmth. May your endeavors soar high like the kites in the sky, bringing sweetness, good fortune, and grand prosperity into your life and home. Stand proud, celebrate the harvest of your hard work, and rise with the dawn."
+        }
+      ]
+    },
+    "pongal": {
+      "festival_name": "Pongal",
+      "canonical_key": "pongal",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/pongal.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "estate-vault",
+          "banner_path": "assets/festivals/pongal.jpg",
+          "text": "Distinguished members of The Richmen's Estate, on the sacred harvest festival of Pongal, may the overflowing pot of sweet rice bring boundless joy, abundance, and prosperity to your home. We honor the sun, earth, and divine bounty that enrich our journey and reward unwavering discipline with radiant success. Wishing you and your esteemed family a joyous, vibrant, and blessed Pongal."
         }
       ]
     }
