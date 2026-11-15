@@ -1,0 +1,34 @@
+{
+  "festivals": {
+    "chhath_puja": {
+      "festival_name": "Chhath Puja (Pratihar Sasthi/Surya Sasthi)",
+      "canonical_key": "chhath_puja",
+      "last_celebrated_date": "2026-11-15",
+      "last_celebrated_year": 2026,
+      "banner_path": "assets/festivals/chhath_puja.jpg",
+      "history": [
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "gemini-3.5-flash-lite",
+          "banner_path": "assets/festivals/chhath_puja.jpg",
+          "text": "As the golden rays of the setting sun gently embrace the sacred waters, we gather in spirit to honor the profound devotion, endurance, and grace of Chhath Puja. Across The Richmen’s Estate, we celebrate this timeless festival of gratitude not only as a tribute to the life-sustaining Surya Dev and Chhathi Maiya, but as a reflection of the unbreakable bonds of discipline, purity, and excellence that define our brotherhood. May this auspicious occasion illuminate your path with boundless prosperity, fortify your spirit with unwavering resolve, and fill your endeavors with the radiant success you so richly deserve. Wishing all our esteemed members and your cherished families a blessed, joyous, and truly magnificent Chhath Puja."
+        },
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "gemini-3.5-flash-lite",
+          "banner_path": "assets/festivals/chhath_puja.jpg",
+          "text": "As the golden rays of the setting sun touch the sacred waters and remind us of the enduring power of devotion, resilience, and gratitude, The Richmen's Estate extends its warmest and most distinguished greetings to you and your esteemed families this Chhath Puja. May this auspicious festival of purity and spiritual awakening fill your lives with boundless prosperity, robust health, and the unwavering strength to conquer every horizon you set your sights upon. \n\nTrue nobility lies in honoring our traditions while striving for greatness, and as a brotherhood built on ambition and excellence, we celebrate the triumph of light, discipline, and perseverance together. May Chhathi Maiya bless your endeavors with abundant success and illuminate your path with grace, prestige, and enduring joy. Have a magnificent and blessed Chhath Puja."
+        },
+        {
+          "year": 2026,
+          "date": "2026-11-15",
+          "model": "gemini-3.5-flash-lite",
+          "banner_path": "assets/festivals/chhath_puja.jpg",
+          "text": "Distinguished members of The Richmen's Estate, as the celestial glow of dawn breaks across sacred waters, we extend our most revered wishes on the auspicious occasion of **Chhath Puja (Surya Shashthi)**. Rooted in unparalleled discipline, unwavering perseverance, and deep reverence for the cosmic source of all life and abundance, this sacred festival honors both the setting and rising sun—a timeless testament that true strength rises through devotion, purity of purpose, and resilience. May Lord Surya illuminate your path with boundless vision, vitality, and prosperity, and may Chhathi Maiya bless you and your families with enduring peace, honor, and unstoppable success. Stand steadfast, lead with integrity, and rise like the dawn."
+        }
+      ]
+    }
+  }
+}

@@ -7,6 +7,7 @@
 
 import asyncio
 import base64
+import json
 import logging
 import os
 import re
@@ -26,6 +27,125 @@ log = logging.getLogger("architect.festivals")
 GOOGLE_CALENDAR_INDIAN_HOLIDAYS_URL = (
     "https://calendar.google.com/calendar/ical/en.indian%23holiday%40group.v.calendar.google.com/public/basic.ics"
 )
+
+FESTIVAL_MEMORY_FILE = os.path.join("assets", "festivals", "memory.json")
+
+
+def get_festival_canonical_key(festival_name: str) -> str:
+    """Derives a canonical identifier for a festival name across years."""
+    name = festival_name.lower()
+    mapping = {
+        "chhath": "chhath_puja",
+        "chhat": "chhath_puja",
+        "surya": "chhath_puja",
+        "diwali": "diwali",
+        "deepavali": "diwali",
+        "holi": "holi",
+        "independence": "independence_day",
+        "republic": "republic_day",
+        "eid": "eid",
+        "christmas": "christmas",
+        "new year": "new_year",
+        "navratri": "navratri",
+        "navaratri": "navratri",
+        "dussehra": "dussehra",
+        "dashami": "dussehra",
+        "ganesh": "ganesh_chaturthi",
+        "vinayaka": "ganesh_chaturthi",
+        "raksha": "raksha_bandhan",
+        "rakhi": "raksha_bandhan",
+        "makar": "makar_sankranti",
+        "sankranti": "makar_sankranti",
+        "pongal": "pongal",
+        "onam": "onam",
+        "janmashtami": "janmashtami",
+        "krishna": "janmashtami",
+        "shivratri": "maha_shivratri",
+        "durga": "durga_puja",
+    }
+    for key, canonical in mapping.items():
+        if key in name:
+            return canonical
+    return re.sub(r"[^a-z0-9]+", "_", name).strip("_")
+
+
+def load_festival_memory() -> dict:
+    """Loads historical festival memories from disk."""
+    if os.path.exists(FESTIVAL_MEMORY_FILE):
+        try:
+            with open(FESTIVAL_MEMORY_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            log.warning(f"Failed to read festival memory: {e}")
+    return {"festivals": {}}
+
+
+def get_festival_memory(festival_name: str) -> dict | None:
+    """Retrieves stored historical memory for a festival."""
+    canonical_key = get_festival_canonical_key(festival_name)
+    data = load_festival_memory()
+    festivals = data.get("festivals", {})
+    return festivals.get(canonical_key)
+
+
+def save_festival_memory(
+    festival_name: str,
+    text: str = "",
+    banner_path: str | None = None,
+    model: str = "gemini",
+) -> None:
+    """
+    Saves generated greeting paragraph and banner to the persistent memory system.
+    If the API limit is exceeded in future years, this memory will be retrieved automatically.
+    """
+    canonical_key = get_festival_canonical_key(festival_name)
+    now = datetime.now(timezone.utc)
+    current_year = now.year
+    date_str = now.strftime("%Y-%m-%d")
+
+    data = load_festival_memory()
+    festivals = data.setdefault("festivals", {})
+    entry = festivals.setdefault(
+        canonical_key,
+        {
+            "festival_name": festival_name,
+            "canonical_key": canonical_key,
+            "last_celebrated_date": date_str,
+            "last_celebrated_year": current_year,
+            "banner_path": banner_path,
+            "history": [],
+        },
+    )
+
+    entry["last_celebrated_date"] = date_str
+    entry["last_celebrated_year"] = current_year
+    if banner_path:
+        entry["banner_path"] = banner_path.replace("\\", "/")
+
+    if text and text.strip():
+        clean_text = text.strip()
+        existing_texts = [h.get("text", "").strip() for h in entry.get("history", [])]
+        if clean_text not in existing_texts:
+            entry["history"].insert(
+                0,
+                {
+                    "year": current_year,
+                    "date": date_str,
+                    "model": model,
+                    "banner_path": (banner_path or entry.get("banner_path") or "").replace("\\", "/"),
+                    "text": clean_text,
+                },
+            )
+            # Keep up to 10 past celebrations
+            entry["history"] = entry["history"][:10]
+
+    try:
+        os.makedirs(os.path.dirname(FESTIVAL_MEMORY_FILE), exist_ok=True)
+        with open(FESTIVAL_MEMORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        log.debug(f"💾 Updated festival memory for '{festival_name}' (canonical: {canonical_key})")
+    except Exception as e:
+        log.warning(f"Failed to save festival memory: {e}")
 
 
 def _find_local_festival_asset(festival_name: str) -> str | None:
@@ -50,23 +170,25 @@ async def generate_festival_banner_with_gemini(festival_name: str, force_regener
     """
     Dynamically generates a luxury, authentic festive banner image using Google's Gemini Image Generation API.
     Saves and caches the generated image to assets/festivals/{slug}.jpg.
-    Returns the file path to the local image, or falls back to an existing asset if API quota is unavailable.
+    If the API limit is exceeded (e.g. Free Tier limit 0), it retrieves the prior banner from Estate Memory.
     """
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
-    # Create safe slug for caching on disk
-    slug = re.sub(r"[^a-z0-9]+", "_", festival_name.lower()).strip("_")
+    canonical_key = get_festival_canonical_key(festival_name)
     os.makedirs(os.path.join("assets", "festivals"), exist_ok=True)
-    cache_path = os.path.join("assets", "festivals", f"{slug}.jpg")
+    cache_path = os.path.join("assets", "festivals", f"{canonical_key}.jpg")
 
     # If cached file exists and we're not forcing re-generation, use it
     if not force_regenerate and os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
         log.info(f"Using cached festival banner for '{festival_name}': {cache_path}")
         return cache_path
 
-    # If no Google Gemini API key is configured, check for any local asset
+    # If no Google Gemini API key is configured, check memory and local assets
     if not api_key:
-        log.debug("GEMINI_API_KEY not configured; checking local festival assets.")
+        log.debug("GEMINI_API_KEY not configured; checking festival memory and local assets.")
+        mem = get_festival_memory(festival_name)
+        if mem and mem.get("banner_path") and os.path.exists(mem["banner_path"]):
+            return mem["banner_path"]
         return _find_local_festival_asset(festival_name)
 
     # Build prompt for Google's Image Model
@@ -76,12 +198,12 @@ async def generate_festival_banner_with_gemini(festival_name: str, force_regener
         f"ultra photorealistic, elegant composition, wide banner aspect ratio, 16:9, no text, no watermarks, professional photography."
     )
 
+    # Use efficient and lightweight image generation models
     image_models = [
         os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image").strip(),
         "gemini-2.5-flash-image",
-        "gemini-3.1-flash-image",
         "gemini-3.1-flash-lite-image",
-        "gemini-3-pro-image",
+        "gemini-3.1-flash-image",
     ]
     models_to_try = []
     for m in image_models:
@@ -113,12 +235,13 @@ async def generate_festival_banner_with_gemini(festival_name: str, force_regener
                                     with open(cache_path, "wb") as f:
                                         f.write(img_bytes)
                                     log.info(f"✅ Generated festival banner for '{festival_name}' via Google API ({model}) -> {cache_path}")
+                                    save_festival_memory(festival_name, banner_path=cache_path, model=model)
                                     return cache_path
                     elif resp.status == 429:
                         body = await resp.text()
                         log.warning(
                             f"Google Gemini Image API quota notice ({model}): Free Tier limit is 0 requests. "
-                            f"Link billing in Google AI Studio to enable live API image generation. Notice: {body[:150]}"
+                            f"Falling back to Estate Festival Memory. Notice: {body[:150]}"
                         )
                         break
                     else:
@@ -127,10 +250,17 @@ async def generate_festival_banner_with_gemini(festival_name: str, force_regener
         except Exception as e:
             log.debug(f"Notice while contacting Google Gemini Image API ({model}): {e}")
 
-    # Fallback: check if local asset exists
+    # Memory fallback: check if previous celebration had a saved banner
+    mem = get_festival_memory(festival_name)
+    if mem and mem.get("banner_path") and os.path.exists(mem["banner_path"]):
+        log.info(f"💾 Fetched banner image from Estate Festival Memory for '{festival_name}': {mem['banner_path']}")
+        return mem["banner_path"]
+
+    # Local disk asset fallback
     local_match = _find_local_festival_asset(festival_name)
     if local_match:
         log.info(f"Using local estate festival asset for '{festival_name}': {local_match}")
+        save_festival_memory(festival_name, banner_path=local_match, model="local-asset")
         return local_match
 
     return None
@@ -139,7 +269,9 @@ async def generate_festival_banner_with_gemini(festival_name: str, force_regener
 async def generate_festival_message_with_gemini(festival_name: str) -> str:
     """
     Generates a poetic, dignified, luxury English festival announcement via Gemini API.
-    Falls back gracefully to a curated estate greeting if Gemini API key is missing or fails.
+    Uses efficient, lightweight models (gemini-3.5-flash-lite).
+    If the API quota is exceeded (e.g. next year), automatically retrieves the prior year's
+    greeting from the Estate Festival Memory system.
     """
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
@@ -151,7 +283,10 @@ async def generate_festival_message_with_gemini(festival_name: str) -> str:
     )
 
     if not api_key:
-        log.debug("GEMINI_API_KEY not set; using curated estate festival template.")
+        log.debug("GEMINI_API_KEY not set; checking festival memory...")
+        mem = get_festival_memory(festival_name)
+        if mem and mem.get("history"):
+            return mem["history"][0].get("text", fallback_text)
         return fallback_text
 
     prompt = (
@@ -162,9 +297,10 @@ async def generate_festival_message_with_gemini(festival_name: str) -> str:
         f"Do not include quotes, markdown headers, code blocks, or meta notes. Write only the speech/announcement text directly."
     )
 
+    # Use ultra-efficient, cost-effective models instead of heavy/expensive Pro models
     primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     models_to_try = []
-    for candidate in [primary_model, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3-flash-preview", "gemini-4-carbon"]:
+    for candidate in [primary_model, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"]:
         if candidate and candidate not in models_to_try:
             models_to_try.append(candidate)
 
@@ -174,7 +310,7 @@ async def generate_festival_message_with_gemini(festival_name: str) -> str:
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.7,
-                "maxOutputTokens": 350,
+                "maxOutputTokens": 300,
             },
         }
 
@@ -189,13 +325,28 @@ async def generate_festival_message_with_gemini(festival_name: str) -> str:
                             if parts:
                                 generated_text = parts[0].get("text", "").strip()
                                 if generated_text:
-                                    log.debug(f"Successfully generated festival greeting using {model}")
+                                    log.info(f"✅ Generated festival greeting for '{festival_name}' using efficient model ({model})")
+                                    save_festival_memory(festival_name, text=generated_text, model=model)
                                     return generated_text
+                    elif resp.status == 429:
+                        body = await resp.text()
+                        log.warning(f"Gemini API quota exceeded (429) on {model}: {body[:120]}")
+                        break
                     else:
                         body = await resp.text()
                         log.debug(f"Gemini model {model} returned status {resp.status}: {body[:100]} — trying next model in chain...")
         except Exception as e:
             log.debug(f"Gemini model {model} request notice: {e} — trying next model in chain...")
+
+    # Quota exceeded or API unavailable: Fetch from Estate Festival Memory!
+    mem = get_festival_memory(festival_name)
+    if mem and mem.get("history"):
+        hist = mem["history"][0]
+        recorded_year = hist.get("year", "previous celebration")
+        log.info(
+            f"💾 Live API quota reached/unavailable. Fetched historical greeting from Estate Memory for '{festival_name}' (Recorded: {recorded_year})"
+        )
+        return hist.get("text")
 
     return fallback_text
 
@@ -423,6 +574,51 @@ class FestivalsCog(commands.Cog):
             await ctx.respond(f"🎉 **Celebration Broadcast Sent!** Check {msg.channel.mention}.", ephemeral=True)
         else:
             await ctx.respond("⚠️ Failed to post celebration. Check server logs.", ephemeral=True)
+
+    @discord.slash_command(
+        name="festival_memory",
+        description="View stored Estate festival memories (previous quotes, dates, banners). Staff only.",
+    )
+    @is_staff()
+    async def festival_memory(
+        self,
+        ctx: discord.ApplicationContext,
+        festival_name: discord.Option(str, "Name of festival to inspect (e.g., Diwali, Chhath Puja)", required=True),
+    ) -> None:
+        """Inspect historical quotes and banners stored in the festival memory system."""
+        await ctx.defer(ephemeral=True)
+        mem = get_festival_memory(festival_name)
+        if not mem:
+            await ctx.respond(f"ℹ️ No memories recorded yet for **{festival_name}**.", ephemeral=True)
+            return
+
+        embed = discord.Embed(
+            title=f"🏛️  Estate Festival Memory — {mem.get('festival_name', festival_name)}",
+            description=f"**Canonical Key:** `{mem.get('canonical_key')}`\n**Last Celebrated:** {mem.get('last_celebrated_date')} (Year: {mem.get('last_celebrated_year')})",
+            colour=0xD4AF37,
+            timestamp=datetime.now(timezone.utc),
+        )
+        banner = mem.get("banner_path")
+        if banner and os.path.exists(banner):
+            embed.add_field(name="Banner Image", value=f"`{banner}`", inline=False)
+
+        history = mem.get("history", [])
+        if history:
+            latest = history[0]
+            embed.add_field(
+                name=f"Latest Archived Paragraph ({latest.get('year')}) — Model: `{latest.get('model', 'gemini')}`",
+                value=latest.get("text", "")[:1000],
+                inline=False,
+            )
+            if len(history) > 1:
+                archived_summary = "\n".join(
+                    f"• **{h.get('year')}** ({h.get('date')}): {h.get('text', '')[:120]}..."
+                    for h in history[1:]
+                )
+                embed.add_field(name="Previous Archived Celebrations", value=archived_summary[:1000], inline=False)
+
+        embed.set_footer(text="The Richmen's Estate • Autonomous Festival Memory")
+        await ctx.respond(embed=embed, ephemeral=True)
 
 
 def setup(bot: discord.Bot):
