@@ -162,9 +162,9 @@ async def generate_festival_message_with_gemini(festival_name: str) -> str:
         f"Do not include quotes, markdown headers, code blocks, or meta notes. Write only the speech/announcement text directly."
     )
 
-    primary_model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
+    primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     models_to_try = []
-    for candidate in [primary_model, "gemini-3.8-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-4-carbon"]:
+    for candidate in [primary_model, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3-flash-preview", "gemini-4-carbon"]:
         if candidate and candidate not in models_to_try:
             models_to_try.append(candidate)
 
