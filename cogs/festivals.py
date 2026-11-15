@@ -36,11 +36,14 @@ FESTIVAL_BANNERS = {
     "eid": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExczAza3F4djc0MmoxdWh0eGFzZ3Axb2R2Y2tzNDRhOHVqYXN4bGlodyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3o7TKrEzvLbsVAud8I/giphy.gif",
     "christmas": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExN3kyOGJ0czFjcWZ6Znh3Y2V6MHF1c2l0eDFsOHFjZW41MmVxOHo5biZlcD12MV9naWZzX3NlYXJjaCZjdD1n/gNke2smBS5krYyAVGL/giphy.gif",
     "new year": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExZDV4eHZicGlsd2k1NDJtMG55dTRuOXVmdGF3cW44aXB0eGFtcDdtMyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/mKMGLhoD8L4yc/giphy.gif",
-    "navratri": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdmk3czUxdnF5OXlydWhxYjM3d21tNXZyYzFwMms1aTh3aGlwNndlZCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/111ebonMs90YLu/giphy.gif",
-    "dussehra": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdmk3czUxdnF5OXlydWhxYjM3d21tNXZyYzFwMms1aTh3aGlwNndlZCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/111ebonMs90YLu/giphy.gif",
-    "ganesh": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdmk3czUxdnF5OXlydWhxYjM3d21tNXZyYzFwMms1aTh3aGlwNndlZCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/111ebonMs90YLu/giphy.gif",
-    "raksha": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdmk3czUxdnF5OXlydWhxYjM3d21tNXZyYzFwMms1aTh3aGlwNndlZCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/111ebonMs90YLu/giphy.gif",
-    "default": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdmk3czUxdnF5OXlydWhxYjM3d21tNXZyYzFwMms1aTh3aGlwNndlZCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/111ebonMs90YLu/giphy.gif",
+    "navratri": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
+    "dussehra": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
+    "ganesh": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
+    "raksha": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
+    "chhath": "assets/festivals/chhath_puja.jpg",
+    "chhat": "assets/festivals/chhath_puja.jpg",
+    "surya": "assets/festivals/chhath_puja.jpg",
+    "default": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
 }
 
 
@@ -238,7 +241,8 @@ class FestivalsCog(commands.Cog):
         festival_text = await generate_festival_message_with_gemini(festival_name)
 
         # 2. Pick themed festival banner image
-        banner_url = get_festival_banner(festival_name)
+        banner_path_or_url = get_festival_banner(festival_name)
+        banner_file = None
 
         # 3. Build luxury announcement embed
         embed = discord.Embed(
@@ -247,7 +251,14 @@ class FestivalsCog(commands.Cog):
             colour=0xD4AF37,  # Imperial Gold
             timestamp=datetime.now(timezone.utc),
         )
-        embed.set_image(url=banner_url)
+
+        if os.path.exists(banner_path_or_url):
+            fname = os.path.basename(banner_path_or_url)
+            banner_file = discord.File(banner_path_or_url, filename=fname)
+            embed.set_image(url=f"attachment://{fname}")
+        else:
+            embed.set_image(url=banner_path_or_url)
+
         embed.set_footer(
             text="The Richmen's Estate • Official Festival Celebration",
             icon_url=self.bot.user.display_avatar.url if self.bot.user else None
@@ -258,7 +269,10 @@ class FestivalsCog(commands.Cog):
         content = f"<@&{ping_role_id}>" if ping_role_id else None
 
         try:
-            msg = await channel.send(content=content, embed=embed)
+            if banner_file:
+                msg = await channel.send(content=content, embed=embed, file=banner_file)
+            else:
+                msg = await channel.send(content=content, embed=embed)
             log.info(f"✅ Festival celebration for '{festival_name}' posted to #{channel.name}.")
             return msg
         except Exception as e:
@@ -290,7 +304,8 @@ class FestivalsCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         festival_text = await generate_festival_message_with_gemini(festival_name)
-        banner_url = get_festival_banner(festival_name)
+        banner_path_or_url = get_festival_banner(festival_name)
+        banner_file = None
 
         embed = discord.Embed(
             title=f"🏛️  THE RICHMEN'S ESTATE — HAPPY {festival_name.upper()}! [PREVIEW]",
@@ -298,10 +313,19 @@ class FestivalsCog(commands.Cog):
             colour=0xD4AF37,
             timestamp=datetime.now(timezone.utc),
         )
-        embed.set_image(url=banner_url)
+        if os.path.exists(banner_path_or_url):
+            fname = os.path.basename(banner_path_or_url)
+            banner_file = discord.File(banner_path_or_url, filename=fname)
+            embed.set_image(url=f"attachment://{fname}")
+        else:
+            embed.set_image(url=banner_path_or_url)
+
         embed.set_footer(text="The Richmen's Estate • Preview Mode (Only visible to you)")
 
-        await ctx.respond(embed=embed, ephemeral=True)
+        if banner_file:
+            await ctx.respond(embed=embed, file=banner_file, ephemeral=True)
+        else:
+            await ctx.respond(embed=embed, ephemeral=True)
 
     @discord.slash_command(
         name="celebrate_festival",
