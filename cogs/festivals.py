@@ -6,6 +6,7 @@
 # ============================================================
 
 import asyncio
+import base64
 import logging
 import os
 import re
@@ -26,34 +27,113 @@ GOOGLE_CALENDAR_INDIAN_HOLIDAYS_URL = (
     "https://calendar.google.com/calendar/ical/en.indian%23holiday%40group.v.calendar.google.com/public/basic.ics"
 )
 
-# Curated festival banner artwork (High-res festive GIFs / luxury banners)
-FESTIVAL_BANNERS = {
-    "diwali": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
-    "deepavali": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
-    "holi": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExanA2ZnA2eXhvcG9zOHh5eDRsZXl3eWpsaWR1MWNqdnZ1ZmFhYnlxbiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/l2Jhn9LhD138O4vQY/giphy.gif",
-    "independence": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbnZrcG9vdnhwazcxOTlvNWk3dXRka2Y0dm1ocDF5dHpvOG9oZTNnayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/l2SpUepmMtG6dNu48/giphy.gif",
-    "republic": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbnZrcG9vdnhwazcxOTlvNWk3dXRka2Y0dm1ocDF5dHpvOG9oZTNnayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/l2SpUepmMtG6dNu48/giphy.gif",
-    "eid": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExczAza3F4djc0MmoxdWh0eGFzZ3Axb2R2Y2tzNDRhOHVqYXN4bGlodyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3o7TKrEzvLbsVAud8I/giphy.gif",
-    "christmas": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExN3kyOGJ0czFjcWZ6Znh3Y2V6MHF1c2l0eDFsOHFjZW41MmVxOHo5biZlcD12MV9naWZzX3NlYXJjaCZjdD1n/gNke2smBS5krYyAVGL/giphy.gif",
-    "new year": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExZDV4eHZicGlsd2k1NDJtMG55dTRuOXVmdGF3cW44aXB0eGFtcDdtMyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/mKMGLhoD8L4yc/giphy.gif",
-    "navratri": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
-    "dussehra": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
-    "ganesh": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
-    "raksha": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
-    "chhath": "assets/festivals/chhath_puja.jpg",
-    "chhat": "assets/festivals/chhath_puja.jpg",
-    "surya": "assets/festivals/chhath_puja.jpg",
-    "default": "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMjMwbjF2d2NudnV3OHZ1ZzJrdHBqbjF4cnV4c2Fza3F2M3B1bHRsayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3ohhwkCWZGA414glZ6/giphy.gif",
-}
 
+def _find_local_festival_asset(festival_name: str) -> str | None:
+    """Finds an existing local asset in assets/festivals matching keywords, if available."""
+    assets_dir = os.path.join("assets", "festivals")
+    if not os.path.exists(assets_dir):
+        return None
 
-def get_festival_banner(festival_name: str) -> str:
-    """Finds the most appropriate banner URL based on keywords in festival name."""
     name_lower = festival_name.lower()
-    for key, url in FESTIVAL_BANNERS.items():
-        if key in name_lower:
-            return url
-    return FESTIVAL_BANNERS["default"]
+    for fname in os.listdir(assets_dir):
+        base, ext = os.path.splitext(fname)
+        if ext.lower() in [".jpg", ".jpeg", ".png", ".webp"]:
+            tokens = base.split("_")
+            if any(t in name_lower for t in tokens if len(t) >= 4):
+                candidate = os.path.join(assets_dir, fname)
+                if os.path.exists(candidate) and os.path.getsize(candidate) > 0:
+                    return candidate
+    return None
+
+
+async def generate_festival_banner_with_gemini(festival_name: str, force_regenerate: bool = False) -> str | None:
+    """
+    Dynamically generates a luxury, authentic festive banner image using Google's Gemini Image Generation API.
+    Saves and caches the generated image to assets/festivals/{slug}.jpg.
+    Returns the file path to the local image, or falls back to an existing asset if API quota is unavailable.
+    """
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+    # Create safe slug for caching on disk
+    slug = re.sub(r"[^a-z0-9]+", "_", festival_name.lower()).strip("_")
+    os.makedirs(os.path.join("assets", "festivals"), exist_ok=True)
+    cache_path = os.path.join("assets", "festivals", f"{slug}.jpg")
+
+    # If cached file exists and we're not forcing re-generation, use it
+    if not force_regenerate and os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
+        log.info(f"Using cached festival banner for '{festival_name}': {cache_path}")
+        return cache_path
+
+    # If no Google Gemini API key is configured, check for any local asset
+    if not api_key:
+        log.debug("GEMINI_API_KEY not configured; checking local festival assets.")
+        return _find_local_festival_asset(festival_name)
+
+    # Build prompt for Google's Image Model
+    prompt = (
+        f"A magnificent, breathtaking, cinematic 4K festive banner celebrating the Indian festival '{festival_name}'. "
+        f"Dignified, regal, warm golden illumination, traditional Indian aesthetic, celebratory atmosphere, "
+        f"ultra photorealistic, elegant composition, wide banner aspect ratio, 16:9, no text, no watermarks, professional photography."
+    )
+
+    image_models = [
+        os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image").strip(),
+        "gemini-2.5-flash-image",
+        "gemini-3.1-flash-image",
+        "gemini-3.1-flash-lite-image",
+        "gemini-3-pro-image",
+    ]
+    models_to_try = []
+    for m in image_models:
+        if m and m not in models_to_try:
+            models_to_try.append(m)
+
+    log.info(f"🎨 Requesting dynamic banner generation from Google API for '{festival_name}'...")
+    for model in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "responseModalities": ["IMAGE"],
+            },
+        }
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=25)) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        candidates = data.get("candidates", [])
+                        if candidates:
+                            parts = candidates[0].get("content", {}).get("parts", [])
+                            for part in parts:
+                                inline_data = part.get("inlineData") or part.get("inline_data")
+                                if inline_data and "data" in inline_data:
+                                    img_bytes = base64.b64decode(inline_data["data"])
+                                    with open(cache_path, "wb") as f:
+                                        f.write(img_bytes)
+                                    log.info(f"✅ Generated festival banner for '{festival_name}' via Google API ({model}) -> {cache_path}")
+                                    return cache_path
+                    elif resp.status == 429:
+                        body = await resp.text()
+                        log.warning(
+                            f"Google Gemini Image API quota notice ({model}): Free Tier limit is 0 requests. "
+                            f"Link billing in Google AI Studio to enable live API image generation. Notice: {body[:150]}"
+                        )
+                        break
+                    else:
+                        body = await resp.text()
+                        log.debug(f"Google Gemini Image API ({model}) status {resp.status}: {body[:100]}")
+        except Exception as e:
+            log.debug(f"Notice while contacting Google Gemini Image API ({model}): {e}")
+
+    # Fallback: check if local asset exists
+    local_match = _find_local_festival_asset(festival_name)
+    if local_match:
+        log.info(f"Using local estate festival asset for '{festival_name}': {local_match}")
+        return local_match
+
+    return None
 
 
 async def generate_festival_message_with_gemini(festival_name: str) -> str:
@@ -240,8 +320,8 @@ class FestivalsCog(commands.Cog):
         # 1. Generate festival text with Gemini AI
         festival_text = await generate_festival_message_with_gemini(festival_name)
 
-        # 2. Pick themed festival banner image
-        banner_path_or_url = get_festival_banner(festival_name)
+        # 2. Dynamically generate bespoke festive banner via Google API (cached locally)
+        banner_path = await generate_festival_banner_with_gemini(festival_name)
         banner_file = None
 
         # 3. Build luxury announcement embed
@@ -252,12 +332,10 @@ class FestivalsCog(commands.Cog):
             timestamp=datetime.now(timezone.utc),
         )
 
-        if os.path.exists(banner_path_or_url):
-            fname = os.path.basename(banner_path_or_url)
-            banner_file = discord.File(banner_path_or_url, filename=fname)
+        if banner_path and os.path.exists(banner_path):
+            fname = os.path.basename(banner_path)
+            banner_file = discord.File(banner_path, filename=fname)
             embed.set_image(url=f"attachment://{fname}")
-        else:
-            embed.set_image(url=banner_path_or_url)
 
         embed.set_footer(
             text="The Richmen's Estate • Official Festival Celebration",
@@ -304,7 +382,7 @@ class FestivalsCog(commands.Cog):
         await ctx.defer(ephemeral=True)
 
         festival_text = await generate_festival_message_with_gemini(festival_name)
-        banner_path_or_url = get_festival_banner(festival_name)
+        banner_path = await generate_festival_banner_with_gemini(festival_name)
         banner_file = None
 
         embed = discord.Embed(
@@ -313,12 +391,10 @@ class FestivalsCog(commands.Cog):
             colour=0xD4AF37,
             timestamp=datetime.now(timezone.utc),
         )
-        if os.path.exists(banner_path_or_url):
-            fname = os.path.basename(banner_path_or_url)
-            banner_file = discord.File(banner_path_or_url, filename=fname)
+        if banner_path and os.path.exists(banner_path):
+            fname = os.path.basename(banner_path)
+            banner_file = discord.File(banner_path, filename=fname)
             embed.set_image(url=f"attachment://{fname}")
-        else:
-            embed.set_image(url=banner_path_or_url)
 
         embed.set_footer(text="The Richmen's Estate • Preview Mode (Only visible to you)")
 
