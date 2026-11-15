@@ -575,51 +575,6 @@ class FestivalsCog(commands.Cog):
         else:
             await ctx.respond("⚠️ Failed to post celebration. Check server logs.", ephemeral=True)
 
-    @discord.slash_command(
-        name="festival_memory",
-        description="View stored Estate festival memories (previous quotes, dates, banners). Staff only.",
-    )
-    @is_staff()
-    async def festival_memory(
-        self,
-        ctx: discord.ApplicationContext,
-        festival_name: discord.Option(str, "Name of festival to inspect (e.g., Diwali, Chhath Puja)", required=True),
-    ) -> None:
-        """Inspect historical quotes and banners stored in the festival memory system."""
-        await ctx.defer(ephemeral=True)
-        mem = get_festival_memory(festival_name)
-        if not mem:
-            await ctx.respond(f"ℹ️ No memories recorded yet for **{festival_name}**.", ephemeral=True)
-            return
-
-        embed = discord.Embed(
-            title=f"🏛️  Estate Festival Memory — {mem.get('festival_name', festival_name)}",
-            description=f"**Canonical Key:** `{mem.get('canonical_key')}`\n**Last Celebrated:** {mem.get('last_celebrated_date')} (Year: {mem.get('last_celebrated_year')})",
-            colour=0xD4AF37,
-            timestamp=datetime.now(timezone.utc),
-        )
-        banner = mem.get("banner_path")
-        if banner and os.path.exists(banner):
-            embed.add_field(name="Banner Image", value=f"`{banner}`", inline=False)
-
-        history = mem.get("history", [])
-        if history:
-            latest = history[0]
-            embed.add_field(
-                name=f"Latest Archived Paragraph ({latest.get('year')}) — Model: `{latest.get('model', 'gemini')}`",
-                value=latest.get("text", "")[:1000],
-                inline=False,
-            )
-            if len(history) > 1:
-                archived_summary = "\n".join(
-                    f"• **{h.get('year')}** ({h.get('date')}): {h.get('text', '')[:120]}..."
-                    for h in history[1:]
-                )
-                embed.add_field(name="Previous Archived Celebrations", value=archived_summary[:1000], inline=False)
-
-        embed.set_footer(text="The Richmen's Estate • Autonomous Festival Memory")
-        await ctx.respond(embed=embed, ephemeral=True)
-
 
 def setup(bot: discord.Bot):
     bot.add_cog(FestivalsCog(bot))
