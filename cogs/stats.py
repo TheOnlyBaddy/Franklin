@@ -216,22 +216,12 @@ def build_operations_center_embed(snapshot: TelemetrySnapshot, bot: discord.Bot)
     )
     embed.add_field(name="\u200b", value="\u200b", inline=True)
 
-    # ── Row 2 (inline): Uptime | Next Failover ──────────────────────────────
+    # ── Row 2 (inline): Uptime ──────────────────────────────────────────────
     embed.add_field(
         name="⏱️  Uptime",
         value=(
             f"**Session:** `{snapshot.node_uptime}`\n"
             f"**This Month:** `{snapshot.node_runtime}`"
-        ),
-        inline=True,
-    )
-
-    embed.add_field(
-        name="⚡  Next Failover",
-        value=(
-            f"**Next:** {snapshot.next_failover_node}\n"
-            f"**Standby:** {snapshot.standby_status}\n"
-            f"**Cloud:** {snapshot.cloud_nodes_status}"
         ),
         inline=True,
     )
