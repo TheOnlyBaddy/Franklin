@@ -200,29 +200,65 @@ def render_banner(title_lines: list[str], field_lines: list[tuple[str, str]] | N
     print("\n".join(lines) + "\n", flush=True)
 
 
-class ConsoleFormatter(logging.Formatter):
-    """Aligned `time  level  label  detail` lines; architect.log keeps the original text."""
+class EstateFormatter(logging.Formatter):
+    """Aligned `time  level  label  detail` lines.
+
+    The console gets a short error summary; architect.log (for_file) gets the date,
+    the logger name on warnings and errors, and the full traceback.
+    """
 
     _EMOJI_PREFIX = re.compile("^[\\s\u200d\ufe0f\u2300-\u23ff\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]+")
     _LABEL = re.compile(r"^([A-Z][\w&/ -]{1,22}?)\s*:\s+(?=\S)")
     _COLORS = {"DEBUG": "36", "INFO": "32", "WARNING": "33", "ERROR": "31", "CRITICAL": "1;31"}
+    _ROOT = _os.path.dirname(_os.path.abspath(__file__))
 
-    def __init__(self, color: bool) -> None:
-        super().__init__(datefmt="%H:%M:%S")
+    def __init__(self, color: bool = False, for_file: bool = False) -> None:
+        super().__init__(datefmt="%Y-%m-%d %H:%M:%S" if for_file else "%H:%M:%S")
         self._color = color
+        self._for_file = for_file
 
-    def formatMessage(self, record: logging.LogRecord) -> str:
-        msg = self._EMOJI_PREFIX.sub("", record.message)
-        if msg != record.message:  # only the bot's own decorated lines use "Label : detail"
+    def format(self, record: logging.LogRecord) -> str:
+        raw = record.getMessage()
+        msg = self._EMOJI_PREFIX.sub("", raw)
+        if msg != raw:  # only the bot's own decorated lines use "Label : detail"
             msg = self._LABEL.sub(lambda m: f"{m[1]:<21} ", msg)
-        time, level = record.asctime, f"{record.levelname:<8}"
+        first, _, rest = msg.partition("\n")
+        time, level = self.formatTime(record, self.datefmt), f"{record.levelname:<8}"
+        # record.exc_text is never written: it is shared, so the short console version would reach the file.
+        exc = record.exc_info if record.exc_info and record.exc_info[1] else None
+
+        if self._for_file:
+            if record.levelno >= logging.WARNING:
+                first += f"  [{record.name}]"
+            extra = [rest] if rest else []
+            if exc:
+                extra.append(self.formatException(exc))
+            if record.stack_info:
+                extra.append(self.formatStack(record.stack_info))
+            return "\n".join([f"{time}  {level}  {first}", *extra])
+
         if self._color:
             time = f"\033[36m{time}\033[0m"
             level = f"\033[{self._COLORS.get(record.levelname, '0')}m{level}\033[0m"
-        return f"{time}  {level}  {msg}"
+        extra = []
+        if exc:
+            extra += self._summarize(exc[1], first)
+        if record.levelno < logging.WARNING:
+            first = msg
+        elif rest or exc:
+            extra.append("Full details in architect.log")
+        return "\n".join([f"{time}  {level}  {first}", *(f"{'':20}↳ {line}" for line in extra)])
 
-    def usesTime(self) -> bool:
-        return True
+    def _summarize(self, err: BaseException, message: str) -> list[str]:
+        reason = str(err).partition("\n")[0][:200]
+        lines = [type(err).__name__ + (f": {reason}" if reason and reason not in message else "")]
+        frames = traceback.extract_tb(err.__traceback__)
+        ours = [f for f in frames if f.filename.startswith(self._ROOT) and "site-packages" not in f.filename]
+        if frames:
+            at = (ours or frames)[-1]
+            path = _os.path.relpath(at.filename, self._ROOT) if ours else _os.path.basename(at.filename)
+            lines.append(f"at {path.replace(_os.sep, '/')}, line {at.lineno}, in {at.name}")
+        return lines
 
 
 def setup_logging() -> None:
@@ -236,7 +272,7 @@ def setup_logging() -> None:
             pass
 
     handler = logging.StreamHandler()
-    handler.setFormatter(ConsoleFormatter(_use_color()))
+    handler.setFormatter(EstateFormatter(color=_use_color()))
 
     # Comprehensive error handling filter to sanitize transient network & voice disconnects
     class VoiceAndNetworkFilter(logging.Filter):
@@ -443,10 +479,7 @@ def setup_logging() -> None:
     handler.addFilter(clean_filter)
 
     file_handler = logging.FileHandler("architect.log", encoding="utf-8")
-    file_handler.setFormatter(logging.Formatter(
-        "[%(asctime)s] [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    ))
+    file_handler.setFormatter(EstateFormatter(for_file=True))
     file_handler.addFilter(clean_filter)
 
     logging.basicConfig(
@@ -1232,7 +1265,8 @@ async def main() -> None:
                     "status": status_text,
                     "bot_ready": ready,
                     "stage": stage,
-                    "last_error": str(TelemetryState.last_error) if TelemetryState.last_error else None,
+                    # Public page: error type only, the message can hold hosts, URLs or proxy details.
+                    "last_error": TelemetryState.last_error.split(":")[0] if TelemetryState.last_error else None,
                     "service": os.getenv("INSTANCE_NAME", "homedroid"),
                     "uptime_seconds": uptime_sec,
                 }, status=http_status)
@@ -1471,8 +1505,7 @@ async def main() -> None:
                 log.error(f"  ❌  Module Failed  : {cog_path} — {e}")
                 failed.append(cog_path)
         except Exception as e:
-            log.error(f"  ❌  Module Failed  : {cog_path} — {e}")
-            traceback.print_exc()
+            log.error(f"  ❌  Module Failed  : {cog_path} — {e}", exc_info=True)
             failed.append(cog_path)
 
     bot._failed_cogs = failed
@@ -1795,3 +1828,6 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+    except Exception:
+        log.critical("  ❌  Bot Crashed    : The bot stopped because of an unexpected error", exc_info=True)
+        sys.exit(1)
