@@ -1236,7 +1236,7 @@ async def main() -> None:
                     "bot_ready": ready,
                     "stage": stage,
                     "last_error": str(TelemetryState.last_error) if TelemetryState.last_error else None,
-                    "service": os.getenv("INSTANCE_NAME", "render"),
+                    "service": os.getenv("INSTANCE_NAME", "homedroid"),
                     "uptime_seconds": uptime_sec,
                 }, status=http_status)
 
@@ -1252,7 +1252,7 @@ async def main() -> None:
 
             app = web.Application()
             async def ping_check(request):
-                return web.json_response({"status": "alive", "service": os.getenv("INSTANCE_NAME", "render")})
+                return web.json_response({"status": "alive", "service": os.getenv("INSTANCE_NAME", "homedroid")})
 
             app.router.add_get("/", health_check)
             app.router.add_get("/health", health_check)
@@ -1507,7 +1507,7 @@ async def main() -> None:
     # a second Franklin shows offline in Discord.
     # Skip jitter when a proxy is configured (proxy bypasses the IP issue).
     import random as _rand
-    inst_name = _os.getenv("INSTANCE_NAME", "render-1").lower().strip()
+    inst_name = _os.getenv("INSTANCE_NAME", "homedroid").lower().strip()
     is_local = "local" in inst_name
     if not _DISCORD_PROXY and not is_local:
         _jitter_sec = _rand.uniform(3, 10)
@@ -1646,24 +1646,6 @@ async def main() -> None:
                     try:
                         import database.failover as failover
                         await failover.release_leadership()
-                        # The partner node sits on a different Render IP, so it may connect
-                        # while we cannot. Wake it at most once per cooldown window — this
-                        # resumes a suspended service and triggers a deploy, so it must not
-                        # fire on every retry.
-                        _now_mono = asyncio.get_running_loop().time()
-                        if _now_mono - last_partner_wake >= PARTNER_WAKE_COOLDOWN:
-                            last_partner_wake = _now_mono
-                            try:
-                                inst_name = os.getenv("INSTANCE_NAME", "")
-                                target_node = "render-1" if "2" in inst_name else "render-2"
-                                log.info(f"  🚀  Attempting to wake partner node '{target_node}' to bypass IP block...")
-                                woke = await failover.resume_render_service(target_node)
-                                log.info(
-                                    f"  🚀  Partner Wake    : '{target_node}' resume request "
-                                    f"{'accepted' if woke else 'declined / service not found'}"
-                                )
-                            except Exception as wake_err:
-                                log.warning(f"  ⚠️  Partner Wake    : failed — {type(wake_err).__name__}: {wake_err}")
                         log.warning(
                             f"  ⚠️  Gateway blocked — released leadership lock. Standing down for "
                             f"{backoff_time // 60}m so a standby node can take over..."

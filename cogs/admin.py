@@ -1465,7 +1465,7 @@ class AdminCog(commands.Cog):
         """
         Backend platform shutdown control.
         Restricted to The Godfather, Server Owner, or designated backend administrator.
-        Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
+        Provides interactive dropdown choice between HomeDroid and Local hosting.
         """
         # Strict requirement check — Godfather, Owner, or special backend stop role required
         if not has_stop_role(ctx.author):
@@ -1480,22 +1480,10 @@ class AdminCog(commands.Cog):
             def __init__(self, cog: "AdminCog"):
                 options = [
                     discord.SelectOption(
-                        label="Render 1 (Primary / Secondary)",
-                        value="render-1",
-                        description="Suspend Render 1 container service via Render API",
-                        emoji="☁️",
-                    ),
-                    discord.SelectOption(
-                        label="Render 2 (Backup / Michael)",
-                        value="render-2",
-                        description="Suspend Render 2 container service via Render API",
-                        emoji="☁️",
-                    ),
-                    discord.SelectOption(
-                        label="All Render Cloud Nodes",
-                        value="all-render",
-                        description="Suspend both Render account services via API",
-                        emoji="🌐",
+                        label="HomeDroid (Primary)",
+                        value="homedroid",
+                        description="Stop the bot instance running on HomeDroid",
+                        emoji="📱",
                     ),
                     discord.SelectOption(
                         label="Local Host Machine",
@@ -1521,50 +1509,25 @@ class AdminCog(commands.Cog):
                 selected = self.values[0]
                 await interaction.response.defer(ephemeral=True)
 
-                if selected == "local":
+                from database.failover import get_instance_info
+                current_inst, _ = get_instance_info()
+                label = "HomeDroid (Primary)" if selected == "homedroid" else "Local Host Machine"
+
+                if selected == current_inst:
                     await interaction.followup.send(
-                        "🛑 **Initiating Local Process Shutdown...** Closing bot instance on local host machine.",
+                        f"🛑 **Initiating {label} Shutdown...** Closing the active `{selected}` bot process.",
                         ephemeral=True
                     )
                     self.view.stop()
                     await asyncio.sleep(1.5)
                     await self.cog.bot.close()
-
-                elif selected == "all-render":
-                    from database.failover import suspend_render_service
-                    nodes = ["render-1", "render-2"]
-                    results = []
-                    for node in nodes:
-                        try:
-                            res = await suspend_render_service(node)
-                            results.append(f"• **{node}**: {'✅ Successfully Suspended' if res else '⚠️ Failed / Unconfigured'}")
-                        except Exception as e:
-                            results.append(f"• **{node}**: ❌ Error ({e})")
-
-                    res_msg = "\n".join(results)
-                    await interaction.followup.send(
-                        f"🔴 **Global Render Shutdown Summary:**\n{res_msg}\n\n🛑 Closing local process instance...",
-                        ephemeral=True
-                    )
-                    self.view.stop()
-                    await asyncio.sleep(1.5)
-                    await self.cog.bot.close()
-
                 else:
-                    from database.failover import suspend_render_service
-                    try:
-                        res = await suspend_render_service(selected)
-                        status_str = f"✅ **Successfully Suspended!** Render service `{selected}` has been suspended via API." if res else f"⚠️ API call returned false or service ID for `{selected}` not found."
-                    except Exception as e:
-                        status_str = f"❌ Error: {e}"
-
                     await interaction.followup.send(
-                        f"🛑 **Render ({selected}) Shutdown Result:**\n{status_str}\n\nClosing process instance...",
+                        f"ℹ️ The bot is currently running on **`{current_inst}`**, not **`{selected}`**. "
+                        f"Stop `{selected}` directly from its host if it's running in standby.",
                         ephemeral=True
                     )
                     self.view.stop()
-                    await asyncio.sleep(1.5)
-                    await self.cog.bot.close()
 
         class StopPlatformView(discord.ui.View):
             def __init__(self, cog: "AdminCog"):
@@ -1583,13 +1546,9 @@ class AdminCog(commands.Cog):
         embed = discord.Embed(
             title="🛑  BACKEND PLATFORM SHUTDOWN CONTROL",
             description=(
-                "**Select the target hosting platform or node to stop:**\n\n"
-                "• **☁️ Render Main (Account 1)**: Suspend render-main cloud container service.\n"
-                "• **☁️ Render Secondary (Account 2)**: Suspend render-secondary cloud container service.\n"
-                "• **☁️ Render Baddy (Account 3)**: Suspend render-baddy cloud container service.\n"
-                "• **☁️ Render Micheal (Account 4)**: Suspend render-micheal cloud container service.\n"
-                "• **🌐 All Render Cloud Nodes**: Suspend services across ALL 4 Render accounts.\n"
-                "• **💻 Local (Host Machine)**: Gracefully terminate local Python bot process.\n\n"
+                "**Select the target hosting platform to stop:**\n\n"
+                "• **📱 HomeDroid (Primary)**: Gracefully shut down the HomeDroid bot process.\n"
+                "• **💻 Local (Host Machine)**: Gracefully terminate the local Python bot process.\n\n"
                 "*Notice: Restricted exclusively to authorized server administrators. Visible ONLY to you.*"
             ),
             colour=0x95A5A6,
@@ -1601,15 +1560,15 @@ class AdminCog(commands.Cog):
 
     @discord.slash_command(
         name="start",
-        description="Backend platform startup and cloud node resume control. Restricted role required.",
+        description="Backend platform startup control. Restricted role required.",
         default_member_permissions=discord.Permissions(administrator=True),
     )
     @is_dot_role()
     async def start(self, ctx: discord.ApplicationContext) -> None:
         """
-        Backend platform startup & resume control.
+        Backend platform startup control.
         Restricted to The Godfather, Server Owner, or designated backend administrator.
-        Provides interactive dropdown choice between all Render cloud nodes and Local hosting.
+        Provides interactive dropdown choice between HomeDroid and Local hosting.
         """
         if not has_stop_role(ctx.author):
             log.warning(f"  🚫  Access Denied   : Unauthorized /start attempt by @{ctx.author.name} ({ctx.author.id})")
@@ -1623,22 +1582,10 @@ class AdminCog(commands.Cog):
             def __init__(self, cog: "AdminCog"):
                 options = [
                     discord.SelectOption(
-                        label="Render 1 (Primary)",
-                        value="render-1",
-                        description="Resume Render 1 container service via Render API",
-                        emoji="🟢",
-                    ),
-                    discord.SelectOption(
-                        label="Render 2 (Backup)",
-                        value="render-2",
-                        description="Resume Render 2 container service via Render API",
-                        emoji="🟢",
-                    ),
-                    discord.SelectOption(
-                        label="All Render Cloud Nodes",
-                        value="all-render",
-                        description="Resume both Render account services via API",
-                        emoji="🌐",
+                        label="HomeDroid (Primary)",
+                        value="homedroid",
+                        description="Check/start instructions for HomeDroid host",
+                        emoji="📱",
                     ),
                     discord.SelectOption(
                         label="Local Host Machine",
@@ -1648,7 +1595,7 @@ class AdminCog(commands.Cog):
                     ),
                 ]
                 super().__init__(
-                    placeholder="Select hosting platform/instance to start or resume...",
+                    placeholder="Select hosting platform/instance to start...",
                     min_values=1,
                     max_values=1,
                     options=options,
@@ -1675,35 +1622,9 @@ class AdminCog(commands.Cog):
                     except Exception as e:
                         await interaction.followup.send(f"❌ Failed to launch local process: {e}", ephemeral=True)
                     self.view.stop()
-
-                elif selected == "all-render":
-                    from database.failover import resume_render_service
-                    nodes = ["render-1", "render-2"]
-                    results = []
-                    for node in nodes:
-                        try:
-                            res = await resume_render_service(node)
-                            results.append(f"• **{node}**: {'🟢 Successfully Resumed' if res else '⚠️ Failed / Unconfigured'}")
-                        except Exception as e:
-                            results.append(f"• **{node}**: ❌ Error ({e})")
-
-                    res_msg = "\n".join(results)
-                    await interaction.followup.send(
-                        f"🟢 **Global Render Resume Summary:**\n{res_msg}",
-                        ephemeral=True
-                    )
-                    self.view.stop()
-
                 else:
-                    from database.failover import resume_render_service
-                    try:
-                        res = await resume_render_service(selected)
-                        status_str = f"🟢 **Successfully Resumed!** Render service `{selected}` has been waked up via API." if res else f"⚠️ API call returned false or service ID for `{selected}` not found."
-                    except Exception as e:
-                        status_str = f"❌ Error: {e}"
-
                     await interaction.followup.send(
-                        f"🟢 **Render ({selected}) Startup Result:**\n{status_str}",
+                        "📱 **HomeDroid (Primary)** is managed directly from your HomeDroid dashboard — click **Start / Redeploy** there to bring it online.",
                         ephemeral=True
                     )
                     self.view.stop()
@@ -1723,15 +1644,11 @@ class AdminCog(commands.Cog):
                 self.stop()
 
         embed = discord.Embed(
-            title="🚀  BACKEND PLATFORM STARTUP & RESUME CONTROL",
+            title="🚀  BACKEND PLATFORM STARTUP CONTROL",
             description=(
-                "**Select the target hosting platform or node to start/resume:**\n\n"
-                "• **🟢 Render Main (Account 1)**: Resume render-main cloud container service.\n"
-                "• **🟢 Render Secondary (Account 2)**: Resume render-secondary cloud container service.\n"
-                "• **🟢 Render Baddy (Account 3)**: Resume render-baddy cloud container service.\n"
-                "• **🟢 Render Micheal (Account 4)**: Resume render-micheal cloud container service.\n"
-                "• **🌐 All Render Cloud Nodes**: Resume services across ALL 4 Render accounts.\n"
-                "• **💻 Local (Host Machine)**: Launch / restart Python bot process on local machine.\n\n"
+                "**Select the target hosting platform to start:**\n\n"
+                "• **📱 HomeDroid (Primary)**: Start or redeploy Franklin from your HomeDroid dashboard.\n"
+                "• **💻 Local (Host Machine)**: Launch / restart the Python bot process on your local machine.\n\n"
                 "*Notice: Restricted exclusively to authorized server administrators. Visible ONLY to you.*"
             ),
             colour=0x2ECC71,

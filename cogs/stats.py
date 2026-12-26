@@ -91,21 +91,9 @@ async def fetch_telemetry_snapshot(bot: discord.Bot, session) -> TelemetrySnapsh
         node_uptime = "Just now"
 
     # 3. Node Runtime
-    is_render = instance_name.startswith("render-") or instance_name.startswith("franklin-")
-    limit_hours = failover.RENDER_MONTHLY_LIMIT_HOURS if is_render else None
-
-    if limit_hours:
-        api_detected = await failover.fetch_render_active_services_count(instance_name)
-        configured_apps = getattr(config, "RENDER_SHARED_APPS", 1) or 1
-        effective_concurrent = max(api_detected or 0, configured_apps, 1)
-        allocated_hours = limit_hours // effective_concurrent if effective_concurrent > 1 else limit_hours
-        pct = min(100.0, (current_secs / (allocated_hours * 3600)) * 100)
-        filled = int(round(10 * pct / 100))
-        bar = "█" * filled + "░" * (10 - filled)
-        node_runtime = f"`[{bar}]` **{pct:.1f}%**\n`({current_hrs}h {current_mins:02d}m / {allocated_hours}h)`"
-    else:
-        bar = "█" * 10
-        node_runtime = f"`[{bar}]` **100%**\n`Unlimited — Local Hardware`"
+    bar = "█" * 10
+    hw_label = "HomeDroid Server" if instance_name == "homedroid" else "Local Hardware"
+    node_runtime = f"`[{bar}]` **100%**\n`Unlimited — {hw_label}`"
 
     # 4. Network / Gateway
     ping = round(bot.latency * 1000) if bot.latency is not None and not (bot.latency != bot.latency) else 0
@@ -379,8 +367,8 @@ class OperationsCenterView(discord.ui.View):
 
             nodes_text = []
             for node in failover.FAILOVER_SEQUENCE:
-                rec = all_hosts.get(node) or all_hosts.get(node.replace("render-", "franklin-"))
-                emoji, label = failover.HOST_DISPLAY_NAMES.get(node, ("🟣", node.capitalize()))
+                rec = all_hosts.get(node)
+                emoji, label = failover.HOST_DISPLAY_NAMES.get(node, ("📱", node.capitalize()))
                 if rec and rec.last_heartbeat:
                     diff = (now_utc - rec.last_heartbeat).total_seconds()
                     st = "🟢 Active" if rec.status == "ACTIVE" else ("🟡 Standby" if diff <= 20 else f"🔴 Stale ({int(diff)}s ago)")
