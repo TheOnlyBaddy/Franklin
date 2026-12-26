@@ -69,17 +69,24 @@ async def setup() -> None:
         await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS monitor VARCHAR(128) NULL;"))
         await conn.execute(text("ALTER TABLE setup_posts ADD COLUMN IF NOT EXISTS other_specs TEXT NULL;"))
 
-        # Auto-enable Row-Level Security (RLS) for all tables to prevent public access
-        for table in Base.metadata.tables.keys():
-            await conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;"))
+        # These roles exist only on Supabase; on plain Postgres the REVOKE fails and rolls back the table creation above
+        is_supabase = await conn.scalar(
+            text("SELECT count(*) = 2 FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
+        )
+        if is_supabase:
+            # Auto-enable Row-Level Security (RLS) for all tables to prevent public access
+            for table in Base.metadata.tables.keys():
+                await conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;"))
 
-        # Explicitly revoke public PostgREST API access (anon/authenticated roles) on all tables
-        try:
-            await conn.execute(text("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;"))
-            await conn.execute(text("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;"))
-            await conn.execute(text("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated;"))
-        except Exception as e:
-            log.debug(f"Notice on revoking public PostgREST privileges: {e}")
+            # Explicitly revoke public PostgREST API access (anon/authenticated roles) on all tables
+            try:
+                # Savepoint: a failed REVOKE must not abort the outer transaction
+                async with conn.begin_nested():
+                    await conn.execute(text("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;"))
+                    await conn.execute(text("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;"))
+                    await conn.execute(text("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated;"))
+            except Exception as e:
+                log.debug(f"Notice on revoking public PostgREST privileges: {e}")
 
     SessionLocal = async_sessionmaker(
         engine,
