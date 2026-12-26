@@ -23,7 +23,8 @@ davey>=0.1.6,<0.2
 # TTS. Capped below 8 so a breaking major cannot land unnoticed on a rebuild.
 edge-tts>=7.3.1,<8
 static-ffmpeg>=2.5
-yt-dlp>=2024.8.6
+# YouTube breaks old yt-dlp releases; this is the oldest version verified to stream.
+yt-dlp>=2026.8.19
 
 # Database
 asyncpg>=0.29.0

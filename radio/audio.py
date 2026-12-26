@@ -69,9 +69,8 @@ def clean_song_title(title: str) -> str:
 
 
 # Primary yt-dlp extraction options (direct audio stream)
-# Primary yt-dlp extraction options (direct audio stream)
-# Format preference: bestaudio first, falling back to ba/b (combined mp4 stream format 18).
-# Format 18 bypasses YouTube PO token & datacenter IP blocks completely on cloud hosts.
+# Do not pin player_client or force IPv4 (source_address): YouTube bot-checks the forced
+# IPv4 route, and pinned clients go stale and return URLs that 403. yt-dlp's defaults work.
 YTDL_OPTIONS = {
     "format": "bestaudio/best/ba/b",
     "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
@@ -84,15 +83,9 @@ YTDL_OPTIONS = {
     "no_warnings": True,
     "logger": YTDLLogger(),
     "default_search": "ytsearch",
-    "source_address": "0.0.0.0",  # Bind to IPv4
     "socket_timeout": 20,
     "retries": 3,
     "extractor_retries": 3,
-    "extractor_args": {
-        "youtube": {
-            "player_client": ["android", "ios_embedded", "android_vr"],
-        }
-    },
 }
 
 
@@ -105,15 +98,9 @@ YTDL_SEARCH_OPTIONS = {
     "no_warnings": True,
     "noplaylist": True,
     "logger": YTDLLogger(),
-    "source_address": "0.0.0.0",
     "socket_timeout": 12,
     "retries": 2,
     "extractor_retries": 2,
-    "extractor_args": {
-        "youtube": {
-            "player_client": ["android", "ios_embedded", "android_vr"],
-        }
-    },
 }
 
 # Targeted fallback audio extractor (SoundCloud / generic)
@@ -123,15 +110,9 @@ YTDL_FALLBACK_OPTIONS = {
     "no_warnings": True,
     "noplaylist": True,
     "logger": YTDLLogger(),
-    "source_address": "0.0.0.0",
     "socket_timeout": 20,
     "retries": 3,
     "extractor_retries": 3,
-    "extractor_args": {
-        "youtube": {
-            "player_client": ["android", "ios_embedded", "android_vr"],
-        }
-    },
 }
 
 if os.path.exists(COOKIES_FILE):
@@ -213,7 +194,7 @@ async def extract_song(query: str, requester: discord.Member) -> "Song | None":
     Multi-tier audio extraction pipeline.
 
     Tier 1 - Flat YouTube pre-search (metadata only, no bot challenge)
-    Tier 2 - Direct YouTube stream extraction (android player clients)
+    Tier 2 - Direct stream extraction (a pasted link stops here if it fails)
     Tier 3a - SoundCloud scsearch5 fallback (preview filter + keyword guard)
     Tier 3b - ytsearch5 last-resort fallback
 
@@ -250,7 +231,7 @@ async def extract_song(query: str, requester: discord.Member) -> "Song | None":
             log.debug(f"Flat pre-search failed for '{raw_query}': {e}")
 
     # -------------------------------------------------------
-    # Tier 2: Direct YouTube full extraction via android clients
+    # Tier 2: Direct full extraction
     # -------------------------------------------------------
     stream_target = raw_query if is_direct_url else (yt_url or f"ytsearch1:{raw_query}")
     stream_url: str = ""
@@ -276,7 +257,7 @@ async def extract_song(query: str, requester: discord.Member) -> "Song | None":
             if yt_uploader == "Unknown Artist":
                 yt_uploader = yt_data.get("uploader") or yt_data.get("channel") or "Unknown Artist"
     except Exception as e:
-        log.debug(f"Direct YouTube extraction failed for '{raw_query}': {e}")
+        log.warning(f"Direct extraction failed for '{raw_query}': {e}")
 
     if stream_url:
         return Song(
@@ -290,6 +271,10 @@ async def extract_song(query: str, requester: discord.Member) -> "Song | None":
             },
             requester,
         )
+
+    # Searching for the text of a link finds unrelated songs, so a failed link is a failure.
+    if is_direct_url:
+        return None
 
     # -------------------------------------------------------
     # Tier 3a: SoundCloud scsearch5 fallback
@@ -382,7 +367,7 @@ async def extract_song(query: str, requester: discord.Member) -> "Song | None":
                         display_title = raw_query
 
                     display_url = yt_url or sc_url
-                    display_duration = yt_duration or sc_extracted_duration
+                    display_duration = sc_extracted_duration or yt_duration  # playback is cut at this length
                     display_thumbnail = yt_thumbnail or (sc_stream_data or {}).get("thumbnail", "")
                     display_uploader = (
                         yt_uploader if yt_uploader != "Unknown Artist"
@@ -439,7 +424,7 @@ async def extract_song(query: str, requester: discord.Member) -> "Song | None":
                 if fb_stream_url:
                     fb_title = (fb_data or {}).get("title") or entry.get("title") or raw_query
                     # Skip garbage results
-                    if fb_title.lower() == "videoplayback" or "googlevideo.com" in fb_stream_url:
+                    if fb_title.lower() == "videoplayback":
                         log.debug(f"Tier 3b garbage result skipped: title={fb_title!r}")
                         continue
                     fb_duration = int(float((fb_data or {}).get("duration") or 0))
@@ -474,9 +459,10 @@ async def refresh_song_stream(song: "Song") -> "Song":
     if song.stream_url:
         return song
     if song.url:
-        fresh = await extract_song(song.url, song.requester)
+        fresh = await extract_song(song.url, song.requester) or await extract_song(song.title, song.requester)
         if fresh and fresh.stream_url:
             song.stream_url = fresh.stream_url
+            song.duration = fresh.duration
             return song
     return song
 

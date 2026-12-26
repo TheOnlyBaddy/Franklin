@@ -62,12 +62,10 @@ class FranklinRecordsControlView(discord.ui.View):
             await interaction.response.send_message("❌ You must be inside the same Voice Channel as Franklin Records.", ephemeral=True)
             return
 
-        vc = self.player.voice_client
-        if not vc or not vc.is_playing():
+        if not self.player.skip():
             await interaction.response.send_message("❌ Nothing is currently playing to skip.", ephemeral=True)
             return
 
-        vc.stop()
         await interaction.response.send_message("⏭️ Skipped current track.", ephemeral=True)
 
     @discord.ui.button(label="Loop Track", style=discord.ButtonStyle.secondary, emoji="🔁", custom_id="fr_loop")
@@ -123,7 +121,6 @@ class FranklinRecordsPlayer:
         self.current_channel: discord.VoiceChannel | None = None
         self.bound_text_channel: discord.VoiceChannel | discord.TextChannel | None = None
 
-        self.next_song_event = asyncio.Event()
         self._voice_lock = asyncio.Lock()
         self._worker_task: asyncio.Task | None = None
         self._idle_disconnect_task: asyncio.Task | None = None
@@ -217,9 +214,10 @@ class FranklinRecordsPlayer:
                 return False
 
     async def _cancel_idle_disconnect(self):
-        if self._idle_disconnect_task and not self._idle_disconnect_task.done():
-            self._idle_disconnect_task.cancel()
-            self._idle_disconnect_task = None
+        # disconnect() may be running inside this task: cancelling it would abort the disconnect.
+        task, self._idle_disconnect_task = self._idle_disconnect_task, None
+        if task and not task.done() and task is not asyncio.current_task():
+            task.cancel()
 
     async def _start_idle_disconnect(self):
         await self._cancel_idle_disconnect()
@@ -227,7 +225,7 @@ class FranklinRecordsPlayer:
         async def _idle_countdown():
             try:
                 await asyncio.sleep(300)  # 5 minutes idle timeout
-                if not self.is_playing() and len(self.queue) == 0:
+                if not self.current_song and not self.queue:
                     log.info("Franklin Records: Idle timeout reached (5 mins). Disconnecting.")
                     await self.disconnect()
             except asyncio.CancelledError:
@@ -238,8 +236,6 @@ class FranklinRecordsPlayer:
     async def _player_worker(self):
         """Continuous background worker that streams tracks from the queue."""
         while True:
-            self.next_song_event.clear()
-
             if self.loop_mode and self.current_song:
                 song = self.current_song
             elif self.queue:
@@ -263,6 +259,8 @@ class FranklinRecordsPlayer:
                 if self.current_channel:
                     connected = await self.ensure_voice(self.current_channel, self.bound_text_channel)
                     if not connected:
+                        if self.current_song is song and not self.loop_mode:
+                            self.queue.appendleft(song)
                         await asyncio.sleep(3)
                         continue
                 else:
@@ -274,18 +272,22 @@ class FranklinRecordsPlayer:
 
             # Mutable closure to capture errors from the voice thread callback
             playback_error = [None]
+            # One event per track: a late callback from an old track must not end the new one.
+            finished = asyncio.Event()
 
             try:
                 song = await refresh_song_stream(song)
-                self.current_song = song
+                if self.current_song is not song:
+                    continue  # stopped while the stream was loading
 
                 if not song.stream_url:
                     log.warning(f"Franklin Records: No stream URL for '{song.title}', skipping.")
+                    self.current_song = None
                     continue
 
                 source = create_audio_source(song.stream_url, duration=song.duration)
 
-                def after_playback(err, _pe=playback_error, _src=source, _title=song.title):
+                def after_playback(err, _pe=playback_error, _src=source, _title=song.title, _done=finished):
                     if err:
                         _pe[0] = err
                         log.warning(f"Franklin Records playback error: {err}")
@@ -297,7 +299,7 @@ class FranklinRecordsPlayer:
                             f"Franklin Records SILENT TRACK — ffmpeg produced 0 audio frames for "
                             f"'{_title}'. The stream URL was unreachable from this host."
                         )
-                    self.bot.loop.call_soon_threadsafe(self.next_song_event.set)
+                    self.bot.loop.call_soon_threadsafe(_done.set)
 
                 self.voice_client.play(source, after=after_playback)
                 log.info(f"Franklin Records now playing: '{song.title}'")
@@ -307,21 +309,24 @@ class FranklinRecordsPlayer:
             except Exception as play_err:
                 log.error(f"Franklin Records stream error for '{song.title}': {play_err}")
                 playback_error[0] = play_err
-                self.next_song_event.set()
+                finished.set()
 
-            await self.next_song_event.wait()
+            await finished.wait()
 
             # Retry logic: re-queue with cleared stream_url for a fresh extraction
             # Skip retry on ClientException (unrecoverable discord voice client errors)
-            import discord as _discord
             err = playback_error[0]
-            if err and not self.loop_mode:
-                if not isinstance(err, _discord.ClientException) and song.retry_count < 1:
+            if not err:
+                song.retry_count = 0
+            elif self.current_song is song:  # not skipped or stopped
+                if not isinstance(err, discord.ClientException) and song.retry_count < 1:
                     log.info(f"Franklin Records retrying '{song.title}' (attempt {song.retry_count + 1})...")
                     song.stream_url = ""
                     song.retry_count += 1
-                    self.queue.appendleft(song)
-
+                    if not self.loop_mode:
+                        self.queue.appendleft(song)
+                else:
+                    self.current_song = None  # stop loop mode replaying a dead track forever
 
     async def _broadcast_now_playing(self, song: Song):
         if not self.bound_text_channel:
@@ -395,8 +400,10 @@ class FranklinRecordsPlayer:
             await ctx.interaction.edit_original_response(content="❌ Failed to connect to your Voice Channel.", embed=None)
             return
 
+        await self._cancel_idle_disconnect()  # do not leave while the search is running
         song = await extract_song(query, ctx.author)
         if not song:
+            await self._start_idle_disconnect()
             await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Try a different query or link.", embed=None)
             return
 
@@ -408,7 +415,6 @@ class FranklinRecordsPlayer:
             self.queue.append(song)
             start_text = f"🎶 **Starting Playback on {self.name}:**\n[{song.title}]({song.url}) (`{song.duration_str}`)"
             await ctx.interaction.edit_original_response(content=start_text, embed=None)
-            self.next_song_event.set()
         else:
             self.queue.append(song)
             position = len(self.queue)
@@ -424,9 +430,17 @@ class FranklinRecordsPlayer:
             embed.set_footer(text=f"Queue size: {len(self.queue)} | Franklin Records")
             await ctx.interaction.edit_original_response(content=None, embed=embed)
 
+    def skip(self) -> bool:
+        """Stop the current track, even if paused or looping. False if nothing is playing."""
+        vc = self.voice_client
+        if not vc or not (vc.is_playing() or vc.is_paused()):
+            return False
+        self.current_song = None  # otherwise loop mode replays the skipped track
+        vc.stop()
+        return True
+
     async def handle_skip(self, ctx: discord.ApplicationContext):
-        if self.voice_client and self.voice_client.is_playing():
-            self.voice_client.stop()
+        if self.skip():
             await ctx.respond(f"⏭️ Skipped current track on **{self.name}**!")
         else:
             await ctx.respond("❌ Nothing is currently playing.", ephemeral=True)
@@ -469,9 +483,9 @@ class FranklinRecordsPlayer:
         vc_name = self.current_channel.name if self.current_channel else "Voice Channel"
 
         await self.stop_and_clear()
-        if self._worker_task and not self._worker_task.done():
-            self._worker_task.cancel()
-            self._worker_task = None
+        task, self._worker_task = self._worker_task, None
+        if task and not task.done() and task is not asyncio.current_task():
+            task.cancel()
         await self._cancel_idle_disconnect()
 
         if self.voice_client and self.voice_client.is_connected():
@@ -580,6 +594,8 @@ class FranklinRecordsBot(discord.Bot):
                 name="anywhere · /music"
             )
         )
+        if not self.deafen_watchdog.is_running():
+            self.deafen_watchdog.start()
         await asyncio.sleep(1.2)
         log.info("  🎙️  Music          : Franklin Records is ready for /music")
 
@@ -798,7 +814,7 @@ class MusicCog(commands.Cog):
     # press them (the views still check the presser is in the voice channel).
 
     async def _send_station_panel(
-        self, ctx: discord.ApplicationContext, station_bot, already_responded: bool
+        self, ctx: discord.ApplicationContext, station_bot
     ) -> None:
         """Post a radio station's player and full button controls."""
         if station_bot.current_song:
@@ -815,15 +831,9 @@ class MusicCog(commands.Cog):
             )
             embed.set_footer(text="The Richmen's Estate · Radio Network")
 
-        view = RadioControlView(station_bot)
-        if already_responded:
-            await ctx.followup.send(embed=embed, view=view)
-        else:
-            await ctx.respond(embed=embed, view=view)
+        await ctx.respond(embed=embed, view=RadioControlView(station_bot))
 
-    async def _send_records_panel(
-        self, ctx: discord.ApplicationContext, already_responded: bool
-    ) -> None:
+    async def _send_records_panel(self, ctx: discord.ApplicationContext) -> None:
         """Post Franklin Records' player and full button controls."""
         player = self._get_franklin_player()
         if player is None:
@@ -845,11 +855,7 @@ class MusicCog(commands.Cog):
             )
             embed.set_footer(text="The Richmen's Estate · Franklin Records")
 
-        view = FranklinRecordsControlView(player)
-        if already_responded:
-            await ctx.followup.send(embed=embed, view=view)
-        else:
-            await ctx.respond(embed=embed, view=view)
+        await ctx.followup.send(embed=embed, view=FranklinRecordsControlView(player))
 
     @discord.slash_command(
         name="play",
@@ -892,9 +898,9 @@ class MusicCog(commands.Cog):
 
         if song:
             log.info(f"✅ [ACTION] /play song by @{ctx.author} on {target_bot.station_name}: {song}")
-            await target_bot.handle_play(ctx, song)
-
-        await self._send_station_panel(ctx, target_bot, already_responded=bool(song))
+            await target_bot.handle_play(ctx, song)  # posts its own now-playing panel
+        else:
+            await self._send_station_panel(ctx, target_bot)
 
     @discord.slash_command(
         name="radio",
@@ -932,7 +938,8 @@ class MusicCog(commands.Cog):
         """Summon Franklin Records, optionally queue a song, and show the panel."""
         if song:
             log.info(f"✅ [ACTION] /music song by @{ctx.author}: {song}")
-            await self.music_play(ctx, song=song)
+            await self.music_play(ctx, song=song)  # posts its own now-playing panel
+            return
         else:
             log.info(f"✅ [ACTION] /music (join) by @{ctx.author}")
             await self.music_join(ctx)
@@ -942,7 +949,7 @@ class MusicCog(commands.Cog):
         if getattr(ctx, "action_denied", False):
             return
 
-        await self._send_records_panel(ctx, already_responded=True)
+        await self._send_records_panel(ctx)
 
     @discord.slash_command(
         name="records",
@@ -990,6 +997,7 @@ class MusicCog(commands.Cog):
             embed.set_footer(text="Franklin Records · The Richmen's Estate")
             await ctx.interaction.edit_original_response(embed=embed)
         else:
+            ctx.action_denied = True  # no control panel for a failed join
             await ctx.interaction.edit_original_response(content="❌ Franklin Records failed to connect to your Voice Channel.", embed=None)
 
     async def record_join_cmd(self, ctx: discord.ApplicationContext):

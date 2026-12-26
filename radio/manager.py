@@ -59,12 +59,10 @@ class RadioControlView(discord.ui.View):
             )
             return
 
-        vc = self.bot.voice_client
-        if not vc or not vc.is_playing():
+        if not self.bot.skip():
             await interaction.response.send_message("❌ Nothing is currently playing to skip.", ephemeral=True)
             return
 
-        vc.stop()
         await interaction.response.send_message("⏭️ Skipped current track.", ephemeral=True)
 
     @discord.ui.button(label="Loop Track", style=discord.ButtonStyle.secondary, emoji="🔁", custom_id="radio_loop")
@@ -135,7 +133,6 @@ class RadioStationBot(discord.Bot):
         self.current_song: Song | None = None
         self.loop_mode: bool = False
         self.voice_client: discord.VoiceClient | None = None
-        self.next_song_event = asyncio.Event()
         self._voice_connect_lock = asyncio.Lock()
         # Consecutive ensure_voice_connection() failures. A station that can never
         # reach voice used to log an identical INFO "reconnecting..." line every
@@ -302,7 +299,6 @@ class RadioStationBot(discord.Bot):
                 self.voice_client.stop()
             except Exception:
                 pass
-        self.next_song_event.set()
 
         # If stopped because the voice channel became empty, notify the VC chat
         if was_active and reason == "empty_vc":
@@ -400,8 +396,6 @@ class RadioStationBot(discord.Bot):
         await self.wait_until_ready()
         try:
             while not self.is_closed():
-                self.next_song_event.clear()
-
                 if self.loop_mode and self.current_song:
                     song = self.current_song
                 elif self.queue:
@@ -420,6 +414,8 @@ class RadioStationBot(discord.Bot):
 
                 await self.ensure_voice_connection()
                 if not self.voice_client or not self.voice_client.is_connected():
+                    if self.current_song is song and not self.loop_mode:
+                        self.queue.appendleft(song)
                     await asyncio.sleep(3)
                     continue
 
@@ -429,18 +425,22 @@ class RadioStationBot(discord.Bot):
 
                 # Mutable closure to capture errors from the voice thread callback
                 playback_error = [None]
+                # One event per track: a late callback from an old track must not end the new one.
+                finished = asyncio.Event()
 
                 try:
                     song = await refresh_song_stream(song)
-                    self.current_song = song
+                    if self.current_song is not song:
+                        continue  # stopped while the stream was loading
 
                     if not song.stream_url:
                         log.warning(f"  📻  Radio Network  : [{self.station_name}] No stream URL for '{song.title}', skipping")
+                        self.current_song = None
                         continue
 
                     source = create_audio_source(song.stream_url, duration=song.duration)
 
-                    def after_playback(err, _pe=playback_error, _src=source, _title=song.title):
+                    def after_playback(err, _pe=playback_error, _src=source, _title=song.title, _done=finished):
                         if err:
                             _pe[0] = err
                             log.warning(f"  📻  Radio Network  : [{self.station_name}] Playback error: {err}")
@@ -454,7 +454,7 @@ class RadioStationBot(discord.Bot):
                                 f"  📻  Radio Network  : [{self.station_name}] SILENT TRACK — ffmpeg produced "
                                 f"0 audio frames for '{_title}'. The stream URL was unreachable from this host."
                             )
-                        self.loop.call_soon_threadsafe(self.next_song_event.set)
+                        self.loop.call_soon_threadsafe(_done.set)
 
                     self.voice_client.play(source, after=after_playback)
                     log.info(f"  📻  Radio Network  : [{self.station_name}] Now playing: '{song.title}'")
@@ -464,20 +464,24 @@ class RadioStationBot(discord.Bot):
                 except Exception as play_err:
                     log.error(f"  📻  Radio Network  : [{self.station_name}] Stream error for '{song.title}' — {play_err}")
                     playback_error[0] = play_err
-                    self.next_song_event.set()
+                    finished.set()
 
-                await self.next_song_event.wait()
+                await finished.wait()
 
                 # Retry logic: re-queue with cleared stream_url for a fresh extraction
                 # Skip retry on ClientException (unrecoverable discord voice client errors)
                 err = playback_error[0]
-                if err and not self.loop_mode:
-                    import discord as _discord
-                    if not isinstance(err, _discord.ClientException) and song.retry_count < 1:
+                if not err:
+                    song.retry_count = 0
+                elif self.current_song is song:  # not skipped or stopped
+                    if not isinstance(err, discord.ClientException) and song.retry_count < 1:
                         log.info(f"  📻  Radio Network  : [{self.station_name}] Retrying '{song.title}' (attempt {song.retry_count + 1})...")
                         song.stream_url = ""
                         song.retry_count += 1
-                        self.queue.appendleft(song)
+                        if not self.loop_mode:
+                            self.queue.appendleft(song)
+                    else:
+                        self.current_song = None  # stop loop mode replaying a dead track forever
 
         except asyncio.CancelledError:
             pass
@@ -563,7 +567,6 @@ class RadioStationBot(discord.Bot):
             self.queue.append(song)
             start_text = f"🎶 **Starting Playback on {self.station_name} ({self.freq}):**\n[{song.title}]({song.url}) (`{song.duration_str}`)"
             await ctx.interaction.edit_original_response(content=start_text, embed=None)
-            self.next_song_event.set()
         else:
             self.queue.append(song)
             position = len(self.queue)
@@ -582,10 +585,18 @@ class RadioStationBot(discord.Bot):
             )
             await ctx.interaction.edit_original_response(content=None, embed=embed)
 
+    def skip(self) -> bool:
+        """Stop the current track, even if paused or looping. False if nothing is playing."""
+        vc = self.voice_client
+        if not vc or not (vc.is_playing() or vc.is_paused()):
+            return False
+        self.current_song = None  # otherwise loop mode replays the skipped track
+        vc.stop()
+        return True
+
     async def handle_skip(self, ctx: discord.ApplicationContext):
         """Called by main bot slash command to skip current song."""
-        if self.voice_client and self.voice_client.is_playing():
-            self.voice_client.stop()
+        if self.skip():
             await ctx.respond(f"⏭️ Skipped current track on **{self.station_name}**!")
         else:
             await ctx.respond("❌ Nothing is currently playing on this station.", ephemeral=True)
