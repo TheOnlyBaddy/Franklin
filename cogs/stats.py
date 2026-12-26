@@ -84,16 +84,19 @@ async def fetch_telemetry_snapshot(bot: discord.Bot, session) -> TelemetrySnapsh
     boot_ts = getattr(bot, "boot_timestamp", None)
     if boot_ts:
         uptime_delta = datetime.now(timezone.utc) - datetime.fromtimestamp(boot_ts, tz=timezone.utc)
-        up_hrs, up_rem = divmod(int(uptime_delta.total_seconds()), 3600)
-        up_mins, _ = divmod(up_rem, 60)
-        node_uptime = f"{up_hrs}h {up_mins:02d}m"
+        total_up_sec = max(0, int(uptime_delta.total_seconds()))
+        up_days, rem = divmod(total_up_sec, 86400)
+        up_hrs, rem = divmod(rem, 3600)
+        up_mins, _ = divmod(rem, 60)
+        node_uptime = f"{up_days}d {up_hrs:02d}h {up_mins:02d}m" if up_days else f"{up_hrs}h {up_mins:02d}m"
     else:
         node_uptime = "Just now"
 
-    # 3. Node Runtime
-    bar = "█" * 10
-    hw_label = "HomeDroid Server" if instance_name == "homedroid" else "Local Hardware"
-    node_runtime = f"`[{bar}]` **100%**\n`Unlimited — {hw_label}`"
+    # 3. Monthly Runtime
+    m_days, m_rem = divmod(current_secs, 86400)
+    m_hrs, m_rem = divmod(m_rem, 3600)
+    m_mins, _ = divmod(m_rem, 60)
+    node_runtime = f"{m_days}d {m_hrs:02d}h {m_mins:02d}m" if m_days else f"{m_hrs}h {m_mins:02d}m"
 
     # 4. Network / Gateway
     ping = round(bot.latency * 1000) if bot.latency is not None and not (bot.latency != bot.latency) else 0
@@ -213,12 +216,12 @@ def build_operations_center_embed(snapshot: TelemetrySnapshot, bot: discord.Bot)
     )
     embed.add_field(name="\u200b", value="\u200b", inline=True)
 
-    # ── Row 2 (inline): Runtime | Next Failover ─────────────────────────────
+    # ── Row 2 (inline): Uptime | Next Failover ──────────────────────────────
     embed.add_field(
-        name=f"📅  Runtime — {current_month_name}",
+        name="⏱️  Uptime",
         value=(
-            f"**Uptime:** `{snapshot.node_uptime}`\n"
-            f"`{snapshot.node_runtime}`"
+            f"**Session:** `{snapshot.node_uptime}`\n"
+            f"**This Month:** `{snapshot.node_runtime}`"
         ),
         inline=True,
     )
