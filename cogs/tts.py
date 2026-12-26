@@ -18,14 +18,18 @@ from utils.checks import is_staff
 log = logging.getLogger("architect.tts")
 
 # ── FFmpeg PATH Bootstrap ──────────────────────────────────────
-# On Linux / Cloud containers (e.g. Render), use static-ffmpeg
-# On Windows, check common install directories.
-try:
-    import static_ffmpeg
-    static_ffmpeg.add_paths()
-    log.info("FFmpeg initialized via static-ffmpeg (cloud/container ready).")
-except Exception as _ffmpeg_err:
-    log.debug(f"static-ffmpeg not loaded, falling back to local PATH: {_ffmpeg_err}")
+# Prefer native system ffmpeg (e.g. Alpine `apk add ffmpeg`) so we never
+# stall downloading static-ffmpeg binaries at startup.
+import shutil as _shutil
+if _shutil.which("ffmpeg"):
+    log.info(f"FFmpeg found on system PATH: {_shutil.which('ffmpeg')}")
+else:
+    try:
+        import static_ffmpeg
+        static_ffmpeg.add_paths()
+        log.info("FFmpeg initialized via static-ffmpeg (cloud/container ready).")
+    except Exception as _ffmpeg_err:
+        log.debug(f"static-ffmpeg not loaded, falling back to local PATH: {_ffmpeg_err}")
 
 _FFMPEG_FALLBACK_DIRS = [
     # WinGet full build (Windows)

@@ -1458,6 +1458,7 @@ async def main() -> None:
         raise ChannelRestrictionError()
 
     TelemetryState.stage = _startup_stage = "Loading Estate Modules"
+    log.info(f"  ⏳  Architecture   : Loading {len(COGS)} Estate Modules...")
     failed = []
     loaded = []
 

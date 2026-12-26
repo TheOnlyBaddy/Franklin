@@ -11,12 +11,14 @@ import yt_dlp
 
 log = logging.getLogger("architect.radio.audio")
 
-# Bootstrap static-ffmpeg for Linux/Render/Cloud environments
-try:
-    import static_ffmpeg
-    static_ffmpeg.add_paths()
-except Exception:
-    pass
+# Prefer native system ffmpeg (e.g. Alpine `apk add ffmpeg`) to avoid stalling on static-ffmpeg
+import shutil as _shutil
+if not _shutil.which("ffmpeg"):
+    try:
+        import static_ffmpeg
+        static_ffmpeg.add_paths()
+    except Exception:
+        pass
 
 import os
 import re
