@@ -21,9 +21,7 @@ log = logging.getLogger("architect.tts")
 # Prefer native system ffmpeg (e.g. Alpine `apk add ffmpeg`) so we never
 # stall downloading static-ffmpeg binaries at startup.
 import shutil as _shutil
-if _shutil.which("ffmpeg"):
-    log.info(f"FFmpeg found on system PATH: {_shutil.which('ffmpeg')}")
-else:
+if not _shutil.which("ffmpeg"):
     try:
         import static_ffmpeg
         static_ffmpeg.add_paths()
@@ -388,8 +386,6 @@ class TTSCog(commands.Cog):
                 records = res.scalars().all()
                 for r in records:
                     self.user_voices[r.user_id] = r.voice_code
-                if records:
-                    log.info(f"  🗣️   TTS Voice System : Loaded {len(records)} user voice preference(s) from Database.")
         except Exception as e:
             log.debug(f"Notice loading TTS voices from DB: {e}")
 

@@ -399,7 +399,6 @@ class FestivalsCog(commands.Cog):
             if events:
                 self._calendar_cache = events
                 self._last_calendar_fetch = now
-                log.info(f"📅 Google Calendar: Synced {len(events)} Indian holidays and festivals.")
                 return events
         except Exception as e:
             log.error(f"Failed to fetch Google Calendar Indian holidays: {e}")
@@ -512,10 +511,7 @@ class FestivalsCog(commands.Cog):
     async def before_daily_festival_loop(self):
         await self.bot.wait_until_ready()
         holidays = await self.fetch_indian_holidays()
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
-        ai_state = f"Gemini AI ({model_name}) active" if api_key else "Estate templates fallback active (GEMINI_API_KEY unset)"
-        log.info(f"  🎉  Festivals & Holidays : Initialized ({len(holidays)} Indian holidays synced · {ai_state})")
+        log.info(f"  🎉  Festivals      : {len(holidays)} holidays loaded")
 
     # ── Slash Commands ─────────────────────────────────────────
 

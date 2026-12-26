@@ -581,7 +581,7 @@ class FranklinRecordsBot(discord.Bot):
             )
         )
         await asyncio.sleep(1.2)
-        log.info("  🎙️  Audio Studio   : Franklin Records ── Ready for /music anywhere")
+        log.info("  🎙️  Music          : Franklin Records is ready for /music")
 
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
         """Direct listener for voice state events on dedicated Franklin Records bot."""

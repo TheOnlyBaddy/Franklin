@@ -1101,7 +1101,6 @@ class NewsCog(commands.Cog):
         """Scan raw followed news channels for missed or un-mirrored messages and mirror them."""
         await self.bot.wait_until_ready()
         await asyncio.sleep(4)
-        log.info("  📰  News Feed       : Running catchup check for raw news channels...")
 
         raw_channel_ids = [
             config.Channels.GTA_WEEKLY,
@@ -1162,7 +1161,7 @@ class NewsCog(commands.Cog):
             except Exception as e:
                 log.warning(f"Error checking catchup for raw channel {ch_id}: {e}")
 
-        log.info(f"  📰  News Feed       : Catchup check finished. Mirrored {mirrored_count} missed posts.")
+        log.info(f"  📰  News Feed       : Up to date ({mirrored_count} missed posts added)")
         return mirrored_count
 
     @commands.Cog.listener()

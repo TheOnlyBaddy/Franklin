@@ -609,7 +609,7 @@ class ArchitectBot(discord.Bot):
                 config.GUILD_ID = guild.id
             res = config.resolve_guild_ids(guild)
             if res["channels"] or res["roles"]:
-                log.info(f"  ✨  Discovery      : Auto-resolved {res['channels']} channel(s) and {res['roles']} role(s)")
+                log.info(f"  ✨  Server         : Found {res['channels']} channels and {res['roles']} roles")
 
             # Synchronize cogs with freshly resolved guild role IDs
             # Synchronize cogs with freshly resolved guild role IDs
@@ -633,21 +633,18 @@ class ArchitectBot(discord.Bot):
 
         failed_cogs = getattr(self, "_failed_cogs", [])
         if not failed_cogs:
-            cogs_banner_text = f"All {len(self.cogs)} Cogs Loaded (100% OK)"
+            cogs_banner_text = f"All {len(self.cogs)} loaded"
         else:
-            cogs_banner_text = f"⚠️ {len(self.cogs)} Loaded ({len(failed_cogs)} Failed)"
+            cogs_banner_text = f"{len(self.cogs)} loaded, {len(failed_cogs)} FAILED"
 
         ai_banner_text = getattr(self, "gemini_status_text", "Standby (Estate Templates)")
 
         render_banner(["ESTATE MASTER CONTROLLER — ONLINE"], [
-            ("Architect", f"Franklin ({self.user})"),
-            ("Domain", "The Richmen's Estate"),
-            ("Host Node", f"{host_emoji} {display_name}"),
-            ("Architecture", cogs_banner_text),
-            ("AI Engine", ai_banner_text),
-            ("Commands", "94 Application Commands Synced"),
-            ("Synchronized", now),
-            ("Audit Stream", "Live Command & Staff Action Logging")
+            ("Bot", str(self.user)),
+            ("Host", f"{host_emoji} {display_name}"),
+            ("Modules", cogs_banner_text),
+            ("AI", ai_banner_text),
+            ("Online at", now),
         ])
         await self.change_presence(
             activity=discord.Activity(
@@ -660,7 +657,7 @@ class ArchitectBot(discord.Bot):
         # reconnect, and repeating the forced command sync + boot announcement there is a
         # REST burst that contributes to Cloudflare rate limiting this host IP.
         if self._boot_sequence_done:
-            log.info("  🔁  Estate Gateway : Reconnected to Discord — presence restored, boot sequence skipped.")
+            log.info("  🔁  Discord        : Reconnected")
             stats_cog = self.get_cog("StatsCog")
             if stats_cog and hasattr(stats_cog, "update_status_dashboard"):
                 try:
@@ -673,15 +670,14 @@ class ArchitectBot(discord.Bot):
         # Index commands into DB (debug_guilds already auto-registers guild commands during connect)
         try:
             from utils.command_indexer import sync_commands_to_db
-            indexed_cnt = await sync_commands_to_db(self)
-            log.info(f"  ✨  Command Indexer: Synced {indexed_cnt} commands into Database")
+            await sync_commands_to_db(self)
         except Exception as e:
             log.warning(f"  ⚠️  Command DB index notice: {e}")
 
         # Force sync application slash commands with Discord API to purge stale/deleted commands
         try:
             await self.sync_commands(force=True, delete_existing=True)
-            log.info("  ✨  Discord Gateway: Application slash commands synchronized")
+            log.info("  ✨  Commands       : Synced with Discord")
         except Exception as e:
             log.warning(f"  ⚠️  Command sync notice: {e}")
 
@@ -759,7 +755,7 @@ class ArchitectBot(discord.Bot):
                         )
                         log_embed.set_footer(text="The Richmen's System Logs · Est. 2024")
                         await bot_logs_ch.send(embed=log_embed)
-                        log.info(f"  📋  Records Room   : System dispatch logged to #{bot_logs_ch.name}")
+                        log.info(f"  📋  Startup Notice : Posted to #{bot_logs_ch.name}")
                     except Exception as e:
                         err_s = str(e).lower()
                         if any(term in err_s for term in ("getaddrinfo", "cannot connect", "network blip", "connection")):
@@ -801,7 +797,7 @@ class ArchitectBot(discord.Bot):
                         log.debug(f"Initial status dashboard sync notice: {e}")
 
             # 4. Final synchronization confirmation
-            log.info("  ✨  Estate Status  : All Estate Systems Synchronized — Franklin Ready")
+            log.info("  ✨  Status         : Everything is ready")
 
         asyncio.create_task(_finish_boot_sequence())
 
@@ -1105,7 +1101,6 @@ async def main() -> None:
         "THE RICHMEN'S ESTATE",
         "THE ARCHITECT — EXECUTIVE CONSOLE"
     ])
-    log.info(f"  🏛️  Guild ID       : {config.GUILD_ID}")
 
     # ── Voice stack report ────────────────────────────────────────────────────
     # Audio can fail completely while the bot still reports "now playing": no
@@ -1142,10 +1137,13 @@ async def main() -> None:
         if _adv_dave == 0:
             _dave_fatal = "DAVE_PROTOCOL_VERSION is 0 — something in this process disabled DAVE"
 
-        log.info(
-            f"  🔊  Voice Stack    : opus={'loaded' if _opus_ok else 'MISSING — PCM audio will fail!'} "
-            f"({_opus_path}) · davey={_davey_ver} · DAVE advertised=v{_adv_dave}"
-        )
+        if _opus_ok and not _dave_fatal and _adv_dave != "?":
+            log.info("  🔊  Voice          : Ready")
+        else:
+            log.warning(
+                f"  🔊  Voice Stack    : opus={'loaded' if _opus_ok else 'MISSING — PCM audio will fail!'} "
+                f"({_opus_path}) · davey={_davey_ver} · DAVE advertised=v{_adv_dave}"
+            )
         if _dave_fatal:
             log.error(
                 f"  ❌  Voice Stack    : {_dave_fatal}. Discord has required DAVE for "
@@ -1175,7 +1173,7 @@ async def main() -> None:
                 sock.sendto(req, (host, port))
                 data, _ = sock.recvfrom(1024)
                 if len(data) >= 20 and _struct.unpack(">H", data[:2])[0] == 0x0101:
-                    log.info(f"  📡  UDP Egress     : OK — STUN round-trip to {host} succeeded ({len(data)}B). Voice media can flow.")
+                    log.info("  📡  Voice Network  : OK")
                     return
                 log.warning(f"  ⚠️  UDP Egress     : {host} replied with an unexpected packet ({len(data)}B).")
                 return
@@ -1262,7 +1260,7 @@ async def main() -> None:
             await web_runner.setup()
             site = web.TCPSite(web_runner, "0.0.0.0", int(port_env))
             await site.start()
-            log.info(f"  🌐  Web Server     : Running on port {port_env} (Instant bind)")
+            log.info(f"  🌐  Web Server     : Running on port {port_env}")
 
             # ── Self keep-alive ───────────────────────────────────────────────
             # A Render free instance spins down after ~15 minutes without inbound
@@ -1298,8 +1296,6 @@ async def main() -> None:
                     f"  💓  Keep-Alive     : Self-ping every {keepalive_interval // 60}m "
                     f"→ {keepalive_target} (anti spin-down)"
                 )
-            else:
-                log.info("  💓  Keep-Alive     : Disabled (no RENDER_EXTERNAL_URL / KEEPALIVE_URL set)")
         except Exception as web_err:
             log.error(f"  ⚠️   Web Server     : Failed to start: {web_err}")
 
@@ -1308,9 +1304,9 @@ async def main() -> None:
     for attempt in range(1, max_db_attempts + 1):
         try:
             retry_note = f" (Attempt {attempt}/{max_db_attempts})" if attempt > 1 else ""
-            log.info(f"  🗄️  Database       : Connecting to Supabase PostgreSQL...{retry_note}")
+            log.info(f"  🗄️  Database       : Connecting...{retry_note}")
             await db.setup()
-            log.info("  ✅  Database       : Connected & Synchronized (Supabase PostgreSQL)")
+            log.info("  ✅  Database       : Connected")
             break
         except Exception as e:
             if attempt < max_db_attempts:
@@ -1326,7 +1322,7 @@ async def main() -> None:
     bot.gemini_connected = False
     if not gemini_key:
         bot.gemini_status_text = "Standby (Estate Templates)"
-        log.info("  🤖  Gemini AI API  : Unconfigured (GEMINI_API_KEY unset) — Using Estate Templates fallback")
+        log.info("  🤖  Gemini AI      : Off (no GEMINI_API_KEY set), using built-in templates")
     else:
         try:
             gemini_probe_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}?key={gemini_key}"
@@ -1335,15 +1331,15 @@ async def main() -> None:
                     if resp.status == 200:
                         bot.gemini_connected = True
                         bot.gemini_status_text = f"Connected ({model_name})"
-                        log.info(f"  🤖  Gemini AI API  : Connected & Authenticated ({model_name})")
+                        log.info(f"  🤖  Gemini AI      : Connected ({model_name})")
                     else:
                         bot.gemini_connected = True
                         bot.gemini_status_text = f"Connected ({model_name} / Failover)"
-                        log.info(f"  🤖  Gemini AI API  : Connected ({model_name} with multi-model failover active)")
+                        log.warning(f"  🤖  Gemini AI      : Check failed for {model_name} (HTTP {resp.status}), will try backup models")
         except Exception as ai_err:
             bot.gemini_connected = True
             bot.gemini_status_text = f"Connected ({model_name} / Resilient)"
-            log.info(f"  🤖  Gemini AI API  : Initialized ({model_name} with failover active)")
+            log.warning(f"  🤖  Gemini AI      : Could not check {model_name} ({type(ai_err).__name__}), will try when needed")
 
     @bot.check
     async def global_channel_check(ctx: discord.ApplicationContext) -> bool:
@@ -1457,7 +1453,6 @@ async def main() -> None:
         raise ChannelRestrictionError()
 
     TelemetryState.stage = _startup_stage = "Loading Estate Modules"
-    log.info(f"  ⏳  Architecture   : Loading {len(COGS)} Estate Modules...")
     failed = []
     loaded = []
 
@@ -1484,12 +1479,9 @@ async def main() -> None:
     bot._loaded_cogs = loaded
 
     if failed:
-        log.error(f"  ❌  Architecture   : ⚠️ {len(failed)} of {len(COGS)} module(s) failed to load: {', '.join(failed)}")
+        log.error(f"  ❌  Modules        : {len(failed)} of {len(COGS)} module(s) failed to load: {', '.join(failed)}")
     else:
-        total_cogs = len(bot.cogs)
-        log.info(f"  🧩  Architecture   : All {len(loaded)}/{len(COGS)} Estate Modules Loaded ({total_cogs}/{total_cogs} Cogs Active — 100% Operational)")
-
-    log.info("  🚀  Discord Sync   : Connecting Franklin to Estate Gateway...")
+        log.info(f"  🧩  Modules        : All {len(loaded)} loaded")
 
     # Check multi-host failover leadership before connecting to Discord
     TelemetryState.stage = _startup_stage = "Checking Cluster Leader Lock"
@@ -1512,11 +1504,11 @@ async def main() -> None:
     if not _DISCORD_PROXY and not is_local:
         _jitter_sec = _rand.uniform(3, 10)
         TelemetryState.stage = _startup_stage = f"Startup Jitter ({_jitter_sec:.0f}s)"
-        log.info(f"  ⏳  Startup Jitter  : Staggering login by {_jitter_sec:.0f}s for cluster balance...")
         await asyncio.sleep(_jitter_sec)
     else:
         TelemetryState.stage = _startup_stage = "Proxy Active"
-        log.info(f"  🌐  Proxy Active    : DISCORD_PROXY configured — routing all Discord traffic through proxy (no jitter needed).")
+        if _DISCORD_PROXY:
+            log.info("  🌐  Proxy          : Discord traffic is going through DISCORD_PROXY")
     # ─────────────────────────────────────────────────────────────────────────
 
     # Initialize GTA V 24/7 Radio Station Bots & Franklin Records Bot
@@ -1543,14 +1535,11 @@ async def main() -> None:
             # Discord voice session tokens linger ~30-60s after the old process disconnects.
             # Connecting immediately causes 4006 (Session no longer valid) storms.
             # Wait for those sessions to expire before starting radio bots.
-            log.warning(
-                "  ⏳  [Takeover] Waiting 35s for previous host's voice sessions to expire "
-                "before connecting music bots (prevents 4006 collision)..."
-            )
+            log.info("  ⏳  Music Bots     : Waiting 35s for the old host's voice connections to close...")
             await asyncio.sleep(35)
 
         if radio_bots:
-            log.info(f"  📻  Audio Network  : Launching {len(radio_bots)} Stations & Audio Units (staggered startup)...")
+            log.info(f"  📻  Music Bots     : Starting {len(radio_bots)} bots...")
             for idx, r_bot in enumerate(radio_bots):
                 async def _run_radio(r, delay_sec):
                     r_name = getattr(r, "station_name", str(r))
@@ -1609,7 +1598,8 @@ async def main() -> None:
             try:
                 TelemetryState.stage = f"Connecting to Discord Gateway (attempt #{consecutive_failures + 1})"
                 _startup_stage = TelemetryState.stage
-                log.info(f"  🚀  Estate Gateway : Connecting Franklin to Discord Gateway (attempt #{consecutive_failures + 1})...")
+                attempt_note = f" (attempt {consecutive_failures + 1})" if consecutive_failures else ""
+                log.info(f"  🚀  Discord        : Connecting...{attempt_note}")
                 await bot.start(config.TOKEN)
                 break
             except discord.LoginFailure:

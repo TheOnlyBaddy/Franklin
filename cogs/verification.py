@@ -179,7 +179,6 @@ class VerificationCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self):
         self.bot.add_view(VerifyButton())
-        log.info("  🔐  Security Gateway  : Verification button view registered")
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:

@@ -236,7 +236,7 @@ class RadioStationBot(discord.Bot):
                         await channel.guild.change_voice_state(channel=channel, self_mute=False, self_deaf=True)
                     except Exception as deaf_err:
                         log.warning(f"  📻  Radio Network  : [{self.station_name}] Could not self-deafen — {deaf_err}")
-                log.info(f"  📻  Radio Network  : {self.station_name} ({self.freq}) ── Joined #{channel.name}")
+                log.info(f"  📻  Radio Network  : {self.station_name} joined #{channel.name}")
                 self._voice_fail_streak = 0
             except (asyncio.TimeoutError, discord.errors.ConnectionClosed) as e:
                 self._voice_fail_streak += 1

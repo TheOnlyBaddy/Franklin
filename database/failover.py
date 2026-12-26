@@ -150,8 +150,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
         log.info("Multi-host failover disabled in env. Operating as single instance.")
         return True, False
 
-    log.info(f"  🔍  Cluster Node   : Verifying Leader Node for '{instance_name}' (Priority {priority})...")
-
+    standby_for = None  # this loop polls every 5s; announce standby once per leader
     while True:
         try:
             async with await get_session() as session:
@@ -170,7 +169,7 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                     )
                     session.add(new_lock)
                     await session.commit()
-                    log.info(f"  👑  Cluster Leader : '{instance_name}' Node is ACTIVE & Dominant")
+                    log.info(f"  👑  Host           : '{instance_name}' is running the bot")
                     await record_host_telemetry("ACTIVE")
                     return True, False
 
@@ -180,16 +179,18 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                 if lock.leader_name == instance_name:
                     lock.last_heartbeat = now_utc
                     await session.commit()
-                    log.info(f"  👑  Cluster Leader : '{instance_name}' Node is ACTIVE & Dominant")
+                    log.info(f"  👑  Host           : '{instance_name}' is running the bot")
                     await record_host_telemetry("ACTIVE")
                     return True, False
 
                 # Case 2: Another leader is actively running and healthy (< 15s) -> stand by
                 if time_diff < 15:
-                    log.info(
-                        f"⏳ [Standby] Leader '{lock.leader_name}' (Priority {lock.priority}) is actively running "
-                        f"(heartbeat {int(time_diff)}s ago). '{instance_name}' standing by..."
-                    )
+                    if lock.leader_name != standby_for:
+                        standby_for = lock.leader_name
+                        log.info(
+                            f"  ⏳  Host           : '{lock.leader_name}' is already running the bot, "
+                            f"'{instance_name}' is on standby"
+                        )
                     await record_host_telemetry("STANDBY")
                     await asyncio.sleep(5)
                     continue
@@ -202,8 +203,8 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                 await session.commit()
 
                 log.warning(
-                    f"  ⚡  Cluster Failover: Previous leader '{old_leader}' went offline "
-                    f"({int(time_diff)}s idle). '{instance_name}' (Priority {priority}) taking over!"
+                    f"  ⚡  Host           : '{old_leader}' has been offline for {int(time_diff)}s, "
+                    f"'{instance_name}' is taking over"
                 )
                 await record_host_telemetry("ACTIVE")
                 return True, True
@@ -255,7 +256,6 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
         return
 
     log.info(f"Started heartbeat loop for active instance '{instance_name}'.")
-    log.info("  🛡️  Cluster Standby : Partner node remains eligible for automatic failover.")
 
     _unready_seconds: int = 0
     _has_ever_connected: bool = False

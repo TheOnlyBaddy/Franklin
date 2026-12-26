@@ -687,13 +687,13 @@ class StatsCog(commands.Cog):
                     except Exception:
                         pass
                     if is_boot:
-                        log.info(f"  📊  Records Room   : Bot Operations Center synchronized in #{bot_status_ch.name}")
+                        log.info(f"  📊  Dashboard      : Updated in #{bot_status_ch.name}")
                     else:
                         log.debug(f"Created persistent dashboard message in #{bot_status_ch.name} (ID: {target_msg.id})")
                 else:
                     await target_msg.edit(embed=embed, view=view)
                     if is_boot:
-                        log.info(f"  📊  Records Room   : Bot Operations Center synchronized in #{bot_status_ch.name}")
+                        log.info(f"  📊  Dashboard      : Updated in #{bot_status_ch.name}")
 
                 # 5. Clean up any accidental system pin notification messages
                 try:

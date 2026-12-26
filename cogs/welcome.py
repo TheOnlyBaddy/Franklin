@@ -277,7 +277,6 @@ class WelcomeCog(commands.Cog):
         """Register persistent WelcomeEntranceView on startup."""
         try:
             self.bot.add_view(WelcomeEntranceView())
-            log.info("📌 [WELCOME] Registered persistent WelcomeEntranceView")
         except Exception as e:
             log.debug(f"Notice registering WelcomeEntranceView: {e}")
 
