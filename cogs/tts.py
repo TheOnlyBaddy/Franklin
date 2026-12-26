@@ -6,11 +6,11 @@
 import asyncio
 import logging
 import os
+import queue
 import re
-import tempfile
 import time
-import uuid
 import discord
+import edge_tts
 from discord.ext import commands
 import config
 from utils.checks import is_staff
@@ -319,13 +319,45 @@ class TTSControlView(_TTSOwnedView):
         log.info(f"✅ [ACTION] TTS leave via panel by @{interaction.user} ({vc_name})")
 
 
+class SpeechStream:
+    """MP3 speech that ffmpeg can play while it is still being generated."""
+
+    # Skip ffmpeg's format probing (~0.5s) and the silence edge-tts puts before the first word.
+    FFMPEG_ARGS = {
+        "pipe": True,
+        "before_options": "-f mp3 -probesize 32 -analyzeduration 0",
+        "options": "-vn -af silenceremove=start_periods=1:start_threshold=-50dB",
+    }
+
+    def __init__(self, text: str, voice: str, slots: asyncio.Semaphore):
+        self.error: Exception | None = None
+        self._chunks: queue.SimpleQueue[bytes] = queue.SimpleQueue()
+        self.task = asyncio.create_task(self._generate(text, voice, slots))
+
+    async def _generate(self, text: str, voice: str, slots: asyncio.Semaphore) -> None:
+        try:
+            async with slots:
+                async for chunk in edge_tts.Communicate(text, voice).stream():
+                    if chunk["type"] == "audio":
+                        self._chunks.put(chunk["data"])
+        except Exception as e:
+            self.error = e
+        finally:
+            self._chunks.put(b"")  # end of file, or ffmpeg's feeder thread waits forever
+
+    def read(self, _size: int = -1) -> bytes:
+        """Called from py-cord's ffmpeg feeder thread; blocks until audio arrives."""
+        return self._chunks.get()
+
+
 class TTSSession:
 
     def __init__(self, vc: discord.VoiceClient, channel_id: int, voice: str = DEFAULT_VOICE):
         self.vc: discord.VoiceClient = vc
         self.channel_id: int = channel_id
         self.voice: str = voice
-        self.queue: asyncio.Queue = asyncio.Queue()
+        self.queue: asyncio.Queue[SpeechStream] = asyncio.Queue()
+        self.synth_slots = asyncio.Semaphore(2)  # generate at most two lines at once
         self.worker_task: asyncio.Task | None = None
         self.last_speaker_id: int | None = None
         self.last_spoken_time: float = 0.0
@@ -465,88 +497,46 @@ class TTSCog(commands.Cog):
         return text
 
     async def _queue_worker(self, guild_id: int) -> None:
-        """Worker task that processes queued TTS items sequentially."""
-        import edge_tts
+        """Worker task that plays queued speech sequentially."""
+        from radio.audio import StreamAudioSource, describe_voice_transport
 
         while guild_id in self.sessions:
             session = self.sessions[guild_id]
             try:
-                # Wait for next item in queue (author_id, author_name, text, per-user voice)
-                item = await session.queue.get()
-                if len(item) == 4:
-                    author_id, author_name, text, voice = item
-                elif len(item) == 3:
-                    author_id = None
-                    author_name, text, voice = item
-                else:
-                    author_id = None
-                    author_name, text = item
-                    voice = session.voice
+                speech = await session.queue.get()
+                session.queue.task_done()
 
                 # Verify voice client is still connected
                 if not session.vc or not session.vc.is_connected():
-                    session.queue.task_done()
                     break
 
-                now = time.time()
-                if session.should_announce_name(author_id, now):
-                    full_speech_text = f"{author_name} says: {text}"
-                    session.last_speaker_id = author_id
-                else:
-                    full_speech_text = text
-
-                # Generate temporary MP3 file using the author's chosen language/voice
-                temp_filename = os.path.join(tempfile.gettempdir(), f"tts_{uuid.uuid4().hex}.mp3")
-                communicate = edge_tts.Communicate(full_speech_text, voice)
-                await communicate.save(temp_filename)
-
-                # Play audio via FFmpeg.
-                # -loglevel panic used to be set here, which threw away every ffmpeg
-                # error and left silent speech indistinguishable from working speech.
-                # py-cord already passes -loglevel warning, so errors now surface.
+                # py-cord passes -loglevel warning, so ffmpeg errors surface in the log.
                 try:
-                    from radio.audio import StreamAudioSource, describe_voice_transport
-
-                    audio_source = StreamAudioSource(temp_filename, options="-vn")
+                    audio_source = StreamAudioSource(speech, **SpeechStream.FFMPEG_ARGS)
                     session.vc.play(audio_source)
                 except Exception as play_err:
                     log.error(f"FFmpeg playback error (is ffmpeg installed and on PATH?): {play_err}")
-                    # Still stamp the clock: this speaker did take their turn, and
-                    # leaving it stale would re-announce their name on the next line.
-                    session.last_spoken_time = time.time()
-                    session.queue.task_done()
-                    if os.path.exists(temp_filename):
-                        try:
-                            os.remove(temp_filename)
-                        except Exception:
-                            pass
                     continue
 
                 # Wait for audio to finish playing
                 while session.vc and session.vc.is_connected() and (session.vc.is_playing() or session.vc.is_paused()):
-                    await asyncio.sleep(0.3)
+                    await asyncio.sleep(0.05)
 
-                if getattr(audio_source, "frames_sent", 1) == 0:
+                if speech.error:
+                    log.error(f"TTS speech generation failed: {speech.error}", exc_info=speech.error)
+                elif audio_source.frames_sent == 0:
                     log.error(
-                        "TTS SILENT — ffmpeg produced 0 audio frames from the generated MP3 "
-                        f"({temp_filename}). edge-tts output or ffmpeg is the problem, not Discord. "
+                        "TTS SILENT — ffmpeg produced 0 audio frames from the generated speech. "
+                        "edge-tts output or ffmpeg is the problem, not Discord. "
                         f"{describe_voice_transport(session.vc)}"
                     )
                 else:
                     log.info(
-                        f"TTS spoke {getattr(audio_source, 'seconds_sent', '?')}s of audio. "
+                        f"TTS spoke {audio_source.seconds_sent}s of audio. "
                         f"{describe_voice_transport(session.vc)}"
                     )
 
                 session.last_spoken_time = time.time()
-                session.queue.task_done()
-
-                # Cleanup temp file
-                if os.path.exists(temp_filename):
-                    try:
-                        os.remove(temp_filename)
-                    except Exception:
-                        pass
 
             except asyncio.CancelledError:
                 break
@@ -591,8 +581,14 @@ class TTSCog(commands.Cog):
         user_voice = self.user_voices.get(message.author.id, session.voice)
         log.info(f"Queued TTS in VC '{vc_channel.name}' [{user_voice}]: {author_name} says '{clean_text}'")
 
-        # Push to queue with author ID and author's personalized voice
-        await session.queue.put((message.author.id, author_name, clean_text, user_voice))
+        now = time.time()
+        if session.should_announce_name(message.author.id, now):
+            clean_text = f"{author_name} says: {clean_text}"
+            session.last_speaker_id = message.author.id
+        session.last_spoken_time = now
+
+        # Generation starts here, so a queued line is ready when the one before it ends
+        await session.queue.put(SpeechStream(clean_text, user_voice, session.synth_slots))
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState) -> None:
