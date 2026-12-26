@@ -322,11 +322,12 @@ class TTSControlView(_TTSOwnedView):
 class SpeechStream:
     """MP3 speech that ffmpeg can play while it is still being generated."""
 
-    # Skip ffmpeg's format probing (~0.5s) and the silence edge-tts puts before the first word.
+    # Skip ffmpeg's format probing (~0.5s). Keep the short silence edge-tts puts before the
+    # first word: listeners can miss the very start of a transmission.
     FFMPEG_ARGS = {
         "pipe": True,
         "before_options": "-f mp3 -probesize 32 -analyzeduration 0",
-        "options": "-vn -af silenceremove=start_periods=1:start_threshold=-50dB",
+        "options": "-vn",
     }
 
     def __init__(self, text: str, voice: str, slots: asyncio.Semaphore):
@@ -513,6 +514,7 @@ class TTSCog(commands.Cog):
                 # py-cord passes -loglevel warning, so ffmpeg errors surface in the log.
                 try:
                     audio_source = StreamAudioSource(speech, **SpeechStream.FFMPEG_ARGS)
+                    await asyncio.to_thread(audio_source.prebuffer)
                     session.vc.play(audio_source)
                 except Exception as play_err:
                     log.error(f"FFmpeg playback error (is ffmpeg installed and on PATH?): {play_err}")

@@ -25,6 +25,7 @@ class FakeVoice:
 
     def play(self, source):
         assert not self.playing, "two lines spoken at once"
+        assert source.ready, "must prebuffer before play(), or the first words are lost"
         self.playing, self.played = True, self.played + 1
         asyncio.get_running_loop().call_later(0.3, setattr, self, "playing", False)
 
@@ -49,9 +50,18 @@ async def main():
 
     ann = MagicMock(id=1, bot=False, display_name="Ann")
     bob = MagicMock(id=2, bot=False, display_name="Bob")
-    source = lambda *_a, **_k: types.SimpleNamespace(frames_sent=5, seconds_sent=0.1)
 
-    with patch.object(tts.edge_tts, "Communicate", FakeCommunicate), patch.object(audio, "StreamAudioSource", source):
+    class FakeSource:
+        frames_sent, seconds_sent, ready = 5, 0.1, False
+
+        def __init__(self, *_a, **_k):
+            pass
+
+        def prebuffer(self):
+            self.ready = True
+
+
+    with patch.object(tts.edge_tts, "Communicate", FakeCommunicate), patch.object(audio, "StreamAudioSource", FakeSource):
         # Audio is readable before generation ends, and a failure still ends the stream.
         speech = tts.SpeechStream("boom", "v", asyncio.Semaphore(2))
         await asyncio.sleep(0.01)

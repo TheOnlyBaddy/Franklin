@@ -480,9 +480,20 @@ class StreamAudioSource(discord.FFmpegPCMAudio):
     def __init__(self, source: str, **kwargs) -> None:
         super().__init__(source, **kwargs)
         self.frames_sent: int = 0
+        self._first_frame: bytes | None = None
+
+    def prebuffer(self) -> None:
+        """Block until audio is ready; run in a thread before play().
+
+        py-cord's player starts its clock before the first read, then rushes out frames
+        to make up any wait. Discord drops that burst, so the opening words go missing.
+        """
+        self._first_frame = super().read()
 
     def read(self) -> bytes:
-        data = super().read()
+        data, self._first_frame = self._first_frame, None
+        if data is None:
+            data = super().read()
         if data:
             self.frames_sent += 1
         return data
