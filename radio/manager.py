@@ -20,6 +20,23 @@ log = logging.getLogger("architect")
 _DISCORD_PROXY = os.getenv("DISCORD_PROXY", "").strip() or None
 
 
+async def delete_old_cards(newest: discord.Message) -> None:
+    """Delete this bot's earlier player cards and stop notices, so only the newest stays.
+
+    Reads the channel instead of remembering message IDs, so cards from before a restart go too.
+    """
+    try:
+        async for msg in newest.channel.history(limit=30, before=newest):
+            if msg.author.id != newest.author.id:
+                continue
+            buttons = [getattr(c, "custom_id", None) or "" for row in msg.components for c in getattr(row, "children", [])]
+            is_player = any(b in ("radio_skip", "fr_skip") for b in buttons)
+            if is_player or any("Playback Stopped" in (e.title or "") for e in msg.embeds):
+                await msg.delete()
+    except discord.HTTPException as e:
+        log.warning(f"  📻  Radio Network  : Could not remove old player cards — {e}")
+
+
 class RadioControlView(discord.ui.View):
     """Interactive Button Controls for the /nowplaying player."""
 
@@ -329,7 +346,7 @@ class RadioStationBot(discord.Bot):
                     text=f"The Richmen's Estate · 24/7 Radio Network · {self.freq}",
                     icon_url=config.FRANKLIN_RECORDS_LOGO_URL
                 )
-                await channel.send(embed=embed)
+                await delete_old_cards(await channel.send(embed=embed))
             except Exception as e:
                 log.warning(f"[{self.station_name}] Could not send empty VC notification to chat: {e}")
 
@@ -493,7 +510,7 @@ class RadioStationBot(discord.Bot):
             channel = self.get_channel(self.channel_id) or await self.fetch_channel(self.channel_id)
             embed = self.get_player_embed(song)
             view = RadioControlView(self)
-            await channel.send(embed=embed, view=view)
+            await delete_old_cards(await channel.send(embed=embed, view=view))
         except Exception as e:
             log.warning(f"  📻  Radio Network  : [{self.station_name}] Could not send now playing card — {e}")
 

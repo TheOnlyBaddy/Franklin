@@ -141,6 +141,28 @@ async def check_song_survives_failed_connect():
     task.cancel()
 
 
+async def check_old_cards_removed():
+    def message(author, button=None, title=None):
+        row = types.SimpleNamespace(children=[types.SimpleNamespace(custom_id=button)])
+        return types.SimpleNamespace(
+            author=types.SimpleNamespace(id=author), components=[row] if button else [],
+            embeds=[types.SimpleNamespace(title=title)] if title else [], delete=AsyncMock(),
+        )
+
+    old = [message(1, "radio_skip"), message(1, "fr_skip"), message(1, title="⏹️  Playback Stopped · X")]
+    keep = [message(2, "radio_skip"), message(1, title="Something else"), message(1, "ops_btn")]
+
+    async def history(**_):
+        for msg in old + keep:
+            yield msg
+
+    await manager.delete_old_cards(
+        types.SimpleNamespace(author=types.SimpleNamespace(id=1), channel=types.SimpleNamespace(history=history))
+    )
+    assert all(m.delete.await_count == 1 for m in old), "old card left behind"
+    assert not any(m.delete.await_count for m in keep), "deleted someone else's or an unrelated message"
+
+
 async def main():
     async def extract(query, _requester):
         if query == "playlist":
@@ -165,6 +187,7 @@ async def main():
             "station": check_player(station, station._player_worker),
             "idle leave": check_disconnect_from_own_task("_idle_disconnect_task"),
             "empty-vc leave": check_disconnect_from_own_task("_worker_task"),
+            "old cards": check_old_cards_removed(),
             "failed connect": check_song_survives_failed_connect(),
         }
         results = await asyncio.gather(*checks.values(), return_exceptions=True)

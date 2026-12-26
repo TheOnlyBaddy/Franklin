@@ -17,6 +17,7 @@ from radio.manager import (
     ALL_RADIO_BOTS,
     ACTIVE_RADIO_BOTS,
     RadioControlView,
+    delete_old_cards,
 )
 from radio.audio import extract_songs, prefetch_next, create_audio_source, refresh_song_stream, Song, describe_voice_transport
 from utils.checks import is_staff
@@ -335,7 +336,7 @@ class FranklinRecordsPlayer:
         try:
             embed = self.get_player_embed(song)
             view = FranklinRecordsControlView(self)
-            await self.bound_text_channel.send(embed=embed, view=view)
+            await delete_old_cards(await self.bound_text_channel.send(embed=embed, view=view))
         except Exception as e:
             log.warning(f"Could not broadcast now playing for Franklin Records: {e}")
 
@@ -535,7 +536,7 @@ class FranklinRecordsPlayer:
                     text="The Richmen's Estate · Franklin Records · Premium Anywhere Audio",
                     icon_url=self.logo_url
                 )
-                await target_text_channel.send(embed=embed)
+                await delete_old_cards(await target_text_channel.send(embed=embed))
             except Exception as e:
                 log.warning(f"Could not send Franklin Records empty VC notification: {e}")
 
