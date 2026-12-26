@@ -5,7 +5,10 @@
 # ============================================================
 
 import asyncio
+import html
+import json
 import logging
+import aiohttp
 import discord
 import yt_dlp
 
@@ -142,6 +145,11 @@ ytdl = yt_dlp.YoutubeDL(YTDL_OPTIONS)
 ytdl_search = yt_dlp.YoutubeDL(YTDL_SEARCH_OPTIONS)
 ytdl_fallback = yt_dlp.YoutubeDL(YTDL_FALLBACK_OPTIONS)
 
+MAX_PLAYLIST_SONGS = 100
+ytdl_playlist = yt_dlp.YoutubeDL(
+    {**YTDL_SEARCH_OPTIONS, "extract_flat": "in_playlist", "noplaylist": False, "playlistend": MAX_PLAYLIST_SONGS}
+)
+
 
 
 
@@ -152,6 +160,8 @@ class Song:
         self.title: str = data.get("title", "Unknown Track")
         self.url: str = data.get("webpage_url") or data.get("url", "")
         self.stream_url: str = data.get("stream_url", "")
+        # Search text for songs whose own link cannot be streamed (Spotify, Apple Music)
+        self.query: str = data.get("query", "")
         raw_dur = data.get("duration", 0)
         try:
             self.duration: int = int(float(raw_dur)) if raw_dur else 0
@@ -449,6 +459,121 @@ async def extract_song(query: str, requester: discord.Member) -> "Song | None":
     return None
 
 
+_SPOTIFY_LINK = re.compile(r"https?://open\.spotify\.com/(?:intl-[\w-]+/)?(playlist|album|artist|track)/(\w+)")
+_APPLE_LINK = re.compile(r"https?://music\.apple\.com/\S+")
+# A watch link that merely carries &list= is one song: YouTube adds that to ordinary shares.
+_PLAYLIST_LINK = re.compile(r"https?://\S+/(?:playlist\?|(?:sets|playlists?|album)/)")
+
+
+async def _fetch_page(url: str) -> str:
+    timeout = aiohttp.ClientTimeout(total=20)
+    async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "Mozilla/5.0"}) as session:
+        async with session.get(url) as resp:
+            resp.raise_for_status()
+            return await resp.text()
+
+
+def _page_json(page: str, script_id: str) -> dict:
+    return json.loads(re.search(rf'<script[^>]*id="{script_id}"[^>]*>(.*?)</script>', page, re.S)[1])
+
+
+def _parse_spotify(page: str) -> tuple[str, list[dict]]:
+    """Playlist name and tracks from Spotify's public embed page (first 100 songs, no login)."""
+    entity = _page_json(page, "__NEXT_DATA__")["props"]["pageProps"]["state"]["data"]["entity"]
+    if entity["type"] == "track":
+        tracks = [(entity["name"], entity["artists"][0]["name"], entity["duration"], entity["uri"])]
+    else:
+        tracks = [(t["title"], t["subtitle"], t["duration"], t["uri"]) for t in entity["trackList"]]
+    return entity["name"], [
+        {
+            "title": f"{title} - {artist}",
+            "query": f"{title} {artist.split(',')[0]}",
+            "webpage_url": f"https://open.spotify.com/track/{uri.rsplit(':', 1)[-1]}",
+            "duration": (ms or 0) / 1000,
+        }
+        for title, artist, ms, uri in tracks
+    ]
+
+
+def _parse_apple(page: str, link: str) -> tuple[str, list[dict]]:
+    """Playlist name and tracks from a public Apple Music page."""
+    sections = _page_json(page, "serialized-server-data")["data"][0]["data"]["sections"]
+    items = [i for s in sections for i in s.get("items") or [] if i.get("artistName") and i.get("title")]
+    items = [i for i in items if (i.get("contentDescriptor") or {}).get("kind") == "song"]
+    one_song = re.search(r"[?&]i=(\d+)|/song/(?:[^/?]+/)?(\d+)", link)
+    if one_song:
+        song_id = one_song[1] or one_song[2]
+        items = [i for i in items if i["contentDescriptor"]["identifiers"]["storeAdamID"] == song_id][:1]
+    name = re.search(r'<meta property="og:title" content="([^"]*)"', page)
+    return html.unescape(name[1]).replace("\xa0", " ").removesuffix(" on Apple Music") if name else "Apple Music", [
+        {
+            "title": f"{i['title']} - {i['artistName']}",
+            "query": f"{i['title']} {i['artistName'].split(',')[0]}",
+            "webpage_url": i["contentDescriptor"]["url"],
+            "duration": (i.get("duration") or 0) / 1000,
+        }
+        for i in items
+    ]
+
+
+def _parse_flat_playlist(data: dict) -> tuple[str, list[dict]]:
+    """Playlist name and tracks from yt-dlp's flat listing (YouTube, YouTube Music, SoundCloud...)."""
+    return data.get("title") or "Playlist", [
+        {
+            # SoundCloud lists links only; the real title arrives when the stream is resolved
+            "title": e.get("title") or e["url"].rstrip("/").rsplit("/", 1)[-1].replace("-", " ").title(),
+            "webpage_url": e["url"],
+            "duration": e.get("duration"),
+            "uploader": e.get("uploader") or "Unknown Artist",
+        }
+        for e in data.get("entries") or []
+        if e and e.get("url") and e.get("title") not in ("[Private video]", "[Deleted video]")
+    ]
+
+
+async def extract_songs(query: str, requester: discord.Member) -> "tuple[list[Song], str | None]":
+    """
+    Resolve a search, song link or playlist link into (songs, playlist name).
+
+    A single song comes back ready to stream, with no playlist name. Playlist songs have
+    no stream_url yet: refresh_song_stream() finds it when their turn comes, because
+    resolving 100 songs up front takes minutes and the URLs would expire while queued.
+    """
+    link = query.strip()
+    try:
+        if spotify := _SPOTIFY_LINK.match(link):
+            name, tracks = _parse_spotify(await _fetch_page(f"https://open.spotify.com/embed/{spotify[1]}/{spotify[2]}"))
+        elif _APPLE_LINK.match(link):
+            name, tracks = _parse_apple(await _fetch_page(link), link)
+        elif _PLAYLIST_LINK.match(link):
+            data = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: ytdl_playlist.extract_info(link, download=False)
+            )
+            name, tracks = _parse_flat_playlist(data)
+        else:
+            song = await extract_song(link, requester)
+            return ([song] if song else []), None
+    except Exception as e:
+        log.warning(f"Could not read playlist or link '{link}': {type(e).__name__}: {e}")
+        return [], None
+
+    if len(tracks) == 1:
+        song = await extract_song(tracks[0].get("query") or tracks[0]["webpage_url"], requester)
+        return ([song] if song else []), None
+    return [Song(t, requester) for t in tracks[:MAX_PLAYLIST_SONGS]], name
+
+
+_prefetch_tasks: set[asyncio.Task] = set()
+
+
+def prefetch_next(queue) -> None:
+    """Find the next song's stream while the current one plays, so there is no gap between them."""
+    if queue and not queue[0].stream_url:
+        task = asyncio.create_task(refresh_song_stream(queue[0]))
+        _prefetch_tasks.add(task)  # asyncio keeps only weak references to tasks
+        task.add_done_callback(_prefetch_tasks.discard)
+
+
 async def refresh_song_stream(song: "Song") -> "Song":
     """
     Re-extract a fresh stream URL if the current one is stale or empty.
@@ -459,10 +584,10 @@ async def refresh_song_stream(song: "Song") -> "Song":
     if song.stream_url:
         return song
     if song.url:
-        fresh = await extract_song(song.url, song.requester) or await extract_song(song.title, song.requester)
+        fresh = await extract_song(song.query or song.url, song.requester) or await extract_song(song.title, song.requester)
         if fresh and fresh.stream_url:
-            song.stream_url = fresh.stream_url
-            song.duration = fresh.duration
+            for field in ("title", "url", "stream_url", "duration", "thumbnail", "uploader"):
+                setattr(song, field, getattr(fresh, field))
             return song
     return song
 

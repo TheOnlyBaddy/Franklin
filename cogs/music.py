@@ -18,7 +18,7 @@ from radio.manager import (
     ACTIVE_RADIO_BOTS,
     RadioControlView,
 )
-from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song, describe_voice_transport
+from radio.audio import extract_songs, prefetch_next, create_audio_source, refresh_song_stream, Song, describe_voice_transport
 from utils.checks import is_staff
 
 log = logging.getLogger("architect")
@@ -305,6 +305,7 @@ class FranklinRecordsPlayer:
                 log.info(f"Franklin Records now playing: '{song.title}'")
                 log.info(f"Franklin Records: {describe_voice_transport(self.voice_client, brief=True)}")
                 await self._broadcast_now_playing(song)
+                prefetch_next(self.queue)
 
             except Exception as play_err:
                 log.error(f"Franklin Records stream error for '{song.title}': {play_err}")
@@ -366,22 +367,21 @@ class FranklinRecordsPlayer:
             title=f"📜  Queue · {self.name}",
             colour=self.colour,
         )
+        # In the description, not a field: ten linked titles overflow a field's 1024 characters.
+        lines = []
         if self.current_song:
-            embed.add_field(
-                name="▶️ Now Playing",
-                value=f"**[{self.current_song.title}]({self.current_song.url})** ({self.current_song.duration_str})",
-                inline=False
-            )
+            song = self.current_song
+            lines.append(f"▶️ **Now Playing**\n**[{song.title[:100]}]({song.url})** ({song.duration_str})\n")
 
         if not self.queue:
-            embed.description = "*The queue is empty. Use `/music play` to add tracks!*"
+            lines.append("*The queue is empty. Use `/music play` to add tracks!*")
         else:
-            lines = []
+            lines.append("**Up Next**")
             for idx, track in enumerate(list(self.queue)[:10], 1):
-                lines.append(f"`{idx}.` **[{track.title}]({track.url})** — `{track.duration_str}` (via {track.requester.display_name})")
+                lines.append(f"`{idx}.` **[{track.title[:100]}]({track.url})** — `{track.duration_str}` (via {track.requester.display_name})")
             if len(self.queue) > 10:
                 lines.append(f"*... and {len(self.queue) - 10} more track(s)*")
-            embed.add_field(name="Up Next", value="\n".join(lines), inline=False)
+        embed.description = "\n".join(lines)
 
         embed.set_footer(text=f"Total: {len(self.queue)} track(s) in queue · {self.name}")
         return embed
@@ -401,17 +401,28 @@ class FranklinRecordsPlayer:
             return
 
         await self._cancel_idle_disconnect()  # do not leave while the search is running
-        song = await extract_song(query, ctx.author)
-        if not song:
+        songs, playlist = await extract_songs(query, ctx.author)
+        if not songs:
             await self._start_idle_disconnect()
-            await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Try a different query or link.", embed=None)
+            await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Try a different query or link. Playlists must be public.", embed=None)
             return
 
         # Start worker if not already running
         if not self._worker_task or self._worker_task.done():
             self._worker_task = asyncio.create_task(self._player_worker())
 
-        if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
+        song = songs[0]
+        if playlist:
+            self.queue.extend(songs)
+            embed = discord.Embed(
+                title=f"📜  Playlist Added · {self.name}",
+                description=f"**{discord.utils.escape_markdown(playlist)}**\n{len(songs)} songs added to the queue.",
+                colour=self.colour,
+            )
+            await ctx.interaction.edit_original_response(content=None, embed=embed)
+            if self.current_song:
+                prefetch_next(self.queue)
+        elif not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
             self.queue.append(song)
             # The music bot posts the now-playing card itself; a second one here is a duplicate.
             await ctx.interaction.delete_original_response()
@@ -675,7 +686,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             f"📍 **Command Channel:** <#{config.Channels.MUSIC_COMMANDS}>\n"
             f"*(All Franklin Records commands must be run in <#{config.Channels.MUSIC_COMMANDS}>)*\n\n"
             "**Commands:**\n"
-            "• `/music song:<song>` — Stream tracks directly (YouTube, SoundCloud, URLs)\n"
+            "• `/music song:<song>` — Play a song or a whole playlist (name, or a YouTube, YT Music, Spotify, Apple Music or SoundCloud link)\n"
             "• `/music` on its own — Summon Franklin Records and open the player panel\n"
             "• **Panel buttons** — ⏯️ Pause/Resume · ⏭️ Skip · 🔁 Loop · 📜 Queue · ⏹️ Stop · 👋 Leave\n"
             "• `/records` — Shortcut with the exact same options\n\n"
@@ -690,7 +701,7 @@ def build_music_commands_info_embed() -> discord.Embed:
             "📍 **How to Control Radio Stations:**\n"
             "1. Connect inside one of the 3 radio Voice Channels above.\n"
             "2. Click the **speech bubble icon** on the Voice Channel to open its built-in text chat.\n"
-            "3. Use `/play song:<query>` directly inside that VC chat to add songs to the radio queue.\n"
+            "3. Use `/play song:<query>` directly inside that VC chat to add songs or playlist links to the radio queue.\n"
             "4. The panel that comes back has the controls as buttons — ⏯️ Pause/Resume · ⏭️ Skip · 🔁 Loop · 📜 Queue · ⏹️ Stop.\n"
             "   *(Run `/play` on its own any time to bring the panel back.)*\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -866,7 +877,7 @@ class MusicCog(commands.Cog):
         ctx: discord.ApplicationContext,
         song: discord.Option(
             str,
-            "Song title or URL (YouTube/SoundCloud) to stream on this 24/7 Radio Station",
+            "Song name, or a song/playlist link (YouTube, YT Music, Spotify, Apple, SoundCloud)",
             required=False,
             default=None,
         ) = None,
@@ -911,7 +922,7 @@ class MusicCog(commands.Cog):
         ctx: discord.ApplicationContext,
         song: discord.Option(
             str,
-            "Song title or URL (YouTube/SoundCloud) to stream on this 24/7 Radio Station",
+            "Song name, or a song/playlist link (YouTube, YT Music, Spotify, Apple, SoundCloud)",
             required=False,
             default=None,
         ) = None,
@@ -930,7 +941,7 @@ class MusicCog(commands.Cog):
         ctx: discord.ApplicationContext,
         song: discord.Option(
             str,
-            "Song title or URL (YouTube/SoundCloud) to stream",
+            "Song name, or a song/playlist link (YouTube, YT Music, Spotify, Apple, SoundCloud)",
             required=False,
             default=None,
         ) = None,
@@ -960,7 +971,7 @@ class MusicCog(commands.Cog):
         ctx: discord.ApplicationContext,
         song: discord.Option(
             str,
-            "Song title or URL (YouTube/SoundCloud) to stream",
+            "Song name, or a song/playlist link (YouTube, YT Music, Spotify, Apple, SoundCloud)",
             required=False,
             default=None,
         ) = None,

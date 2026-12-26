@@ -12,7 +12,7 @@ import discord
 from discord.ext import commands, tasks
 
 import config
-from radio.audio import extract_song, create_audio_source, refresh_song_stream, Song, describe_voice_transport
+from radio.audio import extract_songs, prefetch_next, create_audio_source, refresh_song_stream, Song, describe_voice_transport
 
 log = logging.getLogger("architect")
 
@@ -460,6 +460,7 @@ class RadioStationBot(discord.Bot):
                     log.info(f"  📻  Radio Network  : [{self.station_name}] Now playing: '{song.title}'")
                     log.info(f"  📻  Radio Network  : [{self.station_name}] {describe_voice_transport(self.voice_client, brief=True)}")
                     await self._broadcast_now_playing(song)
+                    prefetch_next(self.queue)
 
                 except Exception as play_err:
                     log.error(f"  📻  Radio Network  : [{self.station_name}] Stream error for '{song.title}' — {play_err}")
@@ -527,22 +528,21 @@ class RadioStationBot(discord.Bot):
             title=f"📜  Queue · {self.station_name} ({self.freq})",
             colour=self.colour
         )
+        # In the description, not a field: ten linked titles overflow a field's 1024 characters.
+        lines = []
         if self.current_song:
-            embed.add_field(
-                name="▶️ Now Playing",
-                value=f"**[{self.current_song.title}]({self.current_song.url})** ({self.current_song.duration_str})",
-                inline=False
-            )
+            song = self.current_song
+            lines.append(f"▶️ **Now Playing**\n**[{song.title[:100]}]({song.url})** ({song.duration_str})\n")
 
         if not self.queue:
-            embed.description = "*The queue is empty. Use `/play` to add tracks!*"
+            lines.append("*The queue is empty. Use `/play` to add tracks!*")
         else:
-            lines = []
+            lines.append("**Up Next**")
             for idx, track in enumerate(list(self.queue)[:10], 1):
-                lines.append(f"`{idx}.` **[{track.title}]({track.url})** — `{track.duration_str}` (via {track.requester.display_name})")
+                lines.append(f"`{idx}.` **[{track.title[:100]}]({track.url})** — `{track.duration_str}` (via {track.requester.display_name})")
             if len(self.queue) > 10:
                 lines.append(f"*... and {len(self.queue) - 10} more track(s)*")
-            embed.add_field(name="Up Next", value="\n".join(lines), inline=False)
+        embed.description = "\n".join(lines)
 
         embed.set_footer(
             text=f"Total: {len(self.queue)} track(s) in queue · {self.station_name}",
@@ -558,12 +558,23 @@ class RadioStationBot(discord.Bot):
         )
         await ctx.respond(embed=loading_embed)
 
-        song = await extract_song(query, ctx.author)
-        if not song:
-            await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Please try a different query or link.", embed=None)
+        songs, playlist = await extract_songs(query, ctx.author)
+        if not songs:
+            await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Please try a different query or link. Playlists must be public.", embed=None)
             return
 
-        if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
+        song = songs[0]
+        if playlist:
+            self.queue.extend(songs)
+            embed = discord.Embed(
+                title=f"📜  Playlist Added · {self.station_name}",
+                description=f"**{discord.utils.escape_markdown(playlist)}**\n{len(songs)} songs added to the queue.",
+                colour=self.colour,
+            )
+            await ctx.interaction.edit_original_response(content=None, embed=embed)
+            if self.current_song:
+                prefetch_next(self.queue)
+        elif not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
             self.queue.append(song)
             # The music bot posts the now-playing card itself; a second one here is a duplicate.
             await ctx.interaction.delete_original_response()

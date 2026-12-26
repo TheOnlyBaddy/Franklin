@@ -99,6 +99,24 @@ async def check_player(player, worker):
         await asyncio.sleep(0.2)
     assert voice.log == ["A", "B", "B"], voice.log
     assert player.current_song is None
+
+    # A playlist plays in order, and the next song is resolved before its turn.
+    voice.log.clear()
+    player.loop_mode = False
+    await player.handle_play(ctx, "playlist")
+    await asyncio.sleep(2.3)
+    assert voice.log == ["X"] and [s.title for s in player.queue] == ["Y", "Z"], voice.log
+    voice.stop()
+    await asyncio.sleep(0.2)
+    assert voice.log == ["X", "Y"], voice.log
+
+    # Discord rejects an embed whose text is too long, so the Queue button must stay within limits.
+    for _ in range(100):
+        song = make_song("T" * 150)
+        song.url, song.requester.display_name = "https://open.spotify.com/track/" + "x" * 22, "n" * 32
+        player.queue.append(song)
+    embed = player.get_queue_embed()
+    assert len(embed.description) <= 4096 and "Up Next" in embed.description and not embed.fields
     task.cancel()
 
 
@@ -125,7 +143,12 @@ async def check_song_survives_failed_connect():
 
 async def main():
     async def extract(query, _requester):
-        return make_song(query)
+        if query == "playlist":
+            songs = [make_song(t) for t in "XYZ"]
+            for song in songs:
+                song.stream_url = ""  # playlist songs are resolved later
+            return songs, "My Mix"
+        return [make_song(query)], None
 
     def source(url, duration=0):
         return types.SimpleNamespace(title=url, frames_sent=5)
@@ -134,7 +157,7 @@ async def main():
         song.stream_url = song.title
         return song
 
-    fakes = dict(extract_song=extract, create_audio_source=source, refresh_song_stream=refresh)
+    fakes = dict(extract_songs=extract, create_audio_source=source, refresh_song_stream=refresh)
     with patch.multiple(music, **fakes), patch.multiple(manager, **fakes):
         franklin, station = make_franklin(), make_station()
         checks = {
