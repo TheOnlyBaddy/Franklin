@@ -513,8 +513,11 @@ def create_audio_source(stream_url: str, duration: int = 0) -> StreamAudioSource
     return StreamAudioSource(stream_url, before_options=before_opts, options=opts)
 
 
-def describe_voice_transport(voice_client) -> str:
+def describe_voice_transport(voice_client, brief: bool = False) -> str:
     """One-line summary of how this voice connection is actually encrypted.
+
+    brief=True says just "voice connection OK" when encryption is active, for routine
+    log lines. Anything unhealthy is always described in full.
 
     DAVE (Discord's end-to-end voice encryption) is negotiated per connection and
     is invisible at runtime: if the key exchange misbehaves, we encrypt frames that
@@ -528,6 +531,8 @@ def describe_voice_transport(voice_client) -> str:
         has_session = getattr(conn, "dave_session", None) is not None
         mode = getattr(conn, "mode", "?")
         endpoint = getattr(conn, "endpoint", "?")
+        if brief and dave_ver and has_session:
+            return "voice connection OK"
         return (
             f"transport: mode={mode} endpoint={endpoint} "
             f"dave_protocol={dave_ver}{' (session active)' if has_session else ''}"

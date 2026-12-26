@@ -209,6 +209,8 @@ class EstateFormatter(logging.Formatter):
 
     _EMOJI_PREFIX = re.compile("^[\\s\u200d\ufe0f\u2300-\u23ff\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]+")
     _LABEL = re.compile(r"^([A-Z][\w&/ -]{1,22}?)\s*:\s+(?=\S)")
+    _TAG = re.compile(r"^\[([A-Z][A-Z ]+)\]\s+(?=\S)")
+    _SOURCES = {"architect": "Bot", "tts": "TTS", "youtube": "YouTube", "automod": "AutoMod"}
     _COLORS = {"DEBUG": "36", "INFO": "32", "WARNING": "33", "ERROR": "31", "CRITICAL": "1;31"}
     _ROOT = _os.path.dirname(_os.path.abspath(__file__))
 
@@ -220,8 +222,14 @@ class EstateFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         raw = record.getMessage()
         msg = self._EMOJI_PREFIX.sub("", raw)
-        if msg != raw:  # only the bot's own decorated lines use "Label : detail"
-            msg = self._LABEL.sub(lambda m: f"{m[1]:<21} ", msg)
+        # "Label : detail" counts only on the bot's own decorated lines, else "Error: x" would match.
+        if msg != raw and (found := self._LABEL.match(msg)):
+            label, msg = found[1], msg[found.end():]
+        elif found := self._TAG.match(msg):
+            label, msg = found[1].title(), msg[found.end():]
+        else:
+            label = self._source(record.name)
+        msg = f"{label:<21} {msg}"
         first, _, rest = msg.partition("\n")
         time, level = self.formatTime(record, self.datefmt), f"{record.levelname:<8}"
         # record.exc_text is never written: it is shared, so the short console version would reach the file.
@@ -248,6 +256,11 @@ class EstateFormatter(logging.Formatter):
         elif rest or exc:
             extra.append("Full details in architect.log")
         return "\n".join([f"{time}  {level}  {first}", *(f"{'':20}↳ {line}" for line in extra)])
+
+    def _source(self, logger_name: str) -> str:
+        parts = logger_name.split(".")
+        name = parts[1] if parts[0] == "architect" and len(parts) > 1 else parts[0]
+        return self._SOURCES.get(name, name.replace("_", " ").title())
 
     def _summarize(self, err: BaseException, message: str) -> list[str]:
         reason = str(err).partition("\n")[0][:200]

@@ -458,7 +458,7 @@ class RadioStationBot(discord.Bot):
 
                     self.voice_client.play(source, after=after_playback)
                     log.info(f"  📻  Radio Network  : [{self.station_name}] Now playing: '{song.title}'")
-                    log.info(f"  🔐  Voice {self.station_name[:12]:<12}: {describe_voice_transport(self.voice_client)}")
+                    log.info(f"  📻  Radio Network  : [{self.station_name}] {describe_voice_transport(self.voice_client, brief=True)}")
                     await self._broadcast_now_playing(song)
 
                 except Exception as play_err:

@@ -16,8 +16,11 @@ def render(msg: str, color: bool = False) -> str:
 def test_console_format() -> None:
     assert render("  🗄️  Database       : Connected") == "INFO      Database              Connected"
     assert render("  🗣️   TTS Voice System : Loaded 2") == "INFO      TTS Voice System      Loaded 2"
-    # Undecorated library messages must not be reshaped.
-    assert render("Ignoring exception: boom") == "INFO      Ignoring exception: boom"
+    assert render("✅ [ACTION] Joined") == "INFO      Action                Joined"
+    # Plain messages keep their text and are labelled with the logger they came from.
+    assert render("Ignoring exception: boom") == "INFO      T                     Ignoring exception: boom"
+    source = EstateFormatter()._source
+    assert [source(n) for n in ("architect", "architect.tts", "discord.voice.state")] == ["Bot", "TTS", "Discord"]
     assert "\033" not in render("  ✅  Database : ok")
     assert "\033" in render("  ✅  Database : ok", color=True)
 

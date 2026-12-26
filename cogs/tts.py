@@ -458,7 +458,7 @@ class TTSCog(commands.Cog):
                     rec = UserTTSVoice(user_id=user_id, voice_code=voice_code)
                     session.add(rec)
                 await session.commit()
-                log.info(f"Persisted TTS voice preference for user {user_id} -> {voice_code}")
+                log.info(f"Saved voice {voice_code} for user {user_id}")
         except Exception as e:
             log.debug(f"Notice persisting TTS voice to DB: {e}")
 
@@ -534,8 +534,8 @@ class TTSCog(commands.Cog):
                     )
                 else:
                     log.info(
-                        f"TTS spoke {audio_source.seconds_sent}s of audio. "
-                        f"{describe_voice_transport(session.vc)}"
+                        f"Spoke for {audio_source.seconds_sent}s, "
+                        f"{describe_voice_transport(session.vc, brief=True)}"
                     )
 
                 session.last_spoken_time = time.time()
@@ -581,7 +581,7 @@ class TTSCog(commands.Cog):
         author_name = message.author.display_name
         # Lookup this specific user's chosen language/voice (fallback to session default)
         user_voice = self.user_voices.get(message.author.id, session.voice)
-        log.info(f"Queued TTS in VC '{vc_channel.name}' [{user_voice}]: {author_name} says '{clean_text}'")
+        log.info(f"{author_name} in #{vc_channel.name}: {clean_text}")
 
         now = time.time()
         if session.should_announce_name(message.author.id, now):
@@ -609,7 +609,7 @@ class TTSCog(commands.Cog):
             if was_in and not is_in:
                 human_count = sum(1 for m in session.vc.channel.members if not m.bot and m.id != member.id)
                 if human_count == 0:
-                    log.info(f"Auto-leaving empty VC '{session.vc.channel.name}' — no humans left.")
+                    log.info(f"Left #{session.vc.channel.name} because it was empty")
                     if session.vc.is_playing():
                         session.vc.stop()
                     while not session.queue.empty():
@@ -768,7 +768,7 @@ class TTSCog(commands.Cog):
                     view=TTSControlView(self, ctx.author.id),
                     ephemeral=True,
                 )
-                log.info(f"✅ [ACTION] /tts: already active for @{ctx.author} in #{target_vc.name}")
+                log.info(f"Already active in #{target_vc.name} (@{ctx.author})")
                 return
             else:
                 try:
@@ -808,7 +808,7 @@ class TTSCog(commands.Cog):
             view=TTSControlView(self, ctx.author.id),
             ephemeral=True,
         )
-        log.info(f"✅ [ACTION] /tts join joined #{target_vc.name} for @{ctx.author} (Voice: {user_voice_display})")
+        log.info(f"Joined #{target_vc.name} for @{ctx.author}, voice: {user_voice_display}")
 
     # ── Programmatic TTS Control ──────────────────────────────────
 
@@ -859,7 +859,7 @@ class TTSCog(commands.Cog):
         session = TTSSession(vc=vc, channel_id=target_vc.id, voice=DEFAULT_VOICE)
         session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
         self.sessions[guild_id] = session
-        log.info(f"Started TTS session in VC '{target_vc.name}' ({target_vc.id})")
+        log.info(f"Started in #{target_vc.name}")
         return True
 
     async def stop_tts_session(self, guild_id: int) -> bool:
@@ -867,7 +867,7 @@ class TTSCog(commands.Cog):
         if guild_id not in self.sessions:
             return False
         await self._stop_session(guild_id)
-        log.info(f"Terminated TTS session in guild {guild_id}")
+        log.info("Stopped")
         return True
 
 
