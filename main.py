@@ -16,11 +16,11 @@ warnings.filterwarnings("ignore", message="PyNaCl is not installed")
 
 import discord
 import aiohttp
-import colorlog
 
 
 import config
 import database.db as db
+import database.failover as db_failover
 
 from discord.ext import commands
 
@@ -181,39 +181,48 @@ class StatusOnlyChannelError(commands.CheckFailure):
 
 
 
-def char_width(c: str) -> int:
-    o = ord(c)
-    if o == 0xFE0F or o == 0xFE0E:
-        return 0
-    if (0x1F300 <= o <= 0x1F9FF) or (0x2600 <= o <= 0x27BF) or (0x2B00 <= o <= 0x2BFF) or (0x1F000 <= o <= 0x1FAFF):
-        return 2
-    return 1
+def _use_color() -> bool:
+    # HomeDroid's log viewer prints ANSI codes as literal text, so only colour a real local terminal.
+    return (
+        db_failover.get_instance_info()[0] == "local"
+        and "NO_COLOR" not in _os.environ
+        and sys.stderr.isatty()
+        and sys.stdout.isatty()
+    )
 
 
-def str_width(s: str) -> int:
-    return sum(char_width(c) for c in s)
-
-
-def render_banner(title_lines: list[str], field_lines: list[tuple[str, str]] | None = None, width: int = 64) -> None:
-    GOLD = "\033[38;2;201;168;76m"
-    BOLD = "\033[1m"
-    RESET = "\033[0m"
-    print(f"{GOLD}╔" + ("═" * width) + f"╗{RESET}")
-    for line in title_lines:
-        w = str_width(line)
-        pad = max(0, width - w)
-        l_pad = pad // 2
-        r_pad = pad - l_pad
-        print(f"{GOLD}║{RESET}" + (" " * l_pad) + f"{BOLD}{line}{RESET}" + (" " * r_pad) + f"{GOLD}║{RESET}")
+def render_banner(title_lines: list[str], field_lines: list[tuple[str, str]] | None = None, width: int = 48) -> None:
+    gold, bold, reset = ("\033[38;2;201;168;76m", "\033[1m", "\033[0m") if _use_color() else ("", "", "")
+    rule = f"{gold}{'─' * width}{reset}"
+    lines = ["", rule, *(f"  {bold}{line}{reset}" for line in title_lines), rule]
     if field_lines:
-        print(f"{GOLD}╠" + ("═" * width) + f"╣{RESET}")
-        for label, val in field_lines:
-            raw = f"  {label} : {val}"
-            w = str_width(raw)
-            pad = max(0, width - w)
-            print(f"{GOLD}║{RESET}" + raw + (" " * pad) + f"{GOLD}║{RESET}")
-    print(f"{GOLD}╚" + ("═" * width) + f"╝{RESET}")
-    sys.stdout.flush()
+        lines += [f"  {label:<14}{val}" for label, val in field_lines] + [rule]
+    print("\n".join(lines) + "\n", flush=True)
+
+
+class ConsoleFormatter(logging.Formatter):
+    """Aligned `time  level  label  detail` lines; architect.log keeps the original text."""
+
+    _EMOJI_PREFIX = re.compile("^[\\s\u200d\ufe0f\u2300-\u23ff\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]+")
+    _LABEL = re.compile(r"^([A-Z][\w&/ -]{1,22}?)\s*:\s+(?=\S)")
+    _COLORS = {"DEBUG": "36", "INFO": "32", "WARNING": "33", "ERROR": "31", "CRITICAL": "1;31"}
+
+    def __init__(self, color: bool) -> None:
+        super().__init__(datefmt="%H:%M:%S")
+        self._color = color
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        msg = self._EMOJI_PREFIX.sub("", record.message)
+        if msg != record.message:  # only the bot's own decorated lines use "Label : detail"
+            msg = self._LABEL.sub(lambda m: f"{m[1]:<21} ", msg)
+        time, level = record.asctime, f"{record.levelname:<8}"
+        if self._color:
+            time = f"\033[36m{time}\033[0m"
+            level = f"\033[{self._COLORS.get(record.levelname, '0')}m{level}\033[0m"
+        return f"{time}  {level}  {msg}"
+
+    def usesTime(self) -> bool:
+        return True
 
 
 def setup_logging() -> None:
@@ -226,18 +235,8 @@ def setup_logging() -> None:
         except Exception:
             pass
 
-    handler = colorlog.StreamHandler()
-    handler.setFormatter(colorlog.ColoredFormatter(
-        "%(cyan)s[%(asctime)s]%(reset)s %(log_color)s[%(levelname)s]%(reset)s %(message)s",
-        datefmt="%H:%M:%S",
-        log_colors={
-            "DEBUG":    "cyan",
-            "INFO":     "green",
-            "WARNING":  "yellow",
-            "ERROR":    "red",
-            "CRITICAL": "bold_red",
-        }
-    ))
+    handler = logging.StreamHandler()
+    handler.setFormatter(ConsoleFormatter(_use_color()))
 
     # Comprehensive error handling filter to sanitize transient network & voice disconnects
     class VoiceAndNetworkFilter(logging.Filter):
@@ -640,15 +639,15 @@ class ArchitectBot(discord.Bot):
 
         ai_banner_text = getattr(self, "gemini_status_text", "Standby (Estate Templates)")
 
-        render_banner(["🟢  ESTATE MASTER CONTROLLER — ONLINE  🟢"], [
-            ("🎩  Architect   ", f"Franklin ({self.user})"),
-            ("🏛️   Domain      ", "The Richmen's Estate"),
-            ("🖥️   Host Node   ", f"{host_emoji} {display_name}"),
-            ("🧩  Architecture", cogs_banner_text),
-            ("🤖  AI Engine   ", ai_banner_text),
-            ("📜  Commands    ", "94 Application Commands Synced"),
-            ("🕐  Synchronized", now),
-            ("📊  Audit Stream", "Live Command & Staff Action Logging")
+        render_banner(["ESTATE MASTER CONTROLLER — ONLINE"], [
+            ("Architect", f"Franklin ({self.user})"),
+            ("Domain", "The Richmen's Estate"),
+            ("Host Node", f"{host_emoji} {display_name}"),
+            ("Architecture", cogs_banner_text),
+            ("AI Engine", ai_banner_text),
+            ("Commands", "94 Application Commands Synced"),
+            ("Synchronized", now),
+            ("Audit Stream", "Live Command & Staff Action Logging")
         ])
         await self.change_presence(
             activity=discord.Activity(
@@ -1103,7 +1102,7 @@ async def main() -> None:
         sys.exit(1)
 
     render_banner([
-        "🏛️   THE RICHMEN'S ESTATE   🏛️",
+        "THE RICHMEN'S ESTATE",
         "THE ARCHITECT — EXECUTIVE CONSOLE"
     ])
     log.info(f"  🏛️  Guild ID       : {config.GUILD_ID}")
@@ -1798,7 +1797,7 @@ async def main() -> None:
                 await web_runner.cleanup()
             except Exception:
                 pass
-        render_banner(["🛑  THE ARCHITECT HAS SIGNED OFF  🛑"])
+        render_banner(["THE ARCHITECT HAS SIGNED OFF"])
 
 
 if __name__ == "__main__":
