@@ -413,8 +413,8 @@ class FranklinRecordsPlayer:
 
         if not self.current_song and not (self.voice_client and self.voice_client.is_playing()):
             self.queue.append(song)
-            start_text = f"🎶 **Starting Playback on {self.name}:**\n[{song.title}]({song.url}) (`{song.duration_str}`)"
-            await ctx.interaction.edit_original_response(content=start_text, embed=None)
+            # The music bot posts the now-playing card itself; a second one here is a duplicate.
+            await ctx.interaction.delete_original_response()
         else:
             self.queue.append(song)
             position = len(self.queue)

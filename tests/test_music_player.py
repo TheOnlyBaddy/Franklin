@@ -44,11 +44,12 @@ def make_song(title):
 
 
 def make_ctx():
-    async def slow_edit(**_):
+    async def slow_reply(**_):
         await asyncio.sleep(0.1)  # Discord round trip: the worker starts the track meanwhile
 
     ctx = MagicMock(respond=AsyncMock())
-    ctx.interaction.edit_original_response = slow_edit
+    ctx.interaction.edit_original_response = AsyncMock(side_effect=slow_reply)
+    ctx.interaction.delete_original_response = AsyncMock(side_effect=slow_reply)
     return ctx
 
 
@@ -79,6 +80,9 @@ async def check_player(player, worker):
     await player.handle_play(ctx, "A")
     await asyncio.sleep(2.3)
     assert player.current_song and player.current_song.title == "A", "bot forgot the playing track"
+    ctx.interaction.delete_original_response.assert_awaited_once()  # only the music bot's card stays
+    ctx.interaction.edit_original_response.assert_not_awaited()
+    player._broadcast_now_playing.assert_awaited_once()
     await player.handle_play(ctx, "B")
     await asyncio.sleep(2.3)
     assert voice.log == ["A"], f"queueing B interrupted A: {voice.log}"
