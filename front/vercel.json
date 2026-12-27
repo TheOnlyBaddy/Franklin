@@ -1,6 +1,6 @@
 {
   "redirects": [{ "source": "/", "destination": "/about", "permanent": false }],
   "rewrites": [
-    { "source": "/(.*)", "destination": "https://hiring-sunglasses-decorating-networks.trycloudflare.com/$1" }
+    { "source": "/(.*)", "destination": "https://convergence-golf-homes-diversity.trycloudflare.com/$1" }
   ]
 }
