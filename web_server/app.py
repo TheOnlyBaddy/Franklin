@@ -1,0 +1,125 @@
+"""Adds Franklin's website to the bot's web server. View only: nothing here changes Discord or the database."""
+import logging
+from pathlib import Path
+
+from aiohttp import web
+
+from web_server.auth import NOT_STAFF, SIGNED_OUT, UNAVAILABLE, Auth, error, rank_of, read_settings, redirect
+from web_server.data import SiteData
+
+log = logging.getLogger("architect")
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+MONITOR_PATHS = {"/", "/health", "/ping"}  # uptime monitors use these, so they are left alone
+
+# Set here because the Windows registry can give Python the wrong type for .js.
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+    ".woff2": "font/woff2",
+}
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; "
+        "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+STATUS = {SIGNED_OUT: 401, NOT_STAFF: 403, UNAVAILABLE: 503}
+
+
+def _is_private(path: str) -> bool:
+    return path in ("/staff", "/logs") or path.startswith(("/staff/", "/api/")) and path != "/api/public"
+
+
+def _add_headers(request: web.Request, response: web.StreamResponse) -> None:
+    response.headers.update(SECURITY_HEADERS)
+    response.headers["Cache-Control"] = "no-store" if _is_private(request.path) else "no-cache"
+
+
+@web.middleware
+async def website_headers(request: web.Request, handler):
+    if request.path in MONITOR_PATHS:
+        return await handler(request)
+    try:
+        response = await handler(request)
+    except web.HTTPException as err:  # aiohttp's own 404 and 405
+        _add_headers(request, err)
+        raise
+    except Exception as err:
+        # Only the type: the message could hold a code, a token or a cookie.
+        log.error(f"  ❌  Website        : A page failed ({type(err).__name__})")
+        response = error("server-error", 500)
+    _add_headers(request, response)
+    return response
+
+
+def _send(file: Path):
+    async def handler(request: web.Request) -> web.FileResponse:
+        return web.FileResponse(file, headers={"Content-Type": CONTENT_TYPES[file.suffix]})
+    return handler
+
+
+def _files(folder: str) -> dict[str, Path]:
+    return {file.name: file for file in (WEB / folder).iterdir() if file.is_file() and file.suffix in CONTENT_TYPES}
+
+
+def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
+    """Add the pages, the sign-in routes and the security headers to the bot's web server."""
+    auth = Auth(bot, get_proxy)
+    get = app.router.add_get
+
+    # aiohttp's access log writes the whole address, and Discord puts the sign-in code in it.
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
+    app.middlewares.append(website_headers)
+
+    def staff_only(handler):
+        async def guarded(request: web.Request) -> web.StreamResponse:
+            problem, member = await auth.check(request)
+            return error(problem, STATUS[problem]) if problem else await handler(request, member)
+        return guarded
+
+    async def staff_page(request: web.Request) -> web.StreamResponse:
+        problem, _ = await auth.check(request)
+        if problem is None:
+            return await _send(WEB / "staff.html")(request)
+        response = redirect("/signin" if problem == SIGNED_OUT else f"/signin?error={problem}")
+        if problem == NOT_STAFF:
+            auth.end_session(response)
+        return response
+
+    async def me(request: web.Request, member) -> web.Response:
+        return web.json_response({"name": member.display_name, "rank": rank_of(member)})
+
+    async def logs(request: web.Request, member) -> web.StreamResponse:
+        response = await logs_handler(request)
+        return error("logs-unavailable", 500) if response.status >= 500 else response
+
+    # Every public file gets its own route, so no part of an address is ever used as a file path.
+    get("/about", _send(WEB / "about.html"))
+    get("/signin", _send(WEB / "signin.html"))
+    get("/commands.json", _send(WEB / "commands.json"))
+    for folder in ("css", "js", "assets"):
+        for name, file in _files(folder).items():
+            get(f"/{folder}/{name}", _send(file))
+
+    get("/staff", staff_page)
+    get("/staff/login", auth.login)
+    get("/staff/callback", auth.callback)
+    app.router.add_post("/staff/logout", auth.logout)
+    get("/api/me", staff_only(me))
+    SiteData(bot, auth.guild).add_routes(app, staff_only)
+    get("/logs", staff_only(logs))
+
+    _, bad = read_settings()
+    if bad:
+        log.warning(f"  🌐  Website        : Staff sign-in is off. Missing or not valid: {', '.join(bad)}")
+    else:
+        log.info("  🌐  Website        : Pages and staff sign-in are ready")

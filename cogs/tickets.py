@@ -4,13 +4,17 @@
 #  transcript on close, logged to concierge-logs
 # ============================================================
 
+import asyncio
 import logging
 import io
-from datetime import datetime
+from datetime import datetime, timezone
 import discord
 import config
 from config import Channels, Roles
 from discord.ext import commands
+from sqlalchemy import select, update
+from database.db import get_session
+from database.models import TicketRecord
 from utils.checks import is_staff
 
 log = logging.getLogger("architect.tickets")
@@ -22,6 +26,24 @@ STAFF_ROLES = {
     "The Godfather", "The Underboss", "The Consigliere",
     "The Lawyer", "The Enforcer", "The Soldier",
 }
+
+
+async def close_ticket_record(thread_id: int, closed_by_id: int | None = None) -> None:
+    """Mark a ticket closed. A thread that is no open ticket is left alone, so this is safe to call twice."""
+    try:
+        async with await get_session() as session:
+            await session.execute(
+                update(TicketRecord)
+                .where(TicketRecord.thread_id == thread_id, TicketRecord.status == "OPEN")
+                .values(
+                    status="CLOSED",
+                    closed_by_id=closed_by_id,
+                    closed_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                )
+            )
+            await session.commit()
+    except Exception as e:
+        log.error(f"  ❌  Ticket DB     : Could not close ticket {thread_id} in DB — {e}")
 
 
 async def create_support_ticket(interaction: discord.Interaction) -> None:
@@ -102,9 +124,6 @@ async def create_support_ticket(interaction: discord.Interaction) -> None:
 
     # Save TicketRecord to DB
     try:
-        from database.db import get_session
-        from database.models import TicketRecord
-
         async with await get_session() as session:
             t_rec = TicketRecord(
                 guild_id=guild.id,
@@ -116,7 +135,7 @@ async def create_support_ticket(interaction: discord.Interaction) -> None:
             session.add(t_rec)
             await session.commit()
     except Exception as e:
-        log.warning(f"  ⚠️  Ticket DB     : Could not save ticket to DB — {e}")
+        log.error(f"  ❌  Ticket DB     : Could not save ticket {thread.id} of user {member.id} to DB — {e}")
 
     await interaction.followup.send(
         f"✅ Your ticket has been opened: {thread.mention}",
@@ -212,6 +231,7 @@ class TicketControlView(discord.ui.View):
                 colour=0xE74C3C,
             )
         )
+        await close_ticket_record(thread.id, member.id)
         log.info(f"✅ [ACTION] Ticket #{thread.name} closed and archived by {member}")
         await thread.archive(locked=True)
 
@@ -220,12 +240,55 @@ class TicketsCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
+        self._checked_open_tickets = False
 
     @commands.Cog.listener()
     async def on_ready(self):
         self.bot.add_view(OpenTicketButton())
         self.bot.add_view(TicketControlView())
         log.info("Ticket views registered.")
+        if not self._checked_open_tickets:
+            self._checked_open_tickets = True
+            await self._check_open_tickets()
+
+    async def _check_open_tickets(self) -> None:
+        """Close the rows of tickets that ended while Franklin was offline."""
+        try:
+            async with await get_session() as session:
+                thread_ids = (await session.scalars(
+                    select(TicketRecord.thread_id).where(
+                        TicketRecord.guild_id == config.GUILD_ID, TicketRecord.status == "OPEN"
+                    )
+                )).all()
+        except Exception as e:
+            self._checked_open_tickets = False  # the next on_ready tries again
+            log.error(f"  ❌  Ticket DB     : Could not load open tickets — {e}")
+            return
+
+        for thread_id in thread_ids:
+            try:
+                thread = await self.bot.fetch_channel(thread_id)
+                ended = thread.archived and thread.locked
+            except discord.NotFound:
+                ended = True
+            except Exception as e:
+                ended = False
+                log.warning(f"  ⚠️  Ticket DB     : Could not check ticket {thread_id}, leaving it open — {e}")
+            if ended:
+                await close_ticket_record(thread_id)
+            await asyncio.sleep(1)
+
+    @commands.Cog.listener()
+    async def on_raw_thread_delete(self, payload: discord.RawThreadDeleteEvent) -> None:
+        if payload.guild_id == config.GUILD_ID:
+            await close_ticket_record(payload.thread_id)
+
+    @commands.Cog.listener()
+    async def on_raw_thread_update(self, payload: discord.RawThreadUpdateEvent) -> None:
+        # Discord archives quiet threads by itself without locking them: those tickets are still open.
+        state = payload.data.get("thread_metadata", {})
+        if payload.guild_id == config.GUILD_ID and state.get("archived") and state.get("locked"):
+            await close_ticket_record(payload.thread_id)
 
     @discord.slash_command(name="new", description="Open a new concierge support ticket request.")
     async def new_ticket(self, ctx: discord.ApplicationContext):

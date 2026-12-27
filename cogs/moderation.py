@@ -25,9 +25,9 @@ import discord
 import config
 from config import Channels, Roles
 from discord.ext import commands, tasks
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from database.db import get_session
-from database.models import ModerationAction, Warning
+from database.models import ModerationAction, TempBanRecord, Warning
 from utils.embeds import mod_action as mod_embed, server_log, permission_denied_embed
 
 log = logging.getLogger("architect")
@@ -235,6 +235,53 @@ async def send_punishment_dm(
         return False, note
 
 
+# ── Saving Actions ────────────────────────────────────────────
+
+async def save_action(
+    guild_id: int, user_id: int, moderator_id: int, action: str, reason: str, duration: str | None = None
+) -> None:
+    """Add one line to a member's history. The Discord action already happened, so a failure is only logged."""
+    try:
+        async with await get_session() as session:
+            session.add(ModerationAction(
+                guild_id=guild_id,
+                user_id=user_id,
+                moderator_id=moderator_id,
+                action=action,
+                reason=reason,
+                duration=duration,
+                created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                active=True,
+            ))
+            await session.commit()
+    except Exception as db_err:
+        log.error(f"Failed to record {action} of user {user_id} to DB: {db_err}")
+
+
+# In-memory unban timers, used only for temporary bans that could not be saved: {user_id: task}
+_unban_timers: dict[int, asyncio.Task] = {}
+
+
+def _end_temp_bans(guild_id: int, user_id: int):
+    return (
+        update(TempBanRecord)
+        .where(TempBanRecord.guild_id == guild_id, TempBanRecord.user_id == user_id, TempBanRecord.active.is_(True))
+        .values(active=False)
+    )
+
+
+async def clear_temp_bans(guild_id: int, user_id: int) -> None:
+    """Forget a member's temporary bans, so an old timer cannot lift a newer ban."""
+    if timer := _unban_timers.pop(user_id, None):
+        timer.cancel()
+    try:
+        async with await get_session() as session:
+            await session.execute(_end_temp_bans(guild_id, user_id))
+            await session.commit()
+    except Exception as db_err:
+        log.error(f"Failed to end the saved temp-bans of user {user_id}: {db_err}")
+
+
 # ── Warning Escalation ────────────────────────────────────────
 
 async def apply_escalation(
@@ -252,12 +299,15 @@ async def apply_escalation(
     10+ Strikes: Server Ban
     """
     action_taken = "Warning logged."
+    # The audit log listeners skip everything Franklin does himself, so these are saved here and only here.
+    saved = None
 
     if strike == 3:
         until = datetime.now(timezone.utc) + timedelta(hours=1)
         try:
             await member.timeout(until, reason=f"Strike 3 auto-timeout | {reason}")
             action_taken = "Auto-timeout applied for 1 hour (Strike 3)."
+            saved = ("mute", f"Strike 3 auto-timeout | {reason}", "1h")
         except discord.Forbidden:
             action_taken = "Warning logged. (Could not apply timeout — check permissions)"
 
@@ -266,6 +316,7 @@ async def apply_escalation(
         try:
             await member.timeout(until, reason=f"Strike 5 auto-timeout | {reason}")
             action_taken = "Auto-timeout applied for 24 hours (Strike 5)."
+            saved = ("mute", f"Strike 5 auto-timeout | {reason}", "24h")
         except discord.Forbidden:
             action_taken = "Warning logged. (Could not apply timeout — check permissions)"
 
@@ -283,6 +334,7 @@ async def apply_escalation(
         try:
             await member.kick(reason=f"Strike 7 auto-kick | {reason}")
             action_taken = "Auto-kick applied (Strike 7). Member may rejoin."
+            saved = ("kick", f"Strike 7 auto-kick | {reason}")
         except discord.Forbidden:
             action_taken = "Warning logged. (Could not kick — check permissions)"
 
@@ -300,9 +352,13 @@ async def apply_escalation(
         try:
             await member.ban(reason=f"Strike 10 auto-ban | {reason}", delete_message_days=1)
             action_taken = "Permanent ban applied (Strike 10)."
+            saved = ("ban", f"Strike 10 auto-ban | {reason}")
+            await clear_temp_bans(guild.id, member.id)
         except discord.Forbidden:
             action_taken = "Warning logged. (Could not ban — check permissions)"
 
+    if saved:
+        await save_action(guild.id, member.id, moderator.id, *saved)
     return action_taken
 
 
@@ -687,6 +743,8 @@ class ModerationCog(commands.Cog):
             await ctx.respond("❌ Missing permissions to timeout this member.", ephemeral=True)
             return
 
+        await save_action(ctx.guild.id, member.id, ctx.author.id, "mute", reason, duration)
+
         log_embed = mod_embed("mute", member, ctx.author, reason, duration)
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
@@ -727,6 +785,22 @@ class ModerationCog(commands.Cog):
             log.error(f"❌ [FAILED] /untimeout on {member} by @{ctx.author} — Bot lacks Discord permissions")
             await ctx.respond("❌ Missing permissions.", ephemeral=True)
             return
+
+        try:
+            async with await get_session() as session:
+                await session.execute(
+                    update(ModerationAction)
+                    .where(
+                        ModerationAction.guild_id == ctx.guild.id,
+                        ModerationAction.user_id == member.id,
+                        ModerationAction.action == "mute",
+                        ModerationAction.active.is_(True),
+                    )
+                    .values(active=False)
+                )
+                await session.commit()
+        except Exception as db_err:
+            log.error(f"Failed to end the saved timeouts of user {member.id}: {db_err}")
 
         log_embed = mod_embed("unmute", member, ctx.author, reason)
         await post_to_incident_log(ctx.guild, log_embed)
@@ -946,6 +1020,8 @@ class ModerationCog(commands.Cog):
             )
             return
 
+        await clear_temp_bans(ctx.guild.id, member.id)
+
         # Record to database
         try:
             async with await get_session() as session:
@@ -1015,6 +1091,8 @@ class ModerationCog(commands.Cog):
             log.error(f"❌ [FAILED] /unban by @{ctx.author} — Bot lacks Discord permissions to unban")
             await ctx.respond("❌ Missing permissions to unban.", ephemeral=True)
             return
+
+        await clear_temp_bans(ctx.guild.id, user.id)
 
         # Record to database
         try:
@@ -1322,6 +1400,7 @@ class ModerationCog(commands.Cog):
             is_bot_action = getattr(audit_user, "id", None) == self.bot.user.id
             if not is_bot_action:
                 log.info(f"🚨 [ESTATE AUDIT] {mod_user} banned {member} (Direct Action) — {audit_reason}")
+                await clear_temp_bans(guild.id, member.id)
 
                 # Attempt to DM the member
                 dm_sent, dm_status_str = await send_punishment_dm(
@@ -1440,6 +1519,7 @@ class ModerationCog(commands.Cog):
         moderator = ban_entry.user or "Estate Staff"
         reason = ban_entry.reason or "No reason specified"
         log.info(f"🚨 [ESTATE AUDIT] {moderator} banned {user} (Direct Action) — {reason}")
+        await clear_temp_bans(guild.id, user.id)
 
         # Attempt to DM the banned user
         dm_sent, dm_status_str = await send_punishment_dm(
@@ -1476,6 +1556,7 @@ class ModerationCog(commands.Cog):
         """Detects unbans executed directly via Discord client UI and logs to incident logs."""
         if guild.id != config.GUILD_ID:
             return
+        await clear_temp_bans(guild.id, user.id)
         if self._is_already_handled(user.id, "unban"):
             return
 
@@ -1595,6 +1676,26 @@ class ModerationCog(commands.Cog):
             await ctx.respond("❌ Missing permissions to ban.", ephemeral=True)
             return
 
+        # temp_ban_checker in cogs/automod.py lifts the ban from this row, also after a restart
+        if timer := _unban_timers.pop(member.id, None):
+            timer.cancel()
+        try:
+            async with await get_session() as session:
+                await session.execute(_end_temp_bans(ctx.guild.id, member.id))
+                session.add(TempBanRecord(
+                    guild_id=ctx.guild.id,
+                    user_id=member.id,
+                    moderator_id=ctx.author.id,
+                    reason=reason,
+                    unban_at=unban_at.replace(tzinfo=None),
+                    active=True,
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                ))
+                await session.commit()
+        except Exception as db_err:
+            log.error(f"Failed to save the temp-ban of user {member.id}, so its unban is lost if Franklin restarts: {db_err}")
+            _unban_timers[member.id] = self.bot.loop.create_task(self._schedule_unban(ctx.guild, member.id, delta, reason))
+
         # Record to database
         try:
             async with await get_session() as session:
@@ -1619,18 +1720,9 @@ class ModerationCog(commands.Cog):
         await ctx.respond(f"✅ **{member.display_name}** temp-banned for **{duration}**.\n*{dm_note}*", ephemeral=True)
         log.info(f"✅ [ACTION] {ctx.author} temp-banned {member} for {duration} — {reason} [{dm_note}]")
 
-        # Schedule auto-unban
-        self.bot.loop.create_task(self._schedule_unban(ctx.guild, member.id, delta, reason))
-
-        await ctx.respond(
-            f"✅ **{member.display_name}** temp-banned for **{duration}**. Auto-unban scheduled.",
-            ephemeral=True,
-        )
-        log.info(f"{ctx.author} temp-banned {member} for {duration}")
-
     async def _schedule_unban(self, guild: discord.Guild, user_id: int, delta: timedelta, reason: str) -> None:
-        import asyncio
         await asyncio.sleep(delta.total_seconds())
+        _unban_timers.pop(user_id, None)  # the unban below must not cancel this task
         try:
             user = await self.bot.fetch_user(user_id)
             self._mark_handled(user.id, "unban")

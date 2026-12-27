@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en" data-season="gta-vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estate office</title>
+<link rel="icon" href="assets/estate-logo.svg">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/staff.js"></script>
+</head>
+<body class="staff">
+<div class="phonebar phone-only">
+  <span class="logo"></span>
+  <select id="section-menu" aria-label="Section">
+    <option value="overview">Overview</option>
+    <option value="moderation">Moderation</option>
+    <option value="members">Members</option>
+    <option value="community">Community</option>
+    <option value="franklin">Franklin</option>
+  </select>
+  <button type="button" class="link sign-out">Sign out</button>
+</div>
+
+<aside class="sidebar">
+  <div class="brand"><span class="logo"></span><span>Estate office</span></div>
+  <nav class="tabs" aria-label="Dashboard">
+    <a href="#overview">Overview</a>
+    <a href="#moderation">Moderation <span data-count="moderation"></span></a>
+    <a href="#members">Members</a>
+    <a href="#community">Community <span data-count="community"></span></a>
+    <a href="#franklin">Franklin</a>
+  </nav>
+  <div class="account">
+    <strong id="my-name"></strong>
+    <div id="my-rank" class="muted"></div>
+    <button type="button" class="link sign-out">Sign out</button>
+    <a class="link" href="/about">Public page</a>
+  </div>
+</aside>
+
+<div class="content">
+  <header class="section-head scene">
+    <h1 id="heading" tabindex="-1">Overview</h1>
+  </header>
+
+  <main>
+    <p id="offline" class="offline" role="status"></p>
+    <div data-view="overview">
+      <div class="figures" data-panel="figures"><div class="body"></div></div>
+      <div class="parts" role="group" aria-label="Show"></div>
+      <div class="columns">
+        <section class="panel wide" data-panel="waiting" data-part="Waiting" data-empty="Nothing is waiting for staff.">
+          <div class="panel-head"><h2>Waiting for staff</h2><a class="link" href="#moderation">Open moderation</a></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel" data-panel="recent" data-part="Moderation" data-empty="No moderation actions yet.">
+          <div class="panel-head"><h2>Latest moderation</h2></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel wide" data-panel="verified" data-part="Joined" data-empty="No new members were verified in the last 14 days.">
+          <div class="panel-head"><h2>Newly verified members</h2><span class="day-text muted" aria-live="polite"></span></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel" data-panel="live" data-part="Live" data-empty="Nothing is running in the Estate right now.">
+          <div class="panel-head"><h2>Live in the Estate</h2><a class="link" href="#community">Open community</a></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel full slim wide-only" data-panel="franklin">
+          <img src="assets/franklin.webp" alt="">
+          <h2>Franklin</h2>
+          <div class="body"></div>
+          <a class="link" href="#franklin">Open integration</a>
+        </section>
+      </div>
+    </div>
+
+    <div data-view="moderation" hidden>
+      <div class="figures" data-panel="figures"><div class="body"></div></div>
+      <div class="parts" role="group" aria-label="Show"></div>
+      <div class="columns">
+        <section class="panel full" data-part="Case file">
+          <div class="panel-head"><h2>Case file</h2></div>
+          <div class="case">
+            <div id="case-finder" class="finder" data-empty="No member has that name.">
+              <label for="case-search">Find a member</label>
+              <input id="case-search" type="search" placeholder="Type a name" autocomplete="off">
+              <div class="body" aria-live="polite"></div>
+            </div>
+            <div id="case-file" class="case-file" data-empty="Pick a member to see their case file."><div class="body"></div></div>
+          </div>
+        </section>
+        <section class="panel medium" data-panel="tickets" data-part="Tickets" data-empty="No tickets are waiting.">
+          <div class="panel-head"><h2>Open tickets</h2></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel" data-panel="actions" data-part="Actions" data-empty="No actions in the last 30 days.">
+          <div class="panel-head"><h2>Actions in the last 30 days</h2></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel" data-panel="bans" data-part="Bans" data-empty="No one is temporarily banned.">
+          <div class="panel-head"><h2>Temporary bans</h2></div>
+          <div class="body"></div>
+        </section>
+      </div>
+    </div>
+
+    <div data-view="members" hidden>
+      <div class="figures" data-panel="figures"><div class="body"></div></div>
+      <div class="parts" role="group" aria-label="Show"></div>
+      <div class="columns">
+        <div class="stack wide">
+          <section class="panel" data-panel="top" data-part="Top XP" data-empty="No one has earned XP yet.">
+            <div class="panel-head"><h2>Top members by XP</h2></div>
+            <div class="body"></div>
+          </section>
+          <section class="panel" data-panel="verified" data-part="Joined" data-empty="No new members were verified in the last 14 days.">
+            <div class="panel-head"><h2>Newly verified members</h2><span class="day-text muted" aria-live="polite"></span></div>
+            <div class="body"></div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="panel ranks" data-panel="levels" data-part="Ranks" data-empty="No one has a rank yet.">
+            <div class="panel-head"><h2>Members at each rank</h2></div>
+            <div class="body"></div>
+          </section>
+          <section class="panel" data-panel="birthdays" data-part="Birthdays" data-empty="No birthdays are coming up.">
+            <div class="panel-head"><h2>Next birthdays</h2></div>
+            <div class="body"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div data-view="community" hidden>
+      <div class="figures" data-panel="figures"><div class="body"></div></div>
+      <div class="parts" role="group" aria-label="Show"></div>
+      <div class="columns halves">
+        <div class="stack">
+          <section class="panel" data-panel="giveaways" data-part="Giveaways" data-empty="No giveaways yet.">
+            <div class="panel-head"><h2>Giveaways</h2></div>
+            <div class="body"></div>
+          </section>
+          <section class="panel" data-panel="polls" data-part="Poll" data-empty="No poll is open right now.">
+            <div class="panel-head"><h2>Poll</h2></div>
+            <div class="body"></div>
+          </section>
+        </div>
+        <section class="panel" data-panel="suggestions" data-part="Ideas" data-empty="No suggestions are waiting for a decision.">
+          <div class="panel-head"><h2>Suggestions to decide</h2></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel" data-panel="squads" data-part="Squads" data-empty="No squads are open.">
+          <div class="panel-head"><h2>Open squads</h2></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel" data-panel="setups" data-part="Setups" data-empty="No setups have been rated yet.">
+          <div class="panel-head"><h2>Top rated setups</h2></div>
+          <div class="body"></div>
+        </section>
+      </div>
+    </div>
+
+    <div data-view="franklin" data-address="health" hidden>
+      <div class="figures" data-panel="figures"><div class="body"></div></div>
+      <div class="parts" role="group" aria-label="Show"></div>
+      <div class="columns">
+        <section class="panel full" data-panel="integration" data-part="Status">
+          <div class="panel-head"><h2>Integration</h2></div>
+          <div class="integration-line">
+            <img src="assets/franklin.webp" alt="Franklin, a smiling Rottweiler with a green collar">
+            <div>
+              <h3>Franklin</h3>
+              <p class="muted">The Estate's own bot. He runs music, levels, giveaways, tickets and the front door.</p>
+            </div>
+            <div class="body"></div>
+          </div>
+        </section>
+        <section class="panel medium" data-panel="hosts" data-part="Hosts" data-empty="No host has reported in.">
+          <div class="panel-head"><h2>Where he runs</h2></div>
+          <div class="body"></div>
+          <p class="muted">If the active host is silent for 15 seconds, the standby takes over by itself.</p>
+        </section>
+        <section class="panel" data-panel="stations" data-part="Radio">
+          <div class="panel-head"><h2>Radio and Records</h2></div>
+          <div class="body"></div>
+        </section>
+        <section class="panel full" data-panel="log" data-part="Logs" data-empty="The log is empty.">
+          <div class="panel-head"><h2>Latest log lines</h2></div>
+          <div class="body"></div>
+        </section>
+      </div>
+    </div>
+
+    <p class="phone-only phone-foot"><a class="link" href="/about">Public page</a></p>
+  </main>
+</div>
+</body>
+</html>

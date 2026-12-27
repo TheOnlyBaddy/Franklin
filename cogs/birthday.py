@@ -5,7 +5,7 @@
 # ============================================================
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from discord.ext import commands, tasks
 import discord
 import config
@@ -27,12 +27,10 @@ class BirthdayCog(commands.Cog):
     def cog_unload(self):
         self.birthday_check.cancel()
 
-    @tasks.loop(hours=24)
+    @tasks.loop(time=time(8, tzinfo=timezone.utc))
     async def birthday_check(self):
         """Check for birthdays every day at 8:00 UTC."""
         now = datetime.now(timezone.utc)
-        if now.hour != 8:
-            return
 
         today_month = now.month
         today_day   = now.day

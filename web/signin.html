@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-season="gta-vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff entrance, The Richmen's Estate</title>
+<link rel="icon" href="assets/estate-logo.svg">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/signin.js"></script>
+</head>
+<body class="signin scene">
+<main>
+  <span class="logo"></span>
+
+  <!-- One of these shows. The address picks it: /signin?error=failed, ?error=no-role or ?error=standby -->
+  <div data-message="ready">
+    <h1>Staff entrance</h1>
+    <p>Use the Discord account that holds your staff role in The Richmen's Estate.</p>
+    <a class="button" href="/staff/login">Sign in with Discord</a>
+  </div>
+  <div data-message="failed" hidden>
+    <h1>Sign-in failed</h1>
+    <p>Discord did not confirm the sign-in, so you are not signed in. Please try again.</p>
+    <a class="button" href="/staff/login">Try again</a>
+  </div>
+  <div data-message="no-role" hidden>
+    <h1>No staff role</h1>
+    <p>This Discord account has no staff role in The Richmen's Estate. Switch account in Discord, then try again.</p>
+    <a class="button" href="/staff/login">Try another account</a>
+  </div>
+  <div data-message="standby" hidden>
+    <h1>Sign-in is resting</h1>
+    <p>Sign-in needs Franklin, and he is stopped or on standby on this host.</p>
+    <a class="button" href="/staff/login">Check again</a>
+  </div>
+
+  <p class="privacy">We only see your Discord name and check your roles. We never see your password.</p>
+  <a class="link" href="/about">Go to the public page</a>
+</main>
+</body>
+</html>

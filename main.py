@@ -3,13 +3,16 @@
 # ============================================================
 
 import asyncio
+import errno
 import re
 import logging
+import signal
 import sys
 import traceback
 import importlib
 import warnings
 from datetime import datetime, timezone, timedelta
+from pathlib import Path
 
 # Suppress PyNaCl voice warning — we don't use voice in this bot
 warnings.filterwarnings("ignore", message="PyNaCl is not installed")
@@ -635,6 +638,8 @@ class ArchitectBot(discord.Bot):
         # the #bot-logs boot embed — must not repeat on reconnects: each repeat is a
         # REST burst that helps get this host IP rate limited.
         self._boot_sequence_done: bool = False
+        self.web_running: bool = False     # the website is being served by this process
+        self.stop_requested: bool = False  # /stop was used: Franklin stops, the website stays
 
     async def on_ready(self) -> None:
         ist_tz = timezone(timedelta(hours=5, minutes=30))
@@ -1110,6 +1115,55 @@ class ArchitectBot(discord.Bot):
 
 
 
+PORT_TRIES, PORT_WAIT_SECONDS = 6, 3  # an old copy may need a moment to let go of the port
+
+_PROJECT = Path(__file__).resolve().parent
+_BOT_CODE = (*(_PROJECT / folder for folder in ("cogs", "radio", "utils")), Path(discord.__file__).resolve().parent)
+
+
+def _is_bot_task(task: asyncio.Task) -> bool:
+    """True for work that belongs to Franklin or the music bots, False for the website."""
+    code = getattr(task.get_coro(), "cr_code", None)
+    if code is None:
+        return False
+    path = Path(code.co_filename).resolve()
+    return code.co_qualname.startswith("ArchitectBot.") or any(path.is_relative_to(folder) for folder in _BOT_CODE)
+
+
+async def _cancel_and_wait(tasks) -> None:
+    tasks = [t for t in tasks if not t.done()]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=5)
+
+
+async def _retire_bot(bot, own_tasks) -> None:
+    """After /stop: end everything that acts for Franklin, then let the other host take over."""
+    for _ in range(100):  # bot.close() clears this last, so let it finish first
+        if not bot.is_ready():
+            break
+        await asyncio.sleep(0.1)
+    await _cancel_and_wait(own_tasks)
+    for _ in range(3):  # a task that is ending can start another
+        await _cancel_and_wait(t for t in asyncio.all_tasks() if t is not asyncio.current_task() and _is_bot_task(t))
+    left = [t.get_name() for t in asyncio.all_tasks() if t is not asyncio.current_task() and _is_bot_task(t)]
+    if left:
+        log.error(f"  ❌  Franklin       : {len(left)} background task(s) did not stop: {', '.join(left)}")
+    await db_failover.release_leadership()
+    await db_failover.record_host_telemetry("OFFLINE")
+
+
+async def _wait_for_shutdown() -> None:
+    """Return on SIGTERM. Ctrl+C cancels this instead, because asyncio.run() does that."""
+    loop, asked = asyncio.get_running_loop(), asyncio.Event()
+    before = signal.signal(signal.SIGTERM, lambda *_: loop.call_soon_threadsafe(asked.set))
+    try:
+        await asked.wait()
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
 async def main() -> None:
     setup_logging()
 
@@ -1255,18 +1309,23 @@ async def main() -> None:
                 # Verify true Discord gateway connectivity (both ready event and active websocket)
                 ws = getattr(bot, "ws", None)
                 ws_open = ws is not None and getattr(ws, "open", False)
-                ready = bool(bot and getattr(bot, "is_ready", lambda: False)() and ws_open)
+                stopped = getattr(bot, "stop_requested", False)
+                ready = bool(bot and getattr(bot, "is_ready", lambda: False)() and ws_open and not stopped)
 
                 uptime_sec = int((datetime.now(timezone.utc) - _boot_time).total_seconds())
 
                 # Grace period: during first 60s of container boot, return 200 while starting.
                 # After 60s, if gateway is not connected, return 503 so UptimeRobot alerts the user.
                 in_startup_grace = uptime_sec < 60 and not ready
-                http_status = 200 if (ready or in_startup_grace) else 503
+                # After /stop he is offline on purpose, and a 503 could make a host restart the process.
+                http_status = 200 if (ready or in_startup_grace or stopped) else 503
 
                 if ready:
                     stage = "Online & Fully Synchronized"
                     status_text = "online"
+                elif stopped:
+                    stage = "Stopped with /stop"
+                    status_text = "stopped"
                 elif in_startup_grace:
                     stage = TelemetryState.stage
                     status_text = "starting"
@@ -1301,12 +1360,35 @@ async def main() -> None:
             app.router.add_get("/", health_check)
             app.router.add_get("/health", health_check)
             app.router.add_get("/ping", ping_check)
-            app.router.add_get("/logs", get_logs)
+            try:
+                from web_server.app import register
+                register(app, bot, lambda: _DISCORD_PROXY, get_logs)
+            except Exception as site_err:
+                # /logs is only ever added by register(), so it stays closed here.
+                log.error(f"  ❌  Website        : Could not start ({type(site_err).__name__}), so its pages and /logs are off")
 
             web_runner = web.AppRunner(app)
             await web_runner.setup()
-            site = web.TCPSite(web_runner, "0.0.0.0", int(port_env))
-            await site.start()
+            for attempt in range(1, PORT_TRIES + 1):
+                site = web.TCPSite(web_runner, "0.0.0.0", int(port_env))
+                try:
+                    await site.start()
+                    break
+                except OSError as port_err:
+                    if port_err.errno != errno.EADDRINUSE:
+                        raise
+                    await site.stop()
+                    if attempt == PORT_TRIES:
+                        # Going on would run a second Franklin next to the copy that holds the port.
+                        log.critical(
+                            f"  ❌  Web Server     : Port {port_env} is already in use, so this copy will not start. "
+                            f"Franklin is probably still running here, or was stopped with /stop and only serves the website. "
+                            f"End that process first, then start again."
+                        )
+                        sys.exit(1)
+                    log.warning(f"  ⚠️  Web Server     : Port {port_env} is in use, trying again in {PORT_WAIT_SECONDS}s")
+                    await asyncio.sleep(PORT_WAIT_SECONDS)
+            bot.web_running = True
             log.info(f"  🌐  Web Server     : Running on port {port_env}")
 
             # ── Self keep-alive ───────────────────────────────────────────────
@@ -1631,6 +1713,79 @@ async def main() -> None:
     # Start background task to maintain heartbeat lock while online, watching Franklin and all music bots
     heartbeat_task = asyncio.create_task(failover.start_heartbeat_loop(bot, radio_bots))
 
+    async def _close_discord() -> None:
+        """Stop the music bots and leave Discord. The database and the website stay open."""
+        if radio_launcher_task and not radio_launcher_task.done():
+            radio_launcher_task.cancel()
+
+        # Step 1: Stop watchdog loops and player workers on every radio bot FIRST,
+        # so they do not race to reconnect voice while the gateway is closing.
+        for r_bot in radio_bots:
+            try:
+                if hasattr(r_bot, "voice_watchdog") and r_bot.voice_watchdog.is_running():
+                    r_bot.voice_watchdog.cancel()
+            except Exception:
+                pass
+            try:
+                pw = getattr(r_bot, "_player_worker_task", None)
+                if pw and not pw.done():
+                    pw.cancel()
+            except Exception:
+                pass
+
+        # Step 2: Cancel the outer _run_radio() wrapper tasks
+        for r_task in radio_tasks:
+            if not r_task.done():
+                r_task.cancel()
+
+        # Step 3: Wait for all cancelled tasks to fully finish before we touch voice
+        tasks_to_await = [t for t in radio_tasks if not t.done()]
+        for r_bot in radio_bots:
+            pw = getattr(r_bot, "_player_worker_task", None)
+            if pw and not pw.done():
+                tasks_to_await.append(pw)
+        if tasks_to_await:
+            await asyncio.gather(*tasks_to_await, return_exceptions=True)
+
+        # Step 4: Disconnect every voice client and wait for each to finish
+        log.info("  🔇  Disconnecting all voice clients...")
+        disconnect_tasks = []
+        for vc in list(bot.voice_clients):
+            disconnect_tasks.append(asyncio.ensure_future(vc.disconnect(force=True)))
+        for r_bot in radio_bots:
+            for vc in list(r_bot.voice_clients):
+                disconnect_tasks.append(asyncio.ensure_future(vc.disconnect(force=True)))
+        if disconnect_tasks:
+            await asyncio.gather(*disconnect_tasks, return_exceptions=True)
+        # Step 5: Explicitly notify Discord Gateway of offline presence so Discord UI updates immediately
+        log.info("  🔌  Notifying Discord Gateway of offline status...")
+        try:
+            if not bot.is_closed():
+                await bot.change_presence(status=discord.Status.offline, activity=None)
+            for r_bot in radio_bots:
+                if not r_bot.is_closed():
+                    try:
+                        await r_bot.change_presence(status=discord.Status.offline, activity=None)
+                    except Exception:
+                        pass
+            await asyncio.sleep(1.0)
+            log.info("  🔴  Discord status set to offline in Discord UI.")
+        except Exception as e:
+            log.debug(f"Offline presence notice: {e}")
+
+        # Step 6: Close each radio bot cleanly
+        for r_bot in radio_bots:
+            try:
+                if hasattr(r_bot, "http") and r_bot.http and hasattr(r_bot.http, "close"):
+                    await r_bot.http.close()
+            except Exception:
+                pass
+            if not r_bot.is_closed():
+                try:
+                    await r_bot.close()
+                except Exception:
+                    pass
+
     # Cloudflare/Discord IP-level blocks are lifted by silence, not by retrying sooner:
     # escalating cooldowns, fully quiet in between.
     IP_BLOCK_COOLDOWNS = (600, 900, 1800)
@@ -1718,6 +1873,8 @@ async def main() -> None:
                 consecutive_failures = 0  # Fresh start, reset counter
                 await asyncio.sleep(5)  # Brief cooldown before fresh connect
             except Exception as conn_err:
+                if bot.stop_requested:  # the connection broke because of /stop
+                    break
                 TelemetryState.last_error = f"{type(conn_err).__name__}: {conn_err}"
                 try:
                     if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
@@ -1747,76 +1904,20 @@ async def main() -> None:
     finally:
         log.info("  🛑  Estate Shutdown : Beginning graceful cleanup sequence...")
 
-        if radio_launcher_task and not radio_launcher_task.done():
-            radio_launcher_task.cancel()
-
-        # Step 1: Stop watchdog loops and player workers on every radio bot FIRST,
-        # so they do not race to reconnect voice while the gateway is closing.
-        for r_bot in radio_bots:
+        if bot.stop_requested and bot.web_running:
             try:
-                if hasattr(r_bot, "voice_watchdog") and r_bot.voice_watchdog.is_running():
-                    r_bot.voice_watchdog.cancel()
-            except Exception:
-                pass
-            try:
-                pw = getattr(r_bot, "_player_worker_task", None)
-                if pw and not pw.done():
-                    pw.cancel()
-            except Exception:
-                pass
-
-        # Step 2: Cancel the outer _run_radio() wrapper tasks
-        for r_task in radio_tasks:
-            if not r_task.done():
-                r_task.cancel()
-
-        # Step 3: Wait for all cancelled tasks to fully finish before we touch voice
-        tasks_to_await = [t for t in radio_tasks if not t.done()]
-        for r_bot in radio_bots:
-            pw = getattr(r_bot, "_player_worker_task", None)
-            if pw and not pw.done():
-                tasks_to_await.append(pw)
-        if tasks_to_await:
-            await asyncio.gather(*tasks_to_await, return_exceptions=True)
-
-        # Step 4: Disconnect every voice client and wait for each to finish
-        log.info("  🔇  Disconnecting all voice clients...")
-        disconnect_tasks = []
-        for vc in list(bot.voice_clients):
-            disconnect_tasks.append(asyncio.ensure_future(vc.disconnect(force=True)))
-        for r_bot in radio_bots:
-            for vc in list(r_bot.voice_clients):
-                disconnect_tasks.append(asyncio.ensure_future(vc.disconnect(force=True)))
-        if disconnect_tasks:
-            await asyncio.gather(*disconnect_tasks, return_exceptions=True)
-        # Step 5: Explicitly notify Discord Gateway of offline presence so Discord UI updates immediately
-        log.info("  🔌  Notifying Discord Gateway of offline status...")
-        try:
-            if not bot.is_closed():
-                await bot.change_presence(status=discord.Status.offline, activity=None)
-            for r_bot in radio_bots:
-                if not r_bot.is_closed():
-                    try:
-                        await r_bot.change_presence(status=discord.Status.offline, activity=None)
-                    except Exception:
-                        pass
-            await asyncio.sleep(1.0)
-            log.info("  🔴  Discord status set to offline in Discord UI.")
-        except Exception as e:
-            log.debug(f"Offline presence notice: {e}")
-
-        # Step 6: Close each radio bot cleanly
-        for r_bot in radio_bots:
-            try:
-                if hasattr(r_bot, "http") and r_bot.http and hasattr(r_bot.http, "close"):
-                    await r_bot.http.close()
-            except Exception:
-                pass
-            if not r_bot.is_closed():
                 try:
-                    await r_bot.close()
-                except Exception:
-                    pass
+                    await _close_discord()
+                except Exception as stop_err:
+                    log.error(f"  ❌  Franklin       : Could not stop the music bots cleanly ({type(stop_err).__name__})", exc_info=True)
+                await _retire_bot(bot, [heartbeat_task, radio_launcher_task])
+                log.info("  🌐  Website        : Franklin is stopped, the website stays online until this process ends")
+                await _wait_for_shutdown()
+            except asyncio.CancelledError:
+                pass
+            log.info("  🛑  Estate Shutdown : Shutdown signal received, closing the website")
+        else:
+            await _close_discord()
 
         # Step 7: Close DB and main bot last
         await db.close()

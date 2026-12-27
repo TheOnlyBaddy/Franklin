@@ -1,0 +1,704 @@
+[
+ {
+  "name": "8ball",
+  "description": "Ask the magic 8 ball a question.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "afk",
+  "description": "Set your AFK status.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "analytics",
+  "description": "View live Estate population analytics (humans vs bots breakdown)",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "announce",
+  "description": "Launch Announcement Control Center to compose and post an announcement. Soldier+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "antiraid agefilter",
+  "description": "Configure minimum account age requirements for joining members.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "antiraid config",
+  "description": "Configure join threshold, time window, and raid action.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "antiraid status",
+  "description": "View current Anti-Raid & Account Age Protection settings.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "antiraid toggle",
+  "description": "Enable or disable anti-raid protection.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "automod config",
+  "description": "Configure AutoMod filter thresholds and toggles.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "automod status",
+  "description": "View active AutoMod spam filters and escalation rules.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "autopost",
+  "description": "Populate or refresh official estate embeds across all channels or a specific channel.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "avatar",
+  "description": "Display a member's profile picture / avatar.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "ban",
+  "description": "Ban a member from the server. Lawyer+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "birthday next",
+  "description": "See upcoming birthdays in the server.",
+  "group": "Setups and birthdays",
+  "staff_only": false
+ },
+ {
+  "name": "birthday remove",
+  "description": "Remove your birthday from the system.",
+  "group": "Setups and birthdays",
+  "staff_only": false
+ },
+ {
+  "name": "birthday set",
+  "description": "Set your birthday for the server celebration.",
+  "group": "Setups and birthdays",
+  "staff_only": false
+ },
+ {
+  "name": "botinfo",
+  "description": "View Franklin's status and Operations Center telemetry.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "case",
+  "description": "View a member's case file of warnings, actions, and notes.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "celebrate_festival",
+  "description": "Immediately broadcast an official festival celebration to #announcements. Godfather only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "channelguard",
+  "description": "View Franklin Channel Guard restriction telemetry.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "claim",
+  "description": "Claim your daily Syndicate quest activity reward.",
+  "group": "Squads and quests",
+  "staff_only": false
+ },
+ {
+  "name": "clearwarnings",
+  "description": "Clear all warnings for a member. Consigliere+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "coinflip",
+  "description": "Flip a coin.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "compliment",
+  "description": "Send a luxury compliment to a member.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "dm",
+  "description": "Send an official DM to a member from the bot.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "elevate",
+  "description": "Initiate 100% Godfather consensus to grant the '.' apex role to a moderator. Godfather only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "embed",
+  "description": "Build and post a custom embed.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "festival_preview",
+  "description": "Preview a Gemini AI-generated Indian festival greeting and embed.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "gear",
+  "description": "Recommend a hardware product or gear pick to The Estate Store.",
+  "group": "Setups and birthdays",
+  "staff_only": false
+ },
+ {
+  "name": "giveaway",
+  "description": "Launch an official server giveaway setup panel. Moderator+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "guide-post",
+  "description": "Post official channel introduction guides for a channel or server-wide. Executive only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "heist",
+  "description": "Initiate a Syndicate Heist minigame event with fellow members!",
+  "group": "Squads and quests",
+  "staff_only": false
+ },
+ {
+  "name": "highfive",
+  "description": "Give someone a high five.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "kick",
+  "description": "Kick a member from the server. Enforcer+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "leaderboard",
+  "description": "Top 10 members by XP in The Richmen's.",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "lock",
+  "description": "Lock a channel to prevent member messages. Soldier+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "lockdown",
+  "description": "Lock every text channel in the server. Senior Command only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "memberinfo",
+  "description": "View detailed info about a member.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "modstats",
+  "description": "View staff moderation activity metrics and leaderboard.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "music",
+  "description": "Play music, control playback, disconnect, or summon Franklin Records.",
+  "group": "Music and voice",
+  "staff_only": false
+ },
+ {
+  "name": "myroles",
+  "description": "See which roles you currently have selected.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "new",
+  "description": "Open a new concierge support ticket request.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "news",
+  "description": "Launch Announcement Control Center to compose and post official news.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "newssync",
+  "description": "Sync and mirror recent missed news posts from raw channels.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "note add",
+  "description": "Add a persistent staff note for a member.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "note clear",
+  "description": "Clear all staff notes for a member.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "pfp",
+  "description": "Display a member's profile picture / avatar.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "play",
+  "description": "Play a song on this 24/7 GTA V Radio Station, with full playback controls.",
+  "group": "Music and voice",
+  "staff_only": false
+ },
+ {
+  "name": "poll",
+  "description": "Create a poll with reactions. Moderator only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "purge",
+  "description": "Delete messages in bulk in this channel or voice chat. Soldier+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "qna",
+  "description": "Submit a question for Live Stage Q&A sessions.",
+  "group": "Squads and quests",
+  "staff_only": false
+ },
+ {
+  "name": "quests",
+  "description": "View active daily & weekly Syndicate Quests & bounties.",
+  "group": "Squads and quests",
+  "staff_only": false
+ },
+ {
+  "name": "quote",
+  "description": "Get a random luxury empire quote.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "radio",
+  "description": "The Music Locker, 24/7 GTA V Radio Stations shortcuts.",
+  "group": "Music and voice",
+  "staff_only": false
+ },
+ {
+  "name": "rank",
+  "description": "View your current rank and XP progress.",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "rankcard background",
+  "description": "Set a custom background image URL for your rank card (Level 20+).",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "rankcard color",
+  "description": "Set a custom accent color for your rank card (Hex code, e.g. #FF5733).",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "rankcard customize",
+  "description": "Customize your rank card theme and progress style.",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "rankcard reset",
+  "description": "Reset your rank card customization to default settings.",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "records",
+  "description": "Franklin Records shortcuts.",
+  "group": "Music and voice",
+  "staff_only": false
+ },
+ {
+  "name": "reminder",
+  "description": "Set a personal reminder. The bot will DM you.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "report",
+  "description": "Report a member to staff.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "reset",
+  "description": "Check text & VC channels for content, purge non-empty channels, and report skipped empty channels.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "revoke_dot",
+  "description": "Revoke the '.' apex role from a member. Godfather only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "roast",
+  "description": "Send a playful roast to a member.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "roleinfo",
+  "description": "View info about a role.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "rps",
+  "description": "Play rock paper scissors against the bot.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "schedule create",
+  "description": "Schedule an announcement for a future time.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "schedule list",
+  "description": "View all pending scheduled announcements.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "serverinfo",
+  "description": "View server stats and overview.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "setnick",
+  "description": "Change a member's nickname. Soldier+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "shadowmute",
+  "description": "Isolate a member from public text channels for private staff review.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "slowmode",
+  "description": "Set slowmode on a channel. Soldier+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "slowsuggest",
+  "description": "Analyse a channel and suggest a slowmode setting.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "spotlight add",
+  "description": "Add a YouTube creator to The Spotlight.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "spotlight broadcast",
+  "description": "Diagnose the live broadcast alert pipeline.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "spotlight check",
+  "description": "Manually check YouTube feeds now.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "spotlight list",
+  "description": "View all featured creators in The Spotlight.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "spotlight remove",
+  "description": "Remove a creator from The Spotlight.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "squad",
+  "description": "Launch LFG Squad Creation control panel to recruit teammates.",
+  "group": "Squads and quests",
+  "staff_only": false
+ },
+ {
+  "name": "stage",
+  "description": "Announce or host a Live Stage broadcast event.",
+  "group": "Squads and quests",
+  "staff_only": false
+ },
+ {
+  "name": "starboard-setup",
+  "description": "Configure the starboard threshold and target channel.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "start",
+  "description": "Backend platform startup control. Restricted role required.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "stats",
+  "description": "View your personal stats card.",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "stop",
+  "description": "Backend platform shutdown control. Restricted role required.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "streak check",
+  "description": "Check your daily activity streak.",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "streak leaderboard",
+  "description": "Top streaks in the server.",
+  "group": "Levels",
+  "staff_only": false
+ },
+ {
+  "name": "suggest",
+  "description": "Submit a suggestion to the server staff.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "tempban",
+  "description": "Temporarily ban a member. Lawyer+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "ticket",
+  "description": "Open a new concierge support ticket request.",
+  "group": "Help and tools",
+  "staff_only": false
+ },
+ {
+  "name": "timeout",
+  "description": "Timeout a member.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "topic",
+  "description": "Get a random conversation starter.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "trivia play",
+  "description": "Start a trivia question.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "trivia score",
+  "description": "Check your trivia score.",
+  "group": "Games",
+  "staff_only": false
+ },
+ {
+  "name": "tts",
+  "description": "Summon Franklin for TTS, then change voice or disconnect from the panel.",
+  "group": "Music and voice",
+  "staff_only": false
+ },
+ {
+  "name": "unban",
+  "description": "Unban a user. Lawyer+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "unlock",
+  "description": "Unlock a previously locked channel. Soldier+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "unlockdown",
+  "description": "Lift server lockdown and restore channel permissions. Senior Command only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "unshadowmute",
+  "description": "Lift shadowmute isolation and restore member permissions.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "untimeout",
+  "description": "Remove a timeout from a member.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "verify-stats",
+  "description": "View verification statistics.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "warn",
+  "description": "Issue a warning to a member.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "warnings",
+  "description": "View all warnings for a member.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "wishlist",
+  "description": "View your saved hardware wishlist sent directly to your DMs.",
+  "group": "Setups and birthdays",
+  "staff_only": false
+ },
+ {
+  "name": "wordfilter add",
+  "description": "Add a word to the filter. Moderator+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "wordfilter exempt",
+  "description": "Toggle word filter exemption for a channel.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "wordfilter list",
+  "description": "View all filtered words. Moderator+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "wordfilter remove",
+  "description": "Remove a word from the filter. Moderator+ only.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp channelmultiplier",
+  "description": "Set an XP multiplier for a specific channel.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp give",
+  "description": "Award XP to a member.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp globalmultiplier",
+  "description": "Set a server-wide global XP event multiplier.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp ignore",
+  "description": "Toggle XP earning on/off for a channel.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp ignorelist",
+  "description": "View all channels currently ignored for XP.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp reset",
+  "description": "Reset a member's XP to Level 0.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp setlevel",
+  "description": "Set a member's level (0-40).",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp status",
+  "description": "View active global and channel XP multipliers.",
+  "group": "Staff only",
+  "staff_only": true
+ },
+ {
+  "name": "xp syncall",
+  "description": "Synchronize level roles for all members.",
+  "group": "Staff only",
+  "staff_only": true
+ }
+]

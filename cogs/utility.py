@@ -9,11 +9,15 @@
 
 import logging
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import discord
 from config import Channels, Roles
-from discord.ext import commands
+from discord.ext import commands, tasks
+from sqlalchemy import select, update
+from database.db import get_session
+from database.models import MemberXP, SquadRequestData, UserQuest
+from cogs.streaks import today_in_india
 from utils.checks import is_staff, is_moderator
 
 log = logging.getLogger("architect.utility")
@@ -208,9 +212,6 @@ class SquadDetailsModal(discord.ui.Modal):
 
                 # Update DB record
                 try:
-                    from database.db import get_session
-                    from database.models import SquadRequestData
-                    from sqlalchemy import select
                     import json
 
                     async with await get_session() as session:
@@ -220,11 +221,11 @@ class SquadDetailsModal(discord.ui.Modal):
                         squad_rec = res.scalar_one_or_none()
                         if squad_rec:
                             squad_rec.member_ids_json = json.dumps(self.members)
-                            if is_full:
+                            if is_full and squad_rec.status == "OPEN":
                                 squad_rec.status = "FULL"
                             await session.commit()
                 except Exception as e:
-                    log.warning(f"  ⚠️  Squad DB      : Could not update squad DB record — {e}")
+                    log.error(f"  ❌  Squad DB      : Could not update squad #{btn_interaction.message.id} in DB — {e}")
 
                 # Send DM notification to the Host
                 try:
@@ -265,8 +266,6 @@ class SquadDetailsModal(discord.ui.Modal):
 
         # Save Squad Request to DB
         try:
-            from database.db import get_session
-            from database.models import SquadRequestData
             import json
 
             async with await get_session() as session:
@@ -285,7 +284,7 @@ class SquadDetailsModal(discord.ui.Modal):
                 await session.commit()
                 log.info(f"  🎮  Squad DB      : Saved squad request #{lfg_msg.id} for {selected_game} by @{host.name}")
         except Exception as e:
-            log.warning(f"  ⚠️  Squad DB      : Could not save squad to DB — {e}")
+            log.error(f"  ❌  Squad DB      : Could not save squad #{lfg_msg.id} to DB — {e}")
 
         # Update control center message
         success_embed = discord.Embed(
@@ -454,6 +453,39 @@ class UtilityCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
+        self._claim_lock = asyncio.Lock()  # two quick presses must not both count
+        self.expire_squads.start()
+
+    def cog_unload(self):
+        self.expire_squads.cancel()
+
+    # ── Squad records ─────────────────────────────────────────
+
+    async def _cancel_squads(self, which: str, *conditions) -> None:
+        try:
+            async with await get_session() as session:
+                await session.execute(update(SquadRequestData).where(*conditions).values(status="CANCELLED"))
+                await session.commit()
+        except Exception as e:
+            log.error(f"  ❌  Squad DB      : Could not cancel {which} — {e}")
+
+    @tasks.loop(minutes=15)
+    async def expire_squads(self):
+        """The Join button works for 24 hours, so an older open squad is over."""
+        day_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24)
+        await self._cancel_squads("old squads", SquadRequestData.status == "OPEN", SquadRequestData.created_at < day_ago)
+
+    @expire_squads.before_loop
+    async def before_expire_squads(self):
+        await self.bot.wait_until_ready()
+
+    @commands.Cog.listener()
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
+        await self._cancel_squads(f"squad #{payload.message_id}", SquadRequestData.message_id == payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent) -> None:
+        await self._cancel_squads(f"squads {payload.message_ids}", SquadRequestData.message_id.in_(payload.message_ids))
 
     # ── /suggest ──────────────────────────────────────────────
 
@@ -965,23 +997,43 @@ class UtilityCog(commands.Cog):
 
         # Award XP in DB
         reward_xp = 25
+        today = today_in_india().isoformat()
         try:
-            from database import db
-            from database.models import MemberXP
-            from sqlalchemy import select
+            async with self._claim_lock, await get_session() as session:
+                last_claim = await session.scalar(
+                    select(UserQuest).where(
+                        UserQuest.guild_id == ctx.guild.id,
+                        UserQuest.user_id == ctx.author.id,
+                        UserQuest.quest_key == "daily_claim",
+                    )
+                )
+                if last_claim and last_claim.date_key == today:
+                    await ctx.respond(
+                        "❌ You have already claimed today's reward. You can claim again after midnight, India time.",
+                        ephemeral=True,
+                    )
+                    return
+                if last_claim:
+                    last_claim.date_key = today
+                else:
+                    session.add(UserQuest(
+                        guild_id=ctx.guild.id, user_id=ctx.author.id, quest_key="daily_claim", title="Daily claim",
+                        progress=1, target=1, completed=True, claimed=True, date_key=today,
+                    ))
 
-            async with await db.get_session() as session:
-                stmt = select(MemberXP).where(MemberXP.user_id == ctx.author.id)
+                stmt = select(MemberXP).where(MemberXP.guild_id == ctx.guild.id, MemberXP.user_id == ctx.author.id)
                 res = await session.execute(stmt)
                 record = res.scalar_one_or_none()
                 if not record:
-                    record = MemberXP(user_id=ctx.author.id, total_xp=reward_xp, last_xp_at=datetime.utcnow())
+                    record = MemberXP(guild_id=ctx.guild.id, user_id=ctx.author.id, total_xp=reward_xp, last_xp_at=datetime.utcnow())
                     session.add(record)
                 else:
                     record.total_xp += reward_xp
                 await session.commit()
         except Exception as e:
-            log.debug(f"Notice awarding claim XP: {e}")
+            log.error(f"Could not save the /claim reward of user {ctx.author.id}: {e}")
+            await ctx.respond("❌ Your reward could not be saved. Please try again in a moment.", ephemeral=True)
+            return
 
         embed = discord.Embed(
             title="🎁  Daily Syndicate Reward Claimed",

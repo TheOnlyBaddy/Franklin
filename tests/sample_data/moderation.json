@@ -1,0 +1,51 @@
+{
+  "figures": {
+    "open_tickets": 2,
+    "oldest_ticket_at": "2026-12-25T14:30:00Z",
+    "warnings": 37,
+    "actions_30_days": 23,
+    "temp_bans": 1,
+    "next_unban_at": "2026-12-28T17:30:00Z",
+    "filtered_words": 54
+  },
+  "tickets": [
+    {
+      "member": "lofi_ranger",
+      "text": "Can't see the Valorant channels",
+      "since": "2026-12-25T14:30:00Z",
+      "url": "https://discord.com/channels/100000000000000001/100000000000000101"
+    },
+    {
+      "member": "pixelpani",
+      "text": "Giveaway prize not received",
+      "since": "2026-12-26T12:30:00Z",
+      "url": "https://discord.com/channels/100000000000000001/100000000000000102"
+    }
+  ],
+  "actions_by_type": [
+    {
+      "type": "Warning",
+      "count": 14
+    },
+    {
+      "type": "Timeout",
+      "count": 6
+    },
+    {
+      "type": "Kick",
+      "count": 2
+    },
+    {
+      "type": "Ban",
+      "count": 1
+    }
+  ],
+  "temp_bans": [
+    {
+      "member": "rowdy77",
+      "reason": "Slurs in voice chat",
+      "by": "mira",
+      "until": "2026-12-28T17:30:00Z"
+    }
+  ]
+}

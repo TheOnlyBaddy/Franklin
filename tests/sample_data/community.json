@@ -1,0 +1,116 @@
+{
+  "figures": {
+    "giveaways": 2,
+    "entries": 64,
+    "squads": 3,
+    "places_left": 7,
+    "suggestions": 5,
+    "rated_setups": 12
+  },
+  "giveaways": [
+    {
+      "prize": "₹500 Steam gift card",
+      "entries": 46,
+      "winners": 1,
+      "ends_at": "2026-12-27T15:30:00Z"
+    },
+    {
+      "prize": "Discord Nitro, one month",
+      "entries": 18,
+      "winners": 2,
+      "ends_at": "2027-01-02T15:30:00Z"
+    },
+    {
+      "prize": "GTA Online Shark Card",
+      "entries": 61,
+      "winners": 1,
+      "ends_at": "2026-12-22T15:30:00Z"
+    }
+  ],
+  "polls": [
+    {
+      "question": "What should we play on Saturday?",
+      "options": [
+        {
+          "name": "GTA Online",
+          "votes": 18
+        },
+        {
+          "name": "Valorant",
+          "votes": 9
+        },
+        {
+          "name": "Minecraft",
+          "votes": 5
+        }
+      ]
+    }
+  ],
+  "suggestions": [
+    {
+      "text": "Movie night every month",
+      "member": "nitro_jay",
+      "since": "2026-12-25T13:00:00Z"
+    },
+    {
+      "text": "Channel for keyboard builds",
+      "member": "ghostlane",
+      "since": "2026-12-24T13:00:00Z"
+    },
+    {
+      "text": "More Hindi voices for TTS",
+      "member": "desi_drift",
+      "since": "2026-12-23T13:00:00Z"
+    },
+    {
+      "text": "Weekly clip contest",
+      "member": "neonkaku",
+      "since": "2026-12-21T13:00:00Z"
+    },
+    {
+      "text": "Lower the rank card level",
+      "member": "sunset_sid",
+      "since": "2026-12-20T13:00:00Z"
+    }
+  ],
+  "squads": [
+    {
+      "game": "GTA Online",
+      "host": "desi_drift",
+      "joined": 2,
+      "size": 4
+    },
+    {
+      "game": "Valorant",
+      "host": "nitro_jay",
+      "joined": 3,
+      "size": 5
+    },
+    {
+      "game": "Minecraft",
+      "host": "pixelpani",
+      "joined": 1,
+      "size": 4
+    }
+  ],
+  "setups": [
+    {
+      "member": "desi_drift",
+      "type": "Gaming setup",
+      "votes": 14,
+      "rating": 4.8
+    },
+    {
+      "member": "neonkaku",
+      "type": "Office setup",
+      "votes": 9,
+      "rating": 4.5
+    },
+    {
+      "member": "vic",
+      "type": "Gaming setup",
+      "votes": 11,
+      "rating": 4.1
+    }
+  ]
+}

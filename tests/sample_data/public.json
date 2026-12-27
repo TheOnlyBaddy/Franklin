@@ -1,0 +1,131 @@
+{
+  "season": "gta-vi",
+  "estate": {
+    "members": 312,
+    "invite_url": null
+  },
+  "franklin": {
+    "online": true,
+    "uptime_seconds": 284400,
+    "records": {
+      "title": "Neon Highway",
+      "duration_seconds": 222,
+      "channel": "Grand Lounge",
+      "listeners": 3,
+      "queue": [
+        {
+          "title": "Palm Avenue",
+          "duration_seconds": 245
+        },
+        {
+          "title": "After the Rain",
+          "duration_seconds": 178
+        }
+      ]
+    }
+  },
+  "giveaways": [
+    {
+      "prize": "₹500 Steam gift card",
+      "entries": 46,
+      "winners": 1,
+      "ends_at": "2026-12-27T15:30:00Z"
+    },
+    {
+      "prize": "Discord Nitro, one month",
+      "entries": 18,
+      "winners": 2,
+      "ends_at": "2027-01-02T15:30:00Z"
+    }
+  ],
+  "events": [
+    {
+      "name": "Double XP",
+      "detail": "All day, every channel",
+      "starts_at": "2026-12-26T18:30:00Z"
+    },
+    {
+      "name": "New Year stage night",
+      "detail": "Live Stage",
+      "starts_at": "2026-12-31T16:30:00Z"
+    },
+    {
+      "name": "Trivia night",
+      "detail": "the lounge",
+      "starts_at": "2027-01-02T14:30:00Z"
+    }
+  ],
+  "polls": [
+    {
+      "question": "What should we play on Saturday?",
+      "options": [
+        {
+          "name": "GTA Online",
+          "votes": 18
+        },
+        {
+          "name": "Valorant",
+          "votes": 9
+        },
+        {
+          "name": "Minecraft",
+          "votes": 5
+        }
+      ]
+    }
+  ],
+  "squads": [
+    {
+      "game": "GTA Online",
+      "detail": "Heist finale, mic needed",
+      "joined": 2,
+      "size": 4
+    },
+    {
+      "game": "Valorant",
+      "detail": "Ranked, Gold and up",
+      "joined": 3,
+      "size": 5
+    },
+    {
+      "game": "Minecraft",
+      "detail": "New survival world",
+      "joined": 1,
+      "size": 4
+    }
+  ],
+  "news": [
+    {
+      "title": "GTA Online weekly update",
+      "text": "New bonuses and a podium car, posted in gta-news",
+      "posted_at": "2026-12-26T09:30:00Z"
+    },
+    {
+      "title": "Winter setup wars are open",
+      "text": "Post your setup in setup-wars before 5 January",
+      "posted_at": "2026-12-25T12:00:00Z"
+    },
+    {
+      "title": "Two new voice rooms",
+      "text": "After Hours and The Corner Table are open to everyone",
+      "posted_at": "2026-12-22T13:00:00Z"
+    }
+  ],
+  "setups": [
+    {
+      "type": "Gaming setup",
+      "rating": 4.8,
+      "votes": 14
+    },
+    {
+      "type": "Office setup",
+      "rating": 4.5,
+      "votes": 9
+    },
+    {
+      "type": "Potato setup",
+      "rating": 4.1,
+      "votes": 11
+    }
+  ]
+}

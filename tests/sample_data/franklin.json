@@ -1,0 +1,86 @@
+{
+  "online": true,
+  "latency_ms": 84,
+  "uptime_seconds": 284400,
+  "hosts": [
+    {
+      "name": "HomeDroid",
+      "role": "main",
+      "state": "active",
+      "seconds_this_month": 2080800,
+      "last_heartbeat": "2026-12-26T16:37:41Z"
+    },
+    {
+      "name": "Local machine",
+      "role": "backup",
+      "state": "standby",
+      "seconds_this_month": 964800,
+      "last_heartbeat": "2026-12-26T16:37:38Z"
+    }
+  ],
+  "stations": [
+    {
+      "name": "Radio Los Santos",
+      "frequency": "106.1",
+      "listeners": 4,
+      "connected": true,
+      "playing": true
+    },
+    {
+      "name": "Non-Stop-Pop FM",
+      "frequency": "100.7",
+      "listeners": 2,
+      "connected": true,
+      "playing": true
+    },
+    {
+      "name": "West Coast Classics",
+      "frequency": "95.6",
+      "listeners": 0,
+      "connected": true,
+      "playing": true
+    }
+  ],
+  "log": [
+    {
+      "at": "2026-12-26T16:37:41Z",
+      "text": "Heartbeat saved, homedroid is active"
+    },
+    {
+      "at": "2026-12-26T16:35:12Z",
+      "text": "Ticket opened by pixelpani"
+    },
+    {
+      "at": "2026-12-26T16:31:30Z",
+      "text": "News check finished, nothing new"
+    },
+    {
+      "at": "2026-12-26T16:28:03Z",
+      "text": "Radio Los Santos reconnected to voice"
+    },
+    {
+      "at": "2026-12-26T16:17:55Z",
+      "text": "XP decay pass finished, 0 members changed"
+    },
+    {
+      "at": "2026-12-26T16:10:18Z",
+      "text": "Giveaway entry added, 46 in total"
+    }
+  ],
+  "records": {
+    "title": "Neon Highway",
+    "duration_seconds": 222,
+    "channel": "Grand Lounge",
+    "listeners": 3,
+    "queue": [
+      {
+        "title": "Palm Avenue",
+        "duration_seconds": 245
+      },
+      {
+        "title": "After the Rain",
+        "duration_seconds": 178
+      }
+    ]
+  }
+}

@@ -10,7 +10,7 @@ from datetime import datetime, timezone, timedelta
 from collections import deque
 import discord
 from discord.ext import commands, tasks
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 
 import config
 from config import Channels
@@ -93,38 +93,53 @@ class AutoModCog(commands.Cog):
                     )
                 )
                 expired_bans = res.scalars().all()
-
-                for record in expired_bans:
-                    guild = self.bot.get_guild(record.guild_id)
-                    if guild:
-                        try:
-                            user = await self.bot.fetch_user(record.user_id)
-                            await guild.unban(user, reason=f"Auto-TempBan Expired (Original: {record.reason})")
-                            log.info(f"  🔓 TempBan Expired: Unbanned {user} ({user.id}) in {guild.name}")
-
-                            # Dispatch notice to incident log
-                            ch = guild.get_channel(CH_INCIDENT_LOGS)
-                            if ch:
-                                embed = discord.Embed(
-                                    title="🔓  TEMPORARY BAN EXPIRED",
-                                    description=(
-                                        f"**User:** {user.mention} (`{user.id}`)\n"
-                                        f"**Original Reason:** {record.reason}\n"
-                                        f"**Status:** Unbanned automatically by TempBan Scheduler"
-                                    ),
-                                    colour=0x2ECC71,
-                                    timestamp=datetime.utcnow(),
-                                )
-                                await ch.send(embed=embed)
-                        except Exception as e:
-                            log.error(f"Failed to unban user {record.user_id} in {guild.name}: {e}")
-
-                    record.active = False
-
-                if expired_bans:
-                    await session.commit()
         except Exception as e:
             log.error(f"Error in temp_ban_checker loop: {e}")
+            return
+
+        for record in expired_bans:
+            guild = self.bot.get_guild(record.guild_id)
+            if not guild:
+                continue
+            try:
+                await self._lift_temp_ban(guild, record)
+            except Exception as e:
+                log.error(f"Failed to unban user {record.user_id} in {guild.name}, trying again next round: {e}")
+
+    async def _lift_temp_ban(self, guild: discord.Guild, record: TempBanRecord) -> None:
+        """Unban one member. The row is switched off only when the ban is really gone."""
+        lifted = True
+        try:
+            await guild.unban(discord.Object(record.user_id), reason=f"Auto-TempBan Expired (Original: {record.reason})"[:512])
+        except discord.NotFound as e:
+            if e.code not in (10013, 10026):  # Unknown User, Unknown Ban
+                raise
+            lifted = False
+
+        async with await get_session() as session:
+            await session.execute(update(TempBanRecord).where(TempBanRecord.id == record.id).values(active=False))
+            await session.commit()
+        if not lifted:
+            return
+        log.info(f"  🔓 TempBan Expired: Unbanned {record.user_id} in {guild.name}")
+
+        # Dispatch notice to incident log
+        ch = guild.get_channel(CH_INCIDENT_LOGS)
+        if ch:
+            embed = discord.Embed(
+                title="🔓  TEMPORARY BAN EXPIRED",
+                description=(
+                    f"**User:** <@{record.user_id}> (`{record.user_id}`)\n"
+                    f"**Original Reason:** {record.reason}\n"
+                    f"**Status:** Unbanned automatically by TempBan Scheduler"
+                ),
+                colour=0x2ECC71,
+                timestamp=datetime.utcnow(),
+            )
+            try:
+                await ch.send(embed=embed)
+            except discord.HTTPException as e:
+                log.error(f"Failed to post the temp-ban notice for user {record.user_id}: {e}")
 
     @temp_ban_checker.before_loop
     async def before_temp_ban_checker(self):
@@ -392,20 +407,22 @@ class AutoModCog(commands.Cog):
             )
             warns_count = warn_res.scalar() or 0
 
+            # /tempban saves a "ban" with a duration, a permanent ban has none
+            is_temp_ban = (ModerationAction.action == "ban") & ModerationAction.duration.is_not(None)
             mod_res = await session.execute(
                 select(ModerationAction.action, func.count())
-                .where(ModerationAction.moderator_id == target.id)
+                .where(ModerationAction.moderator_id == target.id, ~is_temp_ban)
                 .group_by(ModerationAction.action)
             )
             mod_counts = {action: count for action, count in mod_res.all()}
 
             tb_res = await session.execute(
-                select(func.count()).select_from(TempBanRecord).where(TempBanRecord.moderator_id == target.id)
+                select(func.count()).select_from(ModerationAction).where(ModerationAction.moderator_id == target.id, is_temp_ban)
             )
             tempban_count = tb_res.scalar() or 0
 
             tkt_res = await session.execute(
-                select(func.count()).select_from(TicketRecord).where(TicketRecord.claimed_by_id == target.id)
+                select(func.count()).select_from(TicketRecord).where(TicketRecord.closed_by_id == target.id)
             )
             tickets_count = tkt_res.scalar() or 0
 

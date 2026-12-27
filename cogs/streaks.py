@@ -6,14 +6,17 @@
 #  /streakleaderboard — top streaks in the server
 # ============================================================
 
+import asyncio
 import logging
-from datetime import datetime, timezone, date
+import time
+from datetime import datetime, timedelta, timezone, date
 import discord
 import config
 from config import Channels, Roles
 from discord.ext import commands
-from sqlalchemy import select, text
+from sqlalchemy import select
 from database.db import get_session
+from database.models import UserStreak
 from utils.embeds import server_log
 
 log = logging.getLogger("architect.streaks")
@@ -30,6 +33,13 @@ STREAK_MULTIPLIERS = {
 
 DAILY_BONUS_XP = 50  # Bonus XP for first message of the day
 
+LOAD_RETRY_SECONDS = 60
+
+
+def today_in_india() -> date:
+    """One calendar for both hosts, whatever their own clocks are set to."""
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+
 
 class StreaksCog(commands.Cog):
 
@@ -37,6 +47,62 @@ class StreaksCog(commands.Cog):
         self.bot = bot
         # In-memory: {(guild_id, user_id): {"streak": int, "last_date": date, "today_claimed": bool}}
         self._streaks: dict[tuple, dict] = {}
+        self._loaded = False
+        self._next_load = 0.0  # time.monotonic() before which a failed load is not repeated
+        self._load_lock = asyncio.Lock()
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        # The other host may have counted days while this one was away.
+        self._loaded = False
+        await self._load()
+
+    async def _load(self) -> bool:
+        """Read the saved streaks. False: not possible right now, so nothing may be counted or saved."""
+        async with self._load_lock:
+            if self._loaded:
+                return True
+            if time.monotonic() < self._next_load:
+                return False
+            try:
+                async with await get_session() as session:
+                    rows = (await session.scalars(select(UserStreak).where(UserStreak.guild_id == config.GUILD_ID))).all()
+            except Exception as e:
+                self._next_load = time.monotonic() + LOAD_RETRY_SECONDS
+                log.error(f"Could not load streaks, trying again in {LOAD_RETRY_SECONDS}s: {e}")
+                return False
+
+            yesterday = today_in_india() - timedelta(days=1)
+            for row in rows:
+                last = date.fromisoformat(row.last_date_str) if row.last_date_str else None
+                known = self._streaks.get((row.guild_id, row.user_id))
+                if known and known["last_date"] and (not last or known["last_date"] > last):
+                    continue  # saving this one failed earlier, so memory is newer
+                self._streaks[(row.guild_id, row.user_id)] = {
+                    # A broken streak must not come back on the leaderboard after a restart.
+                    "streak": row.current_streak if last and last >= yesterday else 0,
+                    "last_date": last,
+                    "today_claimed": row.today_claimed,
+                }
+            self._loaded = True
+            return True
+
+    async def _save(self, guild_id: int, user_id: int, data: dict) -> None:
+        try:
+            async with await get_session() as session:
+                row = await session.scalar(
+                    select(UserStreak).where(UserStreak.guild_id == guild_id, UserStreak.user_id == user_id)
+                )
+                if not row:
+                    row = UserStreak(guild_id=guild_id, user_id=user_id, max_streak=0)
+                    session.add(row)
+                row.current_streak = data["streak"]
+                row.max_streak = max(row.max_streak, data["streak"])
+                row.last_date_str = data["last_date"].isoformat()
+                row.today_claimed = True
+                await session.commit()
+        except Exception as e:
+            log.error(f"Could not save the streak of user {user_id}: {e}")
 
     def _get_streak_data(self, guild_id: int, user_id: int) -> dict:
         key = (guild_id, user_id)
@@ -55,10 +121,11 @@ class StreaksCog(commands.Cog):
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot or not message.guild or message.guild.id != config.GUILD_ID:
             return
+        if not self._loaded and not await self._load():
+            return  # counted on their next message, once the saved streaks are known
 
-        key   = (message.guild.id, message.author.id)
         data  = self._get_streak_data(message.guild.id, message.author.id)
-        today = date.today()
+        today = today_in_india()
 
         # Already claimed today
         if data["today_claimed"] and data["last_date"] == today:
@@ -69,7 +136,7 @@ class StreaksCog(commands.Cog):
         if last is None:
             # First ever message
             data["streak"] = 1
-        elif last == today:
+        elif last >= today:
             # Already active today
             return
         elif (today - last).days == 1:
@@ -81,6 +148,7 @@ class StreaksCog(commands.Cog):
 
         data["last_date"]     = today
         data["today_claimed"] = True
+        await self._save(message.guild.id, message.author.id, data)
 
         streak     = data["streak"]
         multiplier = self._get_multiplier(streak)
@@ -134,12 +202,13 @@ class StreaksCog(commands.Cog):
         member: discord.Option(discord.Member, "Member to check (default: yourself)", required=False),
     ) -> None:
         await ctx.defer(ephemeral=False)
+        await self._load()
 
         target = member or ctx.author
         data   = self._get_streak_data(ctx.guild.id, target.id)
         streak = data["streak"]
         mult   = self._get_multiplier(streak)
-        today  = date.today()
+        today  = today_in_india()
         active_today = data["last_date"] == today
 
         embed = discord.Embed(
@@ -179,6 +248,7 @@ class StreaksCog(commands.Cog):
     @streak_group.command(name="leaderboard", description="Top streaks in the server.")
     async def streakleaderboard(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=False)
+        await self._load()
 
         guild_streaks = [
             (uid, data["streak"])

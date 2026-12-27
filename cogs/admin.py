@@ -1488,7 +1488,7 @@ class AdminCog(commands.Cog):
                     discord.SelectOption(
                         label="Local Host Machine",
                         value="local",
-                        description="Terminate Python bot process on local machine",
+                        description="Stop the bot instance running on the local machine",
                         emoji="💻",
                     ),
                 ]
@@ -1514,12 +1514,14 @@ class AdminCog(commands.Cog):
                 label = "HomeDroid (Primary)" if selected == "homedroid" else "Local Host Machine"
 
                 if selected == current_inst:
+                    website = " The website stays online." if self.cog.bot.web_running else ""
                     await interaction.followup.send(
-                        f"🛑 **Initiating {label} Shutdown...** Closing the active `{selected}` bot process.",
+                        f"🛑 **Stopping Franklin on {label}...** Franklin and the music bots are going offline.{website}",
                         ephemeral=True
                     )
                     self.view.stop()
                     await asyncio.sleep(1.5)
+                    self.cog.bot.stop_requested = True  # main.py then keeps the website running
                     await self.cog.bot.close()
                 else:
                     await interaction.followup.send(
@@ -1543,12 +1545,14 @@ class AdminCog(commands.Cog):
                 await interaction.response.send_message("❌ **Backend shutdown operation cancelled.**", ephemeral=True)
                 self.stop()
 
+        website_note = "The website stays online.\n\n" if self.bot.web_running else ""
         embed = discord.Embed(
             title="🛑  BACKEND PLATFORM SHUTDOWN CONTROL",
             description=(
                 "**Select the target hosting platform to stop:**\n\n"
-                "• **📱 HomeDroid (Primary)**: Gracefully shut down the HomeDroid bot process.\n"
-                "• **💻 Local (Host Machine)**: Gracefully terminate the local Python bot process.\n\n"
+                "• **📱 HomeDroid (Primary)**: Stop Franklin and the music bots on HomeDroid.\n"
+                "• **💻 Local (Host Machine)**: Stop Franklin and the music bots on the local machine.\n\n"
+                f"{website_note}"
                 "*Notice: Restricted exclusively to authorized server administrators. Visible ONLY to you.*"
             ),
             colour=0x95A5A6,
@@ -1590,7 +1594,7 @@ class AdminCog(commands.Cog):
                     discord.SelectOption(
                         label="Local Host Machine",
                         value="local",
-                        description="Launch / restart Python bot process on local machine",
+                        description="Check/start instructions for the local machine",
                         emoji="💻",
                     ),
                 ]
@@ -1611,23 +1615,23 @@ class AdminCog(commands.Cog):
                 selected = self.values[0]
                 await interaction.response.defer(ephemeral=True)
 
-                if selected == "local":
-                    try:
-                        import subprocess, sys
-                        subprocess.Popen([sys.executable, "main.py"], cwd=os.getcwd())
-                        await interaction.followup.send(
-                            "🚀 **Initiating Local Process Startup...** Spawned bot process instance on local host machine.",
-                            ephemeral=True
-                        )
-                    except Exception as e:
-                        await interaction.followup.send(f"❌ Failed to launch local process: {e}", ephemeral=True)
-                    self.view.stop()
-                else:
-                    await interaction.followup.send(
-                        "📱 **HomeDroid (Primary)** is managed directly from your HomeDroid dashboard — click **Start / Redeploy** there to bring it online.",
-                        ephemeral=True
+                # Franklin has to be running to answer this, so a new process started here would be a second copy.
+                from database.failover import get_instance_info
+                current_inst, _ = get_instance_info()
+                if selected == current_inst:
+                    answer = "ℹ️ Franklin is already running on this host, so there is nothing to start."
+                elif selected == "local":
+                    answer = (
+                        "💻 **Local Host Machine** has to be started on that machine. If a Franklin window is still open there, "
+                        "press **Ctrl+C** in it first, because after `/stop` it still runs the website. Then run `python main.py`."
                     )
-                    self.view.stop()
+                else:
+                    answer = (
+                        "📱 **HomeDroid (Primary)** is managed from your HomeDroid dashboard. Choose **Redeploy** there. "
+                        "After `/stop` the old process still runs the website, so **Start** alone may do nothing."
+                    )
+                await interaction.followup.send(answer, ephemeral=True)
+                self.view.stop()
 
         class StartPlatformView(discord.ui.View):
             def __init__(self, cog: "AdminCog"):
@@ -1648,7 +1652,7 @@ class AdminCog(commands.Cog):
             description=(
                 "**Select the target hosting platform to start:**\n\n"
                 "• **📱 HomeDroid (Primary)**: Start or redeploy Franklin from your HomeDroid dashboard.\n"
-                "• **💻 Local (Host Machine)**: Launch / restart the Python bot process on your local machine.\n\n"
+                "• **💻 Local (Host Machine)**: How to start Franklin on your local machine.\n\n"
                 "*Notice: Restricted exclusively to authorized server administrators. Visible ONLY to you.*"
             ),
             colour=0x2ECC71,

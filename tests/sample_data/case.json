@@ -1,0 +1,34 @@
+{
+  "id": "300000000000000001",
+  "name": "turbo_tara",
+  "joined_at": "2026-11-04T10:00:00Z",
+  "level": 6,
+  "messages": 312,
+  "strikes": 3,
+  "entries": [
+    {
+      "type": "Timeout",
+      "text": "Spam after two warnings, 1 hour",
+      "by": "mira",
+      "at": "2026-12-26T11:40:00Z"
+    },
+    {
+      "type": "Warning",
+      "text": "Same link posted in four channels",
+      "by": "mira",
+      "at": "2026-12-26T11:05:00Z"
+    },
+    {
+      "type": "Warning",
+      "text": "Spam in the lounge",
+      "by": "vic",
+      "at": "2026-12-19T09:20:00Z"
+    },
+    {
+      "type": "Note",
+      "text": "Says a friend was using the account",
+      "by": "vic",
+      "at": "2026-12-19T09:10:00Z"
+    }
+  ]
+}

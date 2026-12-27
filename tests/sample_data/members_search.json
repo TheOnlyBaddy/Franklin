@@ -1,0 +1,24 @@
+{
+  "results": [
+    {
+      "id": "300000000000000001",
+      "name": "turbo_tara",
+      "strikes": 3
+    },
+    {
+      "id": "300000000000000002",
+      "name": "ghostlane",
+      "strikes": 2
+    },
+    {
+      "id": "300000000000000003",
+      "name": "nitro_jay",
+      "strikes": 1
+    },
+    {
+      "id": "300000000000000004",
+      "name": "lofi_ranger",
+      "strikes": 0
+    }
+  ]
+}
