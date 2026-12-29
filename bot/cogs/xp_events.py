@@ -7,7 +7,7 @@
 # ============================================================
 
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, time, timezone, timedelta
 import discord
 from config import Channels, Roles
 from discord.ext import commands, tasks
@@ -65,6 +65,7 @@ class XPEventsCog(commands.Cog):
     @tasks.loop(minutes=VOICE_XP_INTERVAL)
     async def voice_xp_loop(self):
         """Award XP to members currently in voice channels."""
+        from cogs.leveling import level_from_xp  # leveling.py imports this file
         global xp_multiplier, multiplier_end
 
         now = datetime.now(timezone.utc)
@@ -83,30 +84,39 @@ class XPEventsCog(commands.Cog):
 
                     xp = int(VOICE_XP_PER_MINUTE * VOICE_XP_INTERVAL * xp_multiplier)
 
-                    async with await get_session() as session:
-                        result = await session.execute(
-                            select(MemberXP).where(
-                                MemberXP.guild_id == guild.id,
-                                MemberXP.user_id == member.id,
+                    try:
+                        async with await get_session() as session:
+                            result = await session.execute(
+                                select(MemberXP).where(
+                                    MemberXP.guild_id == guild.id,
+                                    MemberXP.user_id == member.id,
+                                )
                             )
-                        )
-                        record = result.scalar_one_or_none()
+                            record = result.scalar_one_or_none()
 
-                        if record is None:
-                            record = MemberXP(
-                                guild_id=guild.id,
-                                user_id=member.id,
-                                total_xp=0,
-                                current_level=0,
-                                messages_sent=0,
-                                last_xp_at=datetime.utcnow(),
-                                joined_at=datetime.utcnow(),
-                            )
-                            session.add(record)
+                            if record is None:
+                                record = MemberXP(
+                                    guild_id=guild.id,
+                                    user_id=member.id,
+                                    total_xp=0,
+                                    current_level=0,
+                                    messages_sent=0,
+                                    last_xp_at=datetime.utcnow(),
+                                    joined_at=datetime.utcnow(),
+                                )
+                                session.add(record)
 
-                        record.total_xp += xp
-                        record.last_xp_at = datetime.utcnow()
-                        await session.commit()
+                            record.total_xp += xp
+                            record.last_xp_at = datetime.utcnow()
+                            old_level, record.current_level = record.current_level, level_from_xp(record.total_xp)
+                            new_level = record.current_level
+                            await session.commit()
+
+                        leveling = self.bot.get_cog("LevelingCog")
+                        if leveling and new_level > old_level:
+                            await leveling._handle_level_up(member, guild, new_level, old_level=old_level)
+                    except Exception as e:  # an error that leaves this function stops the timer until Franklin restarts
+                        log.error(f"Could not save the voice XP of {member}: {e}")
 
     @voice_xp_loop.before_loop
     async def before_voice_xp(self):
@@ -114,35 +124,35 @@ class XPEventsCog(commands.Cog):
 
     # ── XP Decay Loop ─────────────────────────────────────────
 
-    @tasks.loop(hours=24)
+    @tasks.loop(time=time(3, tzinfo=timezone.utc))
     async def decay_loop(self):
         """
         Daily check — members inactive for 30+ days lose 2% XP.
         Only affects members above Level 5.
         """
-        now = datetime.now(timezone.utc)
-        if now.hour != 3:  # Run at 3:00 UTC
-            return
-
         cutoff = datetime.utcnow() - timedelta(days=DECAY_INACTIVE_DAYS)
 
         for guild in self.bot.guilds:
-            async with await get_session() as session:
-                result = await session.execute(
-                    select(MemberXP).where(
-                        MemberXP.guild_id == guild.id,
-                        MemberXP.last_xp_at < cutoff,
-                        MemberXP.current_level > DECAY_MIN_LEVEL,
+            try:
+                async with await get_session() as session:
+                    result = await session.execute(
+                        select(MemberXP).where(
+                            MemberXP.guild_id == guild.id,
+                            MemberXP.last_xp_at < cutoff,
+                            MemberXP.current_level > DECAY_MIN_LEVEL,
+                        )
                     )
-                )
-                inactive = result.scalars().all()
+                    inactive = result.scalars().all()
 
-                for record in inactive:
-                    decay = int(record.total_xp * DECAY_PERCENT)
-                    record.total_xp = max(0, record.total_xp - decay)
-                    log.debug(f"XP decay: {record.user_id} lost {decay} XP")
+                    for record in inactive:
+                        decay = int(record.total_xp * DECAY_PERCENT)
+                        record.total_xp = max(0, record.total_xp - decay)
+                        log.debug(f"XP decay: {record.user_id} lost {decay} XP")
 
-                await session.commit()
+                    await session.commit()
+            except Exception as e:
+                log.error(f"XP decay failed in {guild.name}: {e}")
+                continue
 
             if inactive:
                 log.info(f"XP decay applied to {len(inactive)} inactive members in {guild.name}")

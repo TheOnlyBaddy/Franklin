@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import discord
-from datetime import datetime
+from datetime import datetime, timezone
 import config
 from config import Colours, EMBED_FOOTER, EMBED_FOOTER_ICON
 
@@ -228,7 +228,7 @@ def welcome(member: discord.Member) -> discord.Embed:
     state = compute_onboarding_state(member)
     guild = member.guild
 
-    joined_ts = int(member.joined_at.timestamp()) if member.joined_at else int(datetime.utcnow().timestamp())
+    joined_ts = int(member.joined_at.timestamp()) if member.joined_at else int(datetime.now(timezone.utc).timestamp())
 
     verify_ch = guild.get_channel(config.Channels.VERIFY) if guild else None
     verify_mention = verify_ch.mention if verify_ch else "**#verify**"
@@ -508,24 +508,6 @@ def mod_action(
 
 
 # ── YouTube / Spotlight ───────────────────────────────────────
-
-def youtube_post(
-    channel_name: str,
-    video_title: str,
-    video_url: str,
-    thumbnail_url: str,
-    channel_icon: str = "",
-) -> discord.Embed:
-    """New YouTube upload embed — posted to #spotlight."""
-    e = _base(Colours.DANGER)  # YouTube red
-    e.title = f"🎬  New Upload — {channel_name}"
-    e.description = f"**[{video_title}]({video_url})**"
-    if thumbnail_url:
-        e.set_image(url=thumbnail_url)
-    if channel_icon:
-        e.set_author(name=channel_name, icon_url=channel_icon)
-    return e
-
 
 # ── Server Log ────────────────────────────────────────────────
 

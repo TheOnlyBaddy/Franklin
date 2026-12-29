@@ -122,7 +122,7 @@ class LoggingCog(commands.Cog):
             try:
                 invites = await guild.invites()
                 self._invite_cache[guild.id] = {inv.code: inv.uses for inv in invites}
-            except discord.Forbidden:
+            except discord.HTTPException:
                 log.warning(f"Cannot fetch invites for {guild.name} — missing permissions.")
         log.info("Invite cache populated.")
 
@@ -376,7 +376,7 @@ class LoggingCog(commands.Cog):
         guild = member.guild
         try:
             current_invites = await guild.invites()
-        except discord.Forbidden:
+        except discord.HTTPException:
             return
 
         cache = self._invite_cache.get(guild.id, {})
@@ -427,7 +427,7 @@ class LoggingCog(commands.Cog):
                 try:
                     await after.add_roles(patron_role, reason="Automated: Member boosted the server, auto-assigning Patron role")
                     log.info(f"Auto-assigned custom Patron role to booster {after}")
-                except discord.Forbidden:
+                except discord.HTTPException:
                     log.error(f"Missing permissions to auto-assign custom Patron role to {after}")
 
             # 2. Post dynamic, gorgeous praise and thank you in #🚀・server-boosts!

@@ -61,6 +61,7 @@ async def safe_purge_channel(channel: discord.abc.Messageable) -> int:
     purged_total = 0
     now = datetime.now(timezone.utc)
     two_weeks_ago = now - timedelta(days=14)
+    tried: set[int] = set()
 
     while True:
         try:
@@ -73,6 +74,11 @@ async def safe_purge_channel(channel: discord.abc.Messageable) -> int:
         if not batch:
             # Channel is fully empty!
             break
+
+        if all(msg.id in tried for msg in batch):
+            log.warning(f"Discord refuses to delete {len(batch)} messages in {getattr(channel, 'name', channel)}, leaving them")
+            break
+        tried.update(msg.id for msg in batch)
 
         to_bulk = []
         to_individual = []

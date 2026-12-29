@@ -66,6 +66,7 @@ def determine_permission_level(cmd) -> str:
             return "Administrator Only"
         if perm.manage_roles or perm.manage_guild or perm.kick_members or perm.ban_members:
             return "Staff / Moderator"
+        return "Staff Only"
 
     if "admin" in cmd_name or "shutdown" in cmd_name or "sync" in cmd_name or "purge" in cmd_name or "stop" in cmd_name:
         return "Staff Only"

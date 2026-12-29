@@ -134,6 +134,10 @@ class Host:
                     if getattr(self, "bot", None) and self.bot.web_running and await lock():
                         break
                     await asyncio.sleep(0.05)
+                for _ in range(60):  # the lock is taken a moment before the bots start
+                    if "Started heartbeat loop" in LOGS.getvalue()[self.mark:]:
+                        break
+                    await asyncio.sleep(0.05)
                 await asyncio.wait_for(scenario(self), 40)
             except Exception:
                 signal.raise_signal(signal.SIGINT)  # a failed check must not leave main() waiting
@@ -188,7 +192,7 @@ async def use_menu(command, bot, choice):
         await command.callback(NS(bot=bot), NS(author=person, respond=respond))
         menu = next(item for item in shown["view"].children if isinstance(item, discord.ui.Select))
         with patch.object(type(menu), "values", [choice]):
-            await menu.callback(NS(user=person, response=NS(defer=nothing), followup=NS(send=send)))
+            await menu.callback(NS(user=person, response=NS(edit_message=nothing), followup=NS(send=send)))
     return said[0]
 
 

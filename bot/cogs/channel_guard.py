@@ -148,6 +148,10 @@ class ChannelGuardCog(commands.Cog):
                 matched_prefix = prefix
                 break
 
+        # "-" also starts lists and negative numbers; a Pokémon command is one line that starts with a word
+        if matched_prefix == "-" and not re.fullmatch(r"-[a-z].*", content, re.IGNORECASE):
+            return
+
         if not matched_prefix:
             return
 
@@ -185,7 +189,7 @@ class ChannelGuardCog(commands.Cog):
         if not is_correct_channel:
             self.blocked_count += 1
             log.warning(
-                f"  🚫  Command Guard   : Misplaced command '{content[:30]}' by @{message.author} in #{message.channel.name} ── Restricted to {display_name}"
+                f"  🚫  Command Guard   : Misplaced command by @{message.author} in #{message.channel.name} ── Restricted to {display_name}"
             )
 
             # Auto-delete misplaced command text from general channel

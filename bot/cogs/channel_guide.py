@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 import config
-from config import Channels, Roles, Colours
+from config import Channels, Roles, Colours, YouTube
 from utils.checks import is_staff, check_is_staff, check_is_dot_role, is_dot_role
 from cogs.auto_poster import MANAGED_CHANNELS
 
@@ -970,57 +970,6 @@ def build_channel_intro_embed(guild: discord.Guild, channel: discord.abc.GuildCh
 
 
 # ── Interactive UI Components ───────────────────────────────
-
-class ChannelDirectoryDropdown(discord.ui.Select):
-
-    def __init__(self, guild: discord.Guild):
-        options = [
-            discord.SelectOption(
-                label="Master Overview",
-                value="master",
-                description="Return to the main estate welcome overview",
-                emoji="🏰",
-                default=True,
-            )
-        ]
-        for key, cat in CATEGORIES.items():
-            options.append(
-                discord.SelectOption(
-                    label=cat["title"][:100],
-                    value=key,
-                    description=cat["description"][:100],
-                    emoji=cat["emoji"],
-                )
-            )
-
-        super().__init__(
-            placeholder="Select an Estate Wing / Category to inspect...",
-            min_values=1,
-            max_values=1,
-            options=options,
-        )
-        self.guild = guild
-
-    async def callback(self, interaction: discord.Interaction):
-        selected = self.values[0]
-        # Update defaults
-        for opt in self.options:
-            opt.default = (opt.value == selected)
-
-        if selected == "master":
-            embed = build_master_welcome_embed(self.guild)
-        else:
-            embed = build_category_embed(self.guild, selected)
-
-        await interaction.response.edit_message(embed=embed, view=self.view)
-
-
-class ChannelDirectoryView(discord.ui.View):
-
-    def __init__(self, guild: discord.Guild):
-        super().__init__(timeout=600)
-        self.add_item(ChannelDirectoryDropdown(guild))
-
 
 # ── Slash Command Cog ───────────────────────────────────────
 

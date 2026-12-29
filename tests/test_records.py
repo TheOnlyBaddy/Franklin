@@ -198,9 +198,12 @@ async def test_button_entries_count():
     assert json.loads(row.entrant_ids_json) == [20, 21] and sorted(json.loads(row.winner_ids_json)) == [20, 21]
     assert "already ended" in await enter(estate, view, message, changed_mind)
 
-    # A reroll replaces the winners and also knows the button entries.
+    # A reroll replaces the winners, never picks the last one again and also knows the button entries.
     message.reactions = []
     estate.members.pop(21)
+    async with await db.get_session() as session:
+        await session.execute(update(GiveawayData).values(winner_ids_json="[21]"))
+        await session.commit()
     await cog._trigger_reroll_from_ui(estate.press(button_only, message), message, "Nitro", 1)
     assert json.loads((await rows(GiveawayData))[0].winner_ids_json) == [20]
 
@@ -237,14 +240,15 @@ async def test_giveaways_survive_restart():
     await asyncio.gather(cog.on_ready(), cog.on_ready())
     await cog.on_ready()
     # Registered once each, and per message, because the button IDs are the same everywhere.
-    assert sorted(c.kwargs["message_id"] for c in bot.add_view.call_args_list) == sorted([message.id, late.id])
+    # (The one without a message is the reroll button of ended giveaways.)
+    assert sorted(c.kwargs["message_id"] for c in bot.add_view.call_args_list if c.kwargs) == sorted([message.id, late.id])
     assert cog._active[message.id]["sponsor"] == "<@10>"
     await asyncio.sleep(0.2)
     status = {r.message_id: r.status for r in await rows(GiveawayData)}
     assert status == {message.id: "ACTIVE", late.id: "CONCLUDED"}, status
     assert len(estate.announcements()) == 1
 
-    new_view = next(c.args[0] for c in bot.add_view.call_args_list if c.kwargs["message_id"] == message.id)
+    new_view = next(c.args[0] for c in bot.add_view.call_args_list if c.kwargs.get("message_id") == message.id)
     assert "You have entered" in await enter(estate, new_view, message, estate.member(21))
     await asyncio.sleep(0.8)
     assert {r.status for r in await rows(GiveawayData)} == {"CONCLUDED"}

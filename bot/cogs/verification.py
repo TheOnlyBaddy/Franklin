@@ -81,14 +81,14 @@ class VerifyButton(discord.ui.View):
         if stranger and stranger in member.roles:
             try:
                 await member.remove_roles(stranger, reason="Verified — removing holding role")
-            except discord.Forbidden:
+            except discord.HTTPException:
                 log.error(f"Could not remove The Stranger from {member}")
 
         # Assign The Gentlemen role
         if gentlemen:
             try:
                 await member.add_roles(gentlemen, reason="Verified — full access granted")
-            except discord.Forbidden:
+            except discord.HTTPException:
                 await interaction.followup.send(
                     "❌ Could not assign your role. Please contact staff.",
                     ephemeral=True,
@@ -211,7 +211,7 @@ class VerificationCog(commands.Cog):
                 try:
                     await member.add_roles(butler_role, reason="Automated: Bot joined, assigning Bot/Butler role")
                     log.info(f"🤖 [BOT JOIN] @{member.name} ({member.id}) — Assigned {butler_role.name} role")
-                except discord.Forbidden:
+                except discord.HTTPException:
                     log.error(f"Could not assign {butler_role.name} role to bot {member} — check permissions and role hierarchy")
             else:
                 log.info(f"No Bot or Butler role found in guild {guild.name} to assign to bot {member} — skipping bot role auto-assignment.")
@@ -226,7 +226,7 @@ class VerificationCog(commands.Cog):
         try:
             await member.add_roles(stranger, reason="New member — pending verification")
             log.info(f"👤 [MEMBER JOIN] @{member.name} ({member.id}) — Assigned holding role 'The Stranger' (Pending Verification)")
-        except discord.Forbidden:
+        except discord.HTTPException:
             log.error(f"Could not assign The Stranger to {member} — check role hierarchy")
 
     @discord.slash_command(

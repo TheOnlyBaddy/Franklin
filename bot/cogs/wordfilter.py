@@ -4,6 +4,7 @@
 #  Survives bot restarts
 # ============================================================
 
+import asyncio
 import logging
 import re
 from datetime import datetime
@@ -39,6 +40,15 @@ class WordFilterCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self) -> None:
         """Load word filter and exempt channels from DB into memory cache."""
+        while True:
+            try:
+                await self._load()
+                return
+            except Exception as e:
+                log.error(f"Could not load the word filter, trying again in 60s: {e}")
+                await asyncio.sleep(60)
+
+    async def _load(self) -> None:
         async with await get_session() as session:
             # Load words
             words_result = await session.execute(select(FilteredWord))
@@ -140,7 +150,7 @@ class WordFilterCog(commands.Cog):
     async def addword(
         self,
         ctx: discord.ApplicationContext,
-        word: discord.Option(str, "Word to ban", required=True),
+        word: discord.Option(str, "Word to ban", required=True, max_length=100),
     ) -> None:
         await ctx.defer(ephemeral=True)
         word_clean = word.lower().strip()
@@ -177,7 +187,7 @@ class WordFilterCog(commands.Cog):
     async def removeword(
         self,
         ctx: discord.ApplicationContext,
-        word: discord.Option(str, "Word to remove", required=True),
+        word: discord.Option(str, "Word to remove", required=True, max_length=100),
     ) -> None:
         await ctx.defer(ephemeral=True)
         word_clean = word.lower().strip()

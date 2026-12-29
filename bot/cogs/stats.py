@@ -11,11 +11,12 @@ import discord
 import config
 from discord.ext import commands, tasks
 from sqlalchemy import select, func
-from database.db import get_session
+from database.db import database_now, get_session
 from database.models import MemberXP, Warning, HostTelemetry
 
 from cogs.leveling import xp_progress, role_for_level as leveling_role_for_level
 import database.failover as failover
+from utils.checks import check_is_staff
 from radio.manager import get_radio_bot_by_channel
 from cogs.music import get_franklin_records_player
 
@@ -132,7 +133,7 @@ async def fetch_telemetry_snapshot(bot: discord.Bot, session) -> TelemetrySnapsh
     radio_icon = "🟢" if radio_online == total_radio else "🟡" if radio_online > 0 else "🔴"
 
     # 6. Failover
-    next_node, next_display, next_priority, _, is_standby_online = failover.get_next_failover_node(instance_name, all_hosts)
+    next_node, next_display, next_priority, _, is_standby_online = failover.get_next_failover_node(instance_name, all_hosts, await database_now(session))
     if next_node and is_standby_online:
         standby_str = "🟢 Armed & Ready"
         cloud_nodes_str = "🟢 Online"
@@ -244,17 +245,17 @@ def build_operations_center_embed(snapshot: TelemetrySnapshot, bot: discord.Bot)
     return embed
 
 
-async def build_status_embed(bot: discord.Bot, session) -> discord.Embed:
-    """Backward-compatible adapter constructing the operations center embed."""
-    snapshot = await fetch_telemetry_snapshot(bot, session)
-    return build_operations_center_embed(snapshot, bot)
-
-
 class OperationsCenterView(discord.ui.View):
     """Persistent interactive control view for the Bot Operations Center dashboard."""
     def __init__(self, bot: discord.Bot):
         super().__init__(timeout=None)
         self.bot = bot
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if check_is_staff(interaction.user):
+            return True
+        await interaction.response.send_message("❌ Only staff can use the Operations Center buttons.", ephemeral=True)
+        return False
 
     @discord.ui.button(label="🔄 Refresh", style=discord.ButtonStyle.secondary, custom_id="ops_refresh_btn", row=0)
     async def refresh_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
@@ -344,7 +345,6 @@ class OperationsCenterView(discord.ui.View):
     async def failover_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         instance_name, priority = failover.get_instance_info()
-        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
 
         embed = discord.Embed(
             title="🛡️  CLUSTER FAILOVER & REDUNDANCY MATRIX",
@@ -357,6 +357,7 @@ class OperationsCenterView(discord.ui.View):
             async with await get_session() as session:
                 h_res = await session.execute(select(HostTelemetry))
                 all_hosts = {h.instance_name: h for h in h_res.scalars().all()}
+                now_utc = await database_now(session)
 
             nodes_text = []
             for node in failover.FAILOVER_SEQUENCE:
@@ -427,6 +428,10 @@ class StatsCog(commands.Cog):
 
     def cog_unload(self):
         self.live_status_updater.cancel()
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        self.bot.add_view(OperationsCenterView(self.bot))  # cards from before a restart keep working
 
     @discord.slash_command(name="stats", description="View your personal stats card.")
     async def stats(

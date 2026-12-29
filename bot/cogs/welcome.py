@@ -2,6 +2,8 @@
 #  THE ARCHITECT BOT — cogs/welcome.py
 # ============================================================
 import logging
+from datetime import datetime
+
 import discord
 import config
 from discord.ext import commands
@@ -302,7 +304,7 @@ class WelcomeCog(commands.Cog):
         embed = welcome_dm_embed(member)
         try:
             await member.send(embed=embed)
-        except discord.Forbidden:
+        except discord.HTTPException:
             pass
 
 

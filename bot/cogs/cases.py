@@ -43,7 +43,7 @@ class CasesCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to add a note to", required=True),
-        note: discord.Option(str, "The note content", required=True),
+        note: discord.Option(str, "The note content", required=True, max_length=1000),
     ) -> None:
         await ctx.defer(ephemeral=True)
         if member.bot:
@@ -174,7 +174,7 @@ class CasesCog(commands.Cog):
             for i, w in enumerate(warns, 1):
                 mod = ctx.guild.get_member(w.moderator_id)
                 mod_name = mod.mention if mod else f"Unknown (`{w.moderator_id}`)"
-                warn_lines.append(f"**Strike {i}** | <t:{int(w.created_at.timestamp())}:d> | By {mod_name}\n└ *{w.reason}*")
+                warn_lines.append(f"**Strike {i}** | <t:{int(w.created_at.replace(tzinfo=timezone.utc).timestamp())}:d> | By {mod_name}\n└ *{w.reason}*")
             embed.add_field(name=f"⚠️  Warnings ({len(warns)} of 5)", value="\n".join(warn_lines), inline=False)
         else:
             embed.add_field(name="⚠️  Warnings (0 of 5)", value="*No warnings on record.*", inline=False)
@@ -186,7 +186,7 @@ class CasesCog(commands.Cog):
                 mod = ctx.guild.get_member(act.moderator_id)
                 mod_name = mod.mention if mod else f"Unknown (`{act.moderator_id}`)"
                 duration_str = f" ({act.duration})" if act.duration else ""
-                action_lines.append(f"• **{act.action.upper()}{duration_str}** | <t:{int(act.created_at.timestamp())}:d> | By {mod_name}\n  └ *Reason: {act.reason or 'No reason provided.'}*")
+                action_lines.append(f"• **{act.action.upper()}{duration_str}** | <t:{int(act.created_at.replace(tzinfo=timezone.utc).timestamp())}:d> | By {mod_name}\n  └ *Reason: {act.reason or 'No reason provided.'}*")
             embed.add_field(name=f"🛡️  Moderation Actions ({len(actions)})", value="\n".join(action_lines), inline=False)
         else:
             embed.add_field(name="🛡️  Moderation Actions", value="*No actions on record.*", inline=False)
@@ -197,7 +197,7 @@ class CasesCog(commands.Cog):
             for n in notes:
                 mod = ctx.guild.get_member(n.moderator_id)
                 mod_name = mod.mention if mod else f"Unknown (`{n.moderator_id}`)"
-                note_lines.append(f"• <t:{int(n.created_at.timestamp())}:d> | By {mod_name}\n  └ *{n.note}*")
+                note_lines.append(f"• <t:{int(n.created_at.replace(tzinfo=timezone.utc).timestamp())}:d> | By {mod_name}\n  └ *{n.note}*")
             embed.add_field(name=f"📌  Staff Notes ({len(notes)})", value="\n".join(note_lines), inline=False)
         else:
             embed.add_field(name="📌  Staff Notes", value="*No notes on record.*", inline=False)
@@ -224,7 +224,7 @@ class CasesCog(commands.Cog):
             try:
                 # Delete the message
                 await message.delete()
-            except discord.Forbidden:
+            except discord.HTTPException:
                 log.warning(f"Could not delete message for mass mention: {message.id} due to missing permissions.")
 
             # Apply timeout (mute) for 10 minutes

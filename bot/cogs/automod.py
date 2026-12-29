@@ -18,32 +18,23 @@ from database.db import get_session
 from database.models import (
     AutoModConfig, TempBanRecord, Warning, ModerationAction, TicketRecord
 )
-from utils.checks import is_staff, is_moderator, is_godfather, check_is_staff
+from utils.checks import is_staff, is_moderator, is_godfather, check_is_staff, deny_if_outranked
 from utils.embeds import permission_denied_embed
 
 log = logging.getLogger("architect.automod")
 
 CH_INCIDENT_LOGS = Channels.INCIDENT_LOGS
 
-# Regex for zalgo / combining unicode noise & zero-width characters
-ZALGO_REGEX = re.compile(r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f\u200b-\u200f\u202a-\u202e]")
+# Who may use /shadowmute, and who can read the isolation channel
+ISOLATION_ROLES = {"The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "Architect", "Dot"}
 
-
-def parse_duration(duration_str: str) -> timedelta | None:
-    """Parse time string like 10m, 2h, 7d into timedelta."""
-    unit = duration_str[-1].lower()
-    try:
-        val = int(duration_str[:-1])
-    except ValueError:
-        return None
-
-    if unit == "m":
-        return timedelta(minutes=val)
-    elif unit == "h":
-        return timedelta(hours=val)
-    elif unit == "d":
-        return timedelta(days=val)
-    return None
+# Three or more accents on one letter, an invisible character inside a Latin word, or reversed text.
+# One or two accents, and joiners in emoji, Hindi, Persian or Hebrew, are normal writing.
+ZALGO_REGEX = re.compile(
+    r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20dc\ufe20-\ufe2f]{3}"
+    r"|(?<=[A-Za-z0-9])[\u200b-\u200f]+(?=[A-Za-z0-9])"
+    r"|[\u202d\u202e]"
+)
 
 
 class AutoModCog(commands.Cog):
@@ -186,7 +177,7 @@ class AutoModCog(commands.Cog):
                             and message.author.id != message.guild.owner_id
                         )
                         if can_timeout:
-                            await message.author.timeout(until=timedelta(minutes=15), reason=f"AutoMod: Mention Spam ({total_mentions} mentions)")
+                            await message.author.timeout_for(timedelta(minutes=15), reason=f"AutoMod: Mention Spam ({total_mentions} mentions)")
                     log.warning(f"AutoMod Mention Spam: {message.author} deleted in #{message.channel.name}")
 
                     ch = message.guild.get_channel(CH_INCIDENT_LOGS)
@@ -257,7 +248,7 @@ class AutoModCog(commands.Cog):
                             and message.author.id != message.guild.owner_id
                         )
                         if can_timeout:
-                            await message.author.timeout(until=timedelta(minutes=30), reason="AutoMod: Repeated Text Spam")
+                            await message.author.timeout_for(timedelta(minutes=30), reason="AutoMod: Repeated Text Spam")
                     log.warning(f"AutoMod Repeat Spam: {message.author} deleted in #{message.channel.name}")
 
                     ch = message.guild.get_channel(CH_INCIDENT_LOGS)
@@ -446,6 +437,10 @@ class AutoModCog(commands.Cog):
 
     # ── /shadowmute & /unshadowmute Commands ───────────────────
 
+    @staticmethod
+    def _may_isolate(ctx: discord.ApplicationContext) -> bool:
+        return ctx.author.id == ctx.guild.owner_id or any(r.name in ISOLATION_ROLES for r in ctx.author.roles)
+
     @discord.slash_command(
         name="shadowmute",
         description="Isolate a member from public text channels for private staff review. Staff only.",
@@ -455,17 +450,19 @@ class AutoModCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to isolate", required=True),
-        reason: discord.Option(str, "Reason for isolation", required=False, default="Shadowmute isolation"),
+        reason: discord.Option(str, "Reason for isolation", required=False, default="Shadowmute isolation", max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        if not any(r.name in {"The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Dot"} for r in ctx.author.roles):
+        if not self._may_isolate(ctx):
             await ctx.respond("❌ Command restricted to staff.", ephemeral=True)
+            return
+        if await deny_if_outranked(ctx, member, "shadowmute"):
             return
 
         # 1. Timeout member in Discord
         try:
-            await member.timeout(until=timedelta(days=1), reason=f"Shadowmute by {ctx.author}: {reason}")
+            await member.timeout_for(timedelta(days=1), reason=f"Shadowmute by {ctx.author}: {reason}")
         except Exception as e:
             log.warning(f"Could not timeout member during shadowmute: {e}")
 
@@ -482,7 +479,7 @@ class AutoModCog(commands.Cog):
             }
             # Give staff roles read access
             for r in ctx.guild.roles:
-                if r.name in {"The Godfather", "The Underboss", "The Consigliere", "Architect", "Lawyer", "Dot"}:
+                if r.name in ISOLATION_ROLES:
                     overwrites[r] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
 
             try:
@@ -534,6 +531,10 @@ class AutoModCog(commands.Cog):
         member: discord.Option(discord.Member, "Member to un-isolate", required=True),
     ) -> None:
         await ctx.defer(ephemeral=True)
+
+        if not self._may_isolate(ctx):
+            await ctx.respond("❌ Command restricted to staff.", ephemeral=True)
+            return
 
         try:
             await member.remove_timeout(reason=f"Unshadowmute by {ctx.author}")

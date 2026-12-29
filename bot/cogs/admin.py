@@ -21,6 +21,7 @@ import logging
 import os
 import platform
 import re
+import time
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -29,7 +30,8 @@ import discord
 import config
 
 
-from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather, is_bot_role, is_dot_role, check_is_dot_role
+from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather, is_bot_role, is_dot_role, check_is_dot_role, deny_if_outranked
+from utils.locks import lock_channels, unlock_channel
 
 
 def auto_resolve_mentions(
@@ -110,7 +112,6 @@ def auto_resolve_mentions(
     return resolved_text, extracted
 from config import Channels, Roles
 from discord.ext import commands
-from utils.checks import is_staff, is_moderator, is_godfather, check_is_godfather
 from utils.embeds import success, error, info, server_log
 from database.db import get_session
 from database.models import MemberXP, Warning
@@ -217,7 +218,7 @@ def build_announcement_preview_embed(config_data: AnnouncementConfig, guild: dis
     desc_text = config_data.content if config_data.content else "*No content set yet. Click '📝 Edit Content' below to enter announcement text.*"
 
     embed = discord.Embed(
-        title=f"📣  {title_text}",
+        title=f"📣  {title_text}"[:256],
         description=desc_text,
         colour=0xC9A84C,
         timestamp=datetime.now(timezone.utc),
@@ -314,6 +315,10 @@ class PublishAnnouncementFormModal(discord.ui.Modal):
             elif isinstance(obj, discord.Member) and obj.mention not in self.setup_view.config_data.extra_member_pings:
                 self.setup_view.config_data.extra_member_pings.append(obj.mention)
 
+        if image_url and not image_url.startswith(("https://", "http://")):
+            self.setup_view.config_data.image_url = None
+            await interaction.response.send_message("❌ The picture must be a web address that starts with `https://`. Press the button again, the rest of your text is still there.", ephemeral=True)
+            return
         await interaction.response.defer(ephemeral=True)
         await self.setup_view.execute_publish(interaction)
 
@@ -389,27 +394,6 @@ class AnnouncementSetupView(discord.ui.View):
     async def _on_btn_publish(self, interaction: discord.Interaction):
         modal = PublishAnnouncementFormModal(setup_view=self)
         await interaction.response.send_modal(modal)
-
-    async def update_view(self, interaction: discord.Interaction):
-        embed = build_announcement_preview_embed(self.config_data, interaction.guild)
-        pings_str = get_announcement_ping_role(
-            interaction.guild,
-            extra_roles=self.config_data.extra_roles,
-            extra_member_pings=self.config_data.extra_member_pings,
-        ) or "@Announcements"
-        target_ch_str = self.config_data.target_channel.mention if self.config_data.target_channel else "#announcements"
-
-        header_text = (
-            "📢 **ANNOUNCEMENT CONTROL CENTER**\n"
-            "*Review your server announcement before publishing*\n\n"
-            f"**Target Channel:** {target_ch_str}\n"
-            f"**Target Pings:** {pings_str}"
-        )
-
-        if interaction.response.is_done():
-            await interaction.followup.edit_message(message_id=interaction.message.id, content=header_text, embed=embed, view=self)
-        else:
-            await interaction.response.edit_message(content=header_text, embed=embed, view=self)
 
     async def execute_publish(self, interaction: discord.Interaction):
         target = self.config_data.target_channel or get_default_announcement_channel(interaction.guild) or interaction.channel
@@ -985,16 +969,17 @@ class AdminCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         channel: discord.Option(discord.TextChannel, "Channel to lock (default: current)", required=False),
-        reason: discord.Option(str, "Reason for lock", required=False, default="No reason provided"),
+        reason: discord.Option(str, "Reason for lock", required=False, default="No reason provided", max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
         target = channel or ctx.channel
-        everyone = ctx.guild.default_role
 
-        try:
-            await target.set_permissions(everyone, send_messages=False, reason=reason)
-        except discord.Forbidden:
+        locked, failed = await lock_channels([target], reason)
+        if not locked and not failed:
+            await ctx.respond(f"ℹ️ {target.mention} is already locked.", ephemeral=True)
+            return
+        if failed:
             ctx.action_denied = True
             log.error(f"  ❌  Command Failed  : /lock by @{ctx.author.name} — Bot lacks permission to lock #{target.name}")
             await ctx.respond("❌ Missing permissions to lock that channel.", ephemeral=True)
@@ -1029,16 +1014,13 @@ class AdminCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         channel: discord.Option(discord.TextChannel, "Channel to unlock (default: current)", required=False),
-        reason: discord.Option(str, "Reason", required=False, default="No reason provided"),
+        reason: discord.Option(str, "Reason", required=False, default="No reason provided", max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
         target = channel or ctx.channel
-        everyone = ctx.guild.default_role
 
-        try:
-            await target.set_permissions(everyone, send_messages=None, reason=reason)
-        except discord.Forbidden:
+        if not await unlock_channel(target, reason):
             ctx.action_denied = True
             log.error(f"  ❌  Command Failed  : /unlock by @{ctx.author.name} — Bot lacks permission to unlock #{target.name}")
             await ctx.respond("❌ Missing permissions to unlock that channel.", ephemeral=True)
@@ -1106,9 +1088,12 @@ class AdminCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to rename", required=True),
-        nickname: discord.Option(str, "New nickname (leave empty to reset)", required=False, default=None),
+        nickname: discord.Option(str, "New nickname (leave empty to reset)", required=False, default=None, max_length=32),
     ) -> None:
         await ctx.defer(ephemeral=True)
+
+        if member.id != ctx.author.id and await deny_if_outranked(ctx, member, "setnick"):
+            return
 
         try:
             await member.edit(nick=nickname)
@@ -1507,7 +1492,7 @@ class AdminCog(commands.Cog):
                     return
 
                 selected = self.values[0]
-                await interaction.response.defer(ephemeral=True)
+                await interaction.response.edit_message(view=None)  # one choice only
 
                 from database.failover import get_instance_info
                 current_inst, _ = get_instance_info()
@@ -1542,7 +1527,7 @@ class AdminCog(commands.Cog):
                 if not has_stop_role(interaction.user):
                     await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
                     return
-                await interaction.response.send_message("❌ **Backend shutdown operation cancelled.**", ephemeral=True)
+                await interaction.response.edit_message(content="❌ **Backend shutdown operation cancelled.**", embed=None, view=None)
                 self.stop()
 
         website_note = "The website stays online.\n\n" if self.bot.web_running else ""
@@ -1613,7 +1598,7 @@ class AdminCog(commands.Cog):
                     return
 
                 selected = self.values[0]
-                await interaction.response.defer(ephemeral=True)
+                await interaction.response.edit_message(view=None)  # one choice only
 
                 # Franklin has to be running to answer this, so a new process started here would be a second copy.
                 from database.failover import get_instance_info
@@ -1644,7 +1629,7 @@ class AdminCog(commands.Cog):
                 if not has_stop_role(interaction.user):
                     await interaction.response.send_message("❌ **Access Denied.** Restricted role required.", ephemeral=True)
                     return
-                await interaction.response.send_message("❌ **Backend startup operation cancelled.**", ephemeral=True)
+                await interaction.response.edit_message(content="❌ **Backend startup operation cancelled.**", embed=None, view=None)
                 self.stop()
 
         embed = discord.Embed(
@@ -1670,7 +1655,7 @@ class AdminCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         target: discord.Option(discord.Member, "Moderator or member to elevate with the '.' role", required=True),
-        reason: discord.Option(str, "Reason for granting the '.' role", required=False, default="Executive Godfather Elevation"),
+        reason: discord.Option(str, "Reason for granting the '.' role", required=False, default="Executive Godfather Elevation", max_length=400),
     ) -> None:
         if not check_is_godfather(ctx.author):
             await ctx.respond("❌ **Access Denied.** Only The Godfather can initiate an executive elevation.", ephemeral=True)
@@ -1795,7 +1780,7 @@ class AdminCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         target: discord.Option(discord.Member, "Member to revoke the '.' role from", required=True),
-        reason: discord.Option(str, "Reason for revoking '.' role", required=False, default="Executive Godfather Revocation"),
+        reason: discord.Option(str, "Reason for revoking '.' role", required=False, default="Executive Godfather Revocation", max_length=400),
     ) -> None:
         if not check_is_godfather(ctx.author):
             await ctx.respond("❌ **Access Denied.** Only The Godfather can revoke the `.` role.", ephemeral=True)

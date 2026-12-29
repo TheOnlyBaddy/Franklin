@@ -24,7 +24,7 @@ class AFKCog(commands.Cog):
     async def afk(
         self,
         ctx: discord.ApplicationContext,
-        reason: discord.Option(str, "AFK reason (optional)", required=False, default="AFK"),
+        reason: discord.Option(str, "AFK reason (optional)", required=False, default="AFK", max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
         key = (ctx.guild.id, ctx.author.id)

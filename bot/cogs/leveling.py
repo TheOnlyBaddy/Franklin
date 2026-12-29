@@ -8,7 +8,7 @@
 import logging
 import random
 from collections import defaultdict
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, time, timezone, timedelta
 
 import discord
 import config
@@ -278,8 +278,6 @@ class LevelingCog(commands.Cog):
         self._cooldowns: dict[int, datetime] = {}
         # Anti-spam: {user_id: [timestamps]}
         self._message_times: dict[int, list] = defaultdict(list)
-        # Track warned users to avoid double-warns
-        self._spam_warned: set[int] = set()
         # Ignored channels set
         self._xp_ignored_channels: set[int] = set()
         self.weekly_leaderboard.start()
@@ -293,11 +291,10 @@ class LevelingCog(commands.Cog):
 
     # ── Weekly Leaderboard Task ───────────────────────────────
 
-    @tasks.loop(hours=24)
+    @tasks.loop(time=time(12, tzinfo=timezone.utc))
     async def weekly_leaderboard(self):
         """Posts the leaderboard every Sunday at 12:00 UTC."""
-        now = datetime.now(timezone.utc)
-        if now.weekday() != 6 or now.hour != 12:
+        if datetime.now(timezone.utc).weekday() != 6:
             return
 
         for guild in self.bot.guilds:
@@ -307,14 +304,18 @@ class LevelingCog(commands.Cog):
             if not channel:
                 continue
 
-            async with await get_session() as session:
-                result = await session.execute(
-                    select(MemberXP)
-                    .where(MemberXP.guild_id == guild.id)
-                    .order_by(MemberXP.total_xp.desc())
-                    .limit(10)
-                )
-                top = result.scalars().all()
+            try:
+                async with await get_session() as session:
+                    result = await session.execute(
+                        select(MemberXP)
+                        .where(MemberXP.guild_id == guild.id)
+                        .order_by(MemberXP.total_xp.desc())
+                        .limit(10)
+                    )
+                    top = result.scalars().all()
+            except Exception as e:
+                log.error(f"Could not read the weekly leaderboard: {e}")
+                continue
 
             if not top:
                 continue
@@ -341,6 +342,7 @@ class LevelingCog(commands.Cog):
                 await channel.send(embed=embed)
             except discord.HTTPException as e:
                 log.error(f"  ❌  Leveling XP     : Failed to post weekly leaderboard — {e}")
+                continue
             log.info(f"  👑  Leveling XP     : Weekly leaderboard posted to {guild.name}")
 
     @weekly_leaderboard.before_loop
@@ -368,19 +370,9 @@ class LevelingCog(commands.Cog):
         cutoff = now - timedelta(seconds=SPAM_WINDOW_SECONDS)
         self._message_times[user_id] = [t for t in times if t > cutoff]
 
+        # AntiSpamCog in moderation.py gives the warning; here a burst only earns no XP
         if len(self._message_times[user_id]) >= SPAM_MESSAGE_LIMIT:
-            if user_id not in self._spam_warned:
-                # Skip spam warnings for staff members
-                STAFF_ROLE_NAMES = {"The Godfather", "The Underboss", "The Consigliere", "The Lawyer", "The Enforcer", "The Soldier", "The Associate", "The Prospect"}
-                if isinstance(message.author, discord.Member):
-                    if any(r.name in STAFF_ROLE_NAMES for r in message.author.roles):
-                        return
-                self._spam_warned.add(user_id)
-                await self._auto_spam_warn(message)
-                return
-        else:
-            # Reset spam warning if they calm down
-            self._spam_warned.discard(user_id)
+            return
 
         # ── XP Cooldown ───────────────────────────────────────
         last = self._cooldowns.get(user_id)
@@ -431,64 +423,6 @@ class LevelingCog(commands.Cog):
             await self._handle_level_up(message.author, message.guild, new_level, old_level=old_level)
         else:
             await self._sync_member_level_role(message.author, message.guild, new_level)
-
-    async def _auto_spam_warn(self, message: discord.Message) -> None:
-        """Issues an automatic warning for spam detection."""
-        from database.models import Warning
-        member = message.author
-        guild  = message.guild
-
-        async with await get_session() as session:
-            warning = Warning(
-                guild_id=guild.id,
-                user_id=member.id,
-                moderator_id=self.bot.user.id,
-                reason="Auto-warn: Spam detection — too many messages too quickly.",
-                created_at=datetime.utcnow(),
-            )
-            session.add(warning)
-            await session.commit()
-
-            result = await session.execute(
-                select(func.count()).where(
-                    Warning.guild_id == guild.id,
-                    Warning.user_id == member.id,
-                )
-            )
-            strike = result.scalar()
-
-        # DM the member
-        try:
-            await member.send(
-                embed=discord.Embed(
-                    title="⚠️  Auto-Warning — Spam Detected",
-                    description=(
-                        f"You were automatically warned for sending messages too quickly.\n\n"
-                        f"**Strike:** {strike} of 5\n\n"
-                        "Please slow down. Further violations will result in escalating consequences."
-                    ),
-                    colour=0xF39C12,
-                )
-            )
-        except discord.Forbidden:
-            pass
-
-        # Log to incident-logs
-        from cogs.moderation import CH_INCIDENT_LOGS
-        log_channel = guild.get_channel(CH_INCIDENT_LOGS)
-        if log_channel:
-            embed = discord.Embed(
-                title="⚠️  AUTO-WARN — Spam",
-                colour=0xF39C12,
-                timestamp=datetime.utcnow(),
-            )
-            embed.add_field(name="Member", value=f"{member.mention} (`{member.id}`)", inline=False)
-            embed.add_field(name="Strike", value=f"{strike} of 5", inline=True)
-            embed.add_field(name="Reason", value="Auto-warn: Spam detection", inline=False)
-            embed.set_footer(text="The Richmen's · Est. 2024")
-            await log_channel.send(embed=embed)
-
-        log.info(f"🔨 [MODERATION] Franklin warned @{member.name} for spam (strike {strike})")
 
     # ── Level-Up Handler ──────────────────────────────────────
  
@@ -611,7 +545,7 @@ class LevelingCog(commands.Cog):
             embed.set_thumbnail(url=member.display_avatar.url)
         try:
             await member.send(embed=embed)
-        except discord.Forbidden:
+        except discord.HTTPException:
             pass
 
     # ── /rank ─────────────────────────────────────────────────
@@ -717,7 +651,7 @@ class LevelingCog(commands.Cog):
     async def rankcard_background(
         self,
         ctx: discord.ApplicationContext,
-        url: discord.Option(str, "Image URL (http:// or https://), or 'none' to remove", required=True),
+        url: discord.Option(str, "Image URL (http:// or https://), or 'none' to remove", required=True, max_length=500),
     ) -> None:
         await ctx.defer(ephemeral=True)
         async with await get_session() as session:
@@ -781,7 +715,7 @@ class LevelingCog(commands.Cog):
     async def rankcard_color(
         self,
         ctx: discord.ApplicationContext,
-        hex_color: discord.Option(str, "Hex color code (e.g. #FF5733), or 'default' to reset", required=True),
+        hex_color: discord.Option(str, "Hex color code (e.g. #FF5733), or 'default' to reset", required=True, max_length=16),
     ) -> None:
         await ctx.defer(ephemeral=True)
         async with await get_session() as session:
@@ -902,7 +836,7 @@ class LevelingCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Target member to receive XP", required=True),
-        amount: discord.Option(int, "Amount of XP to award", required=True),
+        amount: discord.Option(int, "Amount of XP to award", required=True, min_value=1, max_value=1_000_000),
     ) -> None:
         await ctx.defer(ephemeral=True)
         if amount <= 0:
@@ -1043,8 +977,8 @@ class LevelingCog(commands.Cog):
     async def xp_globalmultiplier(
         self,
         ctx: discord.ApplicationContext,
-        multiplier: discord.Option(float, "XP multiplier value (e.g. 2.0 for double, 1.0 to reset)", required=True),
-        duration_minutes: discord.Option(int, "Event duration in minutes", required=False, default=60) = 60,
+        multiplier: discord.Option(float, "XP multiplier value (e.g. 2.0 for double, 1.0 to reset)", required=True, min_value=1, max_value=100),
+        duration_minutes: discord.Option(int, "Event duration in minutes", required=False, default=60, min_value=1, max_value=43200) = 60,
     ) -> None:
         await ctx.defer(ephemeral=True)
         if multiplier <= 1.0:
@@ -1077,7 +1011,7 @@ class LevelingCog(commands.Cog):
             ],
             required=True,
         ),
-        multiplier: discord.Option(float, "XP multiplier value (e.g. 2.0 for double, 1.0 to reset)", required=True),
+        multiplier: discord.Option(float, "XP multiplier value (e.g. 2.0 for double, 1.0 to reset)", required=True, min_value=1, max_value=100),
     ) -> None:
         await ctx.defer(ephemeral=True)
         if multiplier <= 1.0 or multiplier <= 0:

@@ -5,6 +5,7 @@
 # ============================================================
 
 import logging
+from calendar import isleap
 from datetime import datetime, time, timezone
 from discord.ext import commands, tasks
 import discord
@@ -32,15 +33,20 @@ class BirthdayCog(commands.Cog):
         """Check for birthdays every day at 8:00 UTC."""
         now = datetime.now(timezone.utc)
 
-        today_month = now.month
-        today_day   = now.day
+        # In years without 29 February, those birthdays are celebrated on the 28th
+        leap_day_too = (now.month, now.day) == (2, 28) and not isleap(now.year)
 
-        async with await get_session() as session:
-            result = await session.execute(
-                text("SELECT user_id, guild_id, birth_year FROM birthdays WHERE birth_month = :m AND birth_day = :d"),
-                {"m": today_month, "d": today_day}
-            )
-            birthdays = result.fetchall()
+        # An error that leaves this function stops the timer until Franklin restarts
+        try:
+            async with await get_session() as session:
+                result = await session.execute(
+                    text("SELECT user_id, guild_id, birth_year FROM birthdays WHERE birth_month = :m AND birth_day IN (:d, :d2)"),
+                    {"m": now.month, "d": now.day, "d2": 29 if leap_day_too else now.day}
+                )
+                birthdays = result.fetchall()
+        except Exception as e:
+            log.error(f"Could not read today's birthdays: {e}")
+            return
 
         for user_id, guild_id, birth_year in birthdays:
             if guild_id != config.GUILD_ID:
@@ -70,7 +76,11 @@ class BirthdayCog(commands.Cog):
             )
             embed.set_thumbnail(url=member.display_avatar.url if member.display_avatar else discord.Embed.Empty)
             embed.set_footer(text="The Richmen's · Est. 2024")
-            await channel.send(embed=embed)
+            try:
+                await channel.send(embed=embed)
+            except Exception as e:
+                log.error(f"Could not announce the birthday of {member}: {e}")
+                continue
             log.info(f"Birthday announced for {member} (age: {now.year - birth_year if birth_year else 'N/A'})")
 
     @birthday_check.before_loop
@@ -148,6 +158,7 @@ class BirthdayCog(commands.Cog):
             return
 
         now = datetime.now(timezone.utc)
+        rows = sorted(rows, key=lambda row: ((row[1], row[2]) < (now.month, now.day), row[1], row[2]))  # from today on
         lines = []
         for user_id, month, day, birth_year in rows[:10]:
             member = ctx.guild.get_member(user_id)

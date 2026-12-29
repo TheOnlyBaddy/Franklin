@@ -390,7 +390,7 @@ class FranklinRecordsPlayer:
     async def handle_play(self, ctx: discord.ApplicationContext, query: str):
         # Instant status response (< 50ms) to clear generic "thinking..." immediately
         loading_embed = discord.Embed(
-            description=f"🔎 **Searching & tuning track:** `{query}`...",
+            description=f"🔎 **Searching & tuning track:** `{query[:200]}`...",
             colour=self.colour or ESTATE_GOLD
         )
         await ctx.respond(embed=loading_embed)
@@ -658,11 +658,6 @@ def get_franklin_records_player(fallback_bot: discord.Bot | None = None) -> Fran
     return _GLOBAL_FRANKLIN_RECORDS_PLAYER
 
 
-def get_franklin_records_bot() -> FranklinRecordsBot | None:
-    global _GLOBAL_FRANKLIN_RECORDS_BOT
-    return _GLOBAL_FRANKLIN_RECORDS_BOT
-
-
 def create_franklin_records_bot() -> FranklinRecordsBot | None:
     """Instantiate Franklin Records dedicated bot if token is configured in .env."""
     global _GLOBAL_FRANKLIN_RECORDS_BOT
@@ -716,11 +711,6 @@ def build_music_commands_info_embed() -> discord.Embed:
     )
     embed.set_footer(text="The Richmen's Estate · Audio Network Guide", icon_url=VINYL_LOGO_URL)
     return embed
-
-
-def build_music_commands_info_embeds() -> list[discord.Embed]:
-    """Compatibility wrapper returning a list with the single combined embed."""
-    return [build_music_commands_info_embed()]
 
 
 # ── Music Controller Cog ──────────────────────────────────────
@@ -881,6 +871,7 @@ class MusicCog(commands.Cog):
             "Song name, or a song/playlist link (YouTube, YT Music, Spotify, Apple, SoundCloud)",
             required=False,
             default=None,
+            max_length=500,
         ) = None,
     ) -> None:
         """Queue a song and hand back the station's control panel."""
@@ -909,7 +900,7 @@ class MusicCog(commands.Cog):
             return
 
         if song:
-            log.info(f"✅ [ACTION] /play song by @{ctx.author} on {target_bot.station_name}: {song}")
+            log.info(f"✅ [ACTION] /play song by @{ctx.author} on {target_bot.station_name}")
             await target_bot.handle_play(ctx, song)  # posts its own now-playing panel
         else:
             await self._send_station_panel(ctx, target_bot)
@@ -926,6 +917,7 @@ class MusicCog(commands.Cog):
             "Song name, or a song/playlist link (YouTube, YT Music, Spotify, Apple, SoundCloud)",
             required=False,
             default=None,
+            max_length=500,
         ) = None,
     ) -> None:
         """Shortcut to /play — same station panel and controls."""
@@ -945,11 +937,12 @@ class MusicCog(commands.Cog):
             "Song name, or a song/playlist link (YouTube, YT Music, Spotify, Apple, SoundCloud)",
             required=False,
             default=None,
+            max_length=500,
         ) = None,
     ):
         """Summon Franklin Records, optionally queue a song, and show the panel."""
         if song:
-            log.info(f"✅ [ACTION] /music song by @{ctx.author}: {song}")
+            log.info(f"✅ [ACTION] /music song by @{ctx.author}")
             await self.music_play(ctx, song=song)  # posts its own now-playing panel
             return
         else:
@@ -975,6 +968,7 @@ class MusicCog(commands.Cog):
             "Song name, or a song/playlist link (YouTube, YT Music, Spotify, Apple, SoundCloud)",
             required=False,
             default=None,
+            max_length=500,
         ) = None,
     ):
         """Franklin Records — same behaviour and panel as /music."""
@@ -1147,7 +1141,7 @@ class MusicCog(commands.Cog):
                             f"External music bots are reserved as an emergency backup.",
                             delete_after=6
                         )
-                        log.info(f"🧹 Suppressed backup music command '{content[:25]}' from @{message.author} in #{message.channel.name}")
+                        log.info(f"🧹 Suppressed backup music command from @{message.author} in #{message.channel.name}")
                     except Exception:
                         pass
 

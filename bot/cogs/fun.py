@@ -63,7 +63,7 @@ class FunCog(commands.Cog):
     async def eight_ball(
         self,
         ctx: discord.ApplicationContext,
-        question: discord.Option(str, "Your question", required=True),
+        question: discord.Option(str, "Your question", required=True, max_length=1000),
     ) -> None:
         response = random.choice(EIGHT_BALL_RESPONSES)
         embed = discord.Embed(

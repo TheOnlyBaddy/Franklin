@@ -157,7 +157,7 @@ function squad({ game, detail, joined, size }) {
     el('div', { class: 'squad-top' },
       el('strong', {}, game),
       el('span', { class: 'spots', 'aria-hidden': 'true' },
-        Array.from({ length: size }, (_, i) => el('span', { class: i < joined ? 'spot taken' : 'spot' })))),
+        Array.from({ length: Math.min(size, 20) }, (_, i) => el('span', { class: i < joined ? 'spot taken' : 'spot' })))),
     el('div', { class: 'muted' }, detail, el('span', { class: 'hidden-label' }, `, ${need > 0 ? `needs ${number(need)} more` : 'full'}`)));
 }
 

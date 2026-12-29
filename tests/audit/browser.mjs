@@ -92,7 +92,7 @@ async function look(page, where) {
       made: document.querySelectorAll('main img[src="x"], main script').length,
       jsLinks: [...document.querySelectorAll('a')].filter((a) => a.href.startsWith('javascript')).length,
       noAlt: [...document.querySelectorAll('img:not([alt])')].length,
-      small: innerWidth < 500 ? [...document.querySelectorAll('button, main a, select, input')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 24).length : 0,
+      small: innerWidth < 500 ? [...document.querySelectorAll('button, main a, select, input')].filter((e) => e.offsetParent && !e.closest('.rows') && e.getBoundingClientRect().height < 24).length : 0, // in .rows the whole line is the target
       ids: [...document.querySelectorAll('[id]')].map((e) => e.id).filter((id, i, all) => all.indexOf(id) !== i).join(),
     };
   });
@@ -107,8 +107,8 @@ async function look(page, where) {
 }
 
 async function staff(page, where, size, mode) {
-  if (mode === 'error 401') {
-    if (!page.url().includes('/signin')) note('an ended session does not go to /signin', where);
+  if (/error (401|403|503)/.test(mode)) {
+    if (!page.url().includes('/signin')) note(`${mode} does not go to /signin`, where);
     return;
   }
   for (const part of ['moderation', 'members', 'community', 'franklin', 'overview']) {

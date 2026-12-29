@@ -8,6 +8,7 @@
 # ============================================================
 
 import logging
+import re
 import asyncio
 from datetime import datetime, timedelta, timezone
 
@@ -16,9 +17,10 @@ from config import Channels, Roles
 from discord.ext import commands, tasks
 from sqlalchemy import select, update
 from database.db import get_session
-from database.models import MemberXP, SquadRequestData, UserQuest
+from database.models import MemberXP, SquadRequestData, UserQuest, UserReminder
 from cogs.streaks import today_in_india
 from utils.checks import is_staff, is_moderator
+from utils.durations import parse_duration
 
 log = logging.getLogger("architect.utility")
 
@@ -455,9 +457,11 @@ class UtilityCog(commands.Cog):
         self.bot = bot
         self._claim_lock = asyncio.Lock()  # two quick presses must not both count
         self.expire_squads.start()
+        self.send_reminders.start()
 
     def cog_unload(self):
         self.expire_squads.cancel()
+        self.send_reminders.cancel()
 
     # ── Squad records ─────────────────────────────────────────
 
@@ -493,7 +497,7 @@ class UtilityCog(commands.Cog):
     async def suggest(
         self,
         ctx: discord.ApplicationContext,
-        suggestion: discord.Option(str, "Your suggestion", required=True),
+        suggestion: discord.Option(str, "Your suggestion", required=True, max_length=2000),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -505,7 +509,7 @@ class UtilityCog(commands.Cog):
         )
         embed.set_footer(text=f"Submitted by {ctx.author.display_name} ({ctx.author.id})")
 
-        channel = ctx.guild.get_channel(CHANNEL_SUGGESTIONS)
+        channel = ctx.guild.get_channel(Channels.SUGGESTIONS)
         msg_id = None
         if channel:
             msg = await channel.send(embed=embed)
@@ -546,11 +550,11 @@ class UtilityCog(commands.Cog):
     async def poll(
         self,
         ctx: discord.ApplicationContext,
-        question: discord.Option(str, "The poll question", required=True),
-        option1: discord.Option(str, "Option 1", required=True),
-        option2: discord.Option(str, "Option 2", required=True),
-        option3: discord.Option(str, "Option 3 (optional)", required=False, default=None),
-        option4: discord.Option(str, "Option 4 (optional)", required=False, default=None),
+        question: discord.Option(str, "The poll question", required=True, max_length=250),
+        option1: discord.Option(str, "Option 1", required=True, max_length=200),
+        option2: discord.Option(str, "Option 2", required=True, max_length=200),
+        option3: discord.Option(str, "Option 3 (optional)", required=False, default=None, max_length=200),
+        option4: discord.Option(str, "Option 4 (optional)", required=False, default=None, max_length=200),
     ) -> None:
         await ctx.defer(ephemeral=False)
 
@@ -608,31 +612,14 @@ class UtilityCog(commands.Cog):
     async def reminder(
         self,
         ctx: discord.ApplicationContext,
-        duration: discord.Option(str, "When to remind you: 10m, 1h, 2h, 1d", required=True),
-        message: discord.Option(str, "What to remind you about", required=True),
+        duration: discord.Option(str, "When to remind you: 10m, 1h, 2h, 1d", required=True, max_length=16),
+        message: discord.Option(str, "What to remind you about", required=True, max_length=1500),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        unit = duration[-1].lower()
-        try:
-            amount = int(duration[:-1])
-        except ValueError:
-            await ctx.respond("❌ Invalid format. Use: `10m`, `1h`, `2h`, `1d`", ephemeral=True)
-            return
-
-        if unit == "m":
-            delta = timedelta(minutes=amount)
-        elif unit == "h":
-            delta = timedelta(hours=amount)
-        elif unit == "d":
-            delta = timedelta(days=amount)
-        else:
-            await ctx.respond("❌ Use `m` for minutes, `h` for hours, `d` for days.", ephemeral=True)
-            return
-
-        # Cap at 7 days
-        if delta > timedelta(days=7):
-            await ctx.respond("❌ Maximum reminder duration is 7 days.", ephemeral=True)
+        delta = parse_duration(duration, "mhd", timedelta(days=7))
+        if not delta:
+            await ctx.respond("❌ Invalid time. Use `10m`, `1h`, `2h` or `1d`, up to 7 days.", ephemeral=True)
             return
 
         remind_at = datetime.utcnow() + delta
@@ -640,9 +627,6 @@ class UtilityCog(commands.Cog):
         # Save Reminder to DB
         rem_id = None
         try:
-            from database.db import get_session
-            from database.models import UserReminder
-
             async with await get_session() as session:
                 rem_rec = UserReminder(
                     guild_id=ctx.guild.id if ctx.guild else 0,
@@ -662,27 +646,17 @@ class UtilityCog(commands.Cog):
             ephemeral=True,
         )
 
-        # Schedule the reminder
-        self.bot.loop.create_task(
-            self._send_reminder(ctx.author, delta, message, remind_at, rem_id)
-        )
+        # send_reminders sends it, also after a restart. Only one that could not be saved waits in memory.
+        if rem_id is None:
+            self.bot.loop.create_task(self._send_unsaved_reminder(ctx.author, delta, message, remind_at))
         log.info(f"Reminder set for {ctx.author} in {duration}")
 
-    async def _send_reminder(
-        self,
-        user: discord.User,
-        delta: timedelta,
-        message: str,
-        remind_at: datetime,
-        reminder_db_id: int | None = None,
-    ) -> None:
-        await asyncio.sleep(delta.total_seconds())
-
+    async def _send_reminder(self, user: discord.User, message: str, remind_at: datetime) -> None:
         embed = discord.Embed(
             title="⏰  Reminder — The Richmen's",
             description=f"You asked me to remind you about:\n\n> {message}",
             colour=0xC9A84C,
-            timestamp=remind_at,
+            timestamp=remind_at.replace(tzinfo=timezone.utc),
         )
         embed.set_footer(text="The Richmen's · Est. 2024")
 
@@ -692,24 +666,53 @@ class UtilityCog(commands.Cog):
         except discord.Forbidden:
             log.info(f"Could not DM reminder to {user} — DMs disabled")
 
-        if reminder_db_id:
+    async def _send_unsaved_reminder(self, user: discord.User, delta: timedelta, message: str, remind_at: datetime) -> None:
+        await asyncio.sleep(delta.total_seconds())
+        try:
+            await self._send_reminder(user, message, remind_at)
+        except Exception as e:
+            log.error(f"Could not send a reminder to {user}: {e}")
+
+    @tasks.loop(seconds=30)
+    async def send_reminders(self) -> None:
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        try:
+            async with await get_session() as session:
+                due = (await session.scalars(
+                    select(UserReminder).where(UserReminder.status == "PENDING", UserReminder.remind_at <= now)
+                )).all()
+        except Exception as e:
+            log.error(f"Could not read the reminders: {e}")
+            return
+
+        for reminder in due:
             try:
-                from database.db import get_session
-                from database.models import UserReminder
-                from sqlalchemy import select
-
-                async with await get_session() as session:
-                    res = await session.execute(
-                        select(UserReminder).where(UserReminder.id == reminder_db_id)
-                    )
-                    rec = res.scalar_one_or_none()
-                    if rec:
-                        rec.status = "SENT"
-                        await session.commit()
+                # Marked first: if saving fails, nobody gets the same reminder every 30 seconds.
+                # More than a day late (Franklin was off) is no use any more.
+                late = now - reminder.remind_at > timedelta(days=1)
+                await self._set_reminder(reminder.id, "CANCELLED" if late else "SENT")
+                if late:
+                    continue
+                try:
+                    user = self.bot.get_user(reminder.user_id) or await self.bot.fetch_user(reminder.user_id)
+                    await self._send_reminder(user, reminder.message, reminder.remind_at)
+                except discord.NotFound:
+                    log.info(f"Reminder {reminder.id} was not sent, the user no longer exists")
+                except Exception as e:
+                    if not (isinstance(e, discord.HTTPException) and e.status < 500):  # a refusal stays a refusal
+                        await self._set_reminder(reminder.id, "PENDING")
+                    raise
             except Exception as e:
-                log.warning(f"  ⚠️  Reminder DB   : Could not update reminder status to SENT — {e}")
+                log.error(f"Reminder {reminder.id} failed: {e}")
 
+    @send_reminders.before_loop
+    async def before_send_reminders(self) -> None:
+        await self.bot.wait_until_ready()
 
+    async def _set_reminder(self, reminder_id: int, status: str) -> None:
+        async with await get_session() as session:
+            await session.execute(update(UserReminder).where(UserReminder.id == reminder_id).values(status=status))
+            await session.commit()
 
     # ── /embed ────────────────────────────────────────────────
 
@@ -722,10 +725,10 @@ class UtilityCog(commands.Cog):
     async def embed(
         self,
         ctx: discord.ApplicationContext,
-        title: discord.Option(str, "Embed title", required=True),
-        description: discord.Option(str, "Embed description", required=True),
-        colour: discord.Option(str, "Hex colour e.g. C9A84C", required=False, default="C9A84C"),
-        image_url: discord.Option(str, "Image URL (optional)", required=False, default=None),
+        title: discord.Option(str, "Embed title", required=True, max_length=200),
+        description: discord.Option(str, "Embed description", required=True, max_length=4000),
+        colour: discord.Option(str, "Hex colour e.g. C9A84C", required=False, default="C9A84C", max_length=16),
+        image_url: discord.Option(str, "Image URL (optional)", required=False, default=None, max_length=500),
         channel: discord.Option(discord.TextChannel, "Channel to post in (default: current)", required=False, default=None),
     ) -> None:
         await ctx.defer(ephemeral=True)
@@ -740,6 +743,9 @@ class UtilityCog(commands.Cog):
         e = discord.Embed(title=title, description=description, colour=colour_int)
         e.set_footer(text="The Richmen's · Est. 2024")
         if image_url:
+            if not re.fullmatch(r"https?://[^\s/]+\S*", image_url):
+                await ctx.respond("❌ The picture must be a web address that starts with `https://`.", ephemeral=True)
+                return
             e.set_image(url=image_url)
 
         try:
@@ -760,7 +766,7 @@ class UtilityCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to DM", required=True),
-        message: discord.Option(str, "Message to send", required=True),
+        message: discord.Option(str, "Message to send", required=True, max_length=4000),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -857,8 +863,8 @@ class UtilityCog(commands.Cog):
     async def stage_cmd(
         self,
         ctx: discord.ApplicationContext,
-        topic: discord.Option(str, "Live Stage event topic or title", required=True),
-        details: discord.Option(str, "Event description or schedule info", required=False, default="Join our live stage session!"),
+        topic: discord.Option(str, "Live Stage event topic or title", required=True, max_length=100),
+        details: discord.Option(str, "Event description or schedule info", required=False, default="Join our live stage session!", max_length=900),
     ) -> None:
         """Post a Live Stage Announcement card."""
         await ctx.defer(ephemeral=False)
@@ -888,7 +894,7 @@ class UtilityCog(commands.Cog):
     async def qna_cmd(
         self,
         ctx: discord.ApplicationContext,
-        question: discord.Option(str, "Your question for the speaker/host", required=True),
+        question: discord.Option(str, "Your question for the speaker/host", required=True, max_length=1000),
     ) -> None:
         """Submit a Q&A question card."""
         await ctx.defer(ephemeral=False)
@@ -911,7 +917,7 @@ class UtilityCog(commands.Cog):
     async def heist_cmd(
         self,
         ctx: discord.ApplicationContext,
-        target: discord.Option(str, "Heist target location", required=False, default="Estate High Vault"),
+        target: discord.Option(str, "Heist target location", required=False, default="Estate High Vault", max_length=100),
     ) -> None:
         """Start a Syndicate Heist minigame event."""
         await ctx.defer(ephemeral=False)

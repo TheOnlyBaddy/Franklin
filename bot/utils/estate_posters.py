@@ -708,7 +708,6 @@ async def post_role_selection_panels(target: discord.abc.Messageable, guild: dis
 
 async def post_spotlight_directory(target: discord.abc.Messageable, guild: discord.Guild) -> None:
     """Send live creator spotlight directory with telemetry stats and profiles."""
-    import aiohttp
     from cogs.youtube import CREATORS, CREATOR_SLOGANS, fetch_youtube_channel_stats
 
     if config.SPOTLIGHT_TOP_GIF:

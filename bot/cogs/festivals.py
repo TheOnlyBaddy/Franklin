@@ -524,7 +524,7 @@ class FestivalsCog(commands.Cog):
     async def festival_preview(
         self,
         ctx: discord.ApplicationContext,
-        festival_name: discord.Option(str, "Name of festival (e.g., Diwali, Independence Day, Holi)", required=True),
+        festival_name: discord.Option(str, "Name of festival (e.g., Diwali, Independence Day, Holi)", required=True, max_length=80),
     ) -> None:
         """Preview an AI-generated festival greeting embed privately."""
         await ctx.defer(ephemeral=True)
@@ -558,7 +558,7 @@ class FestivalsCog(commands.Cog):
     async def celebrate_festival(
         self,
         ctx: discord.ApplicationContext,
-        festival_name: discord.Option(str, "Name of the festival or holiday to celebrate", required=True),
+        festival_name: discord.Option(str, "Name of the festival or holiday to celebrate", required=True, max_length=80),
     ) -> None:
         """Immediately triggers the official festival announcement in #announcements."""
         if not check_is_godfather(ctx.author):

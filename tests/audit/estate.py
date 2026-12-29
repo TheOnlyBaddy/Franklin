@@ -196,7 +196,7 @@ class Discord:
         if path.endswith("/threads"):
             return
         if "/messages" in path or "/callback" in path or path.startswith("/webhooks"):
-            check_message(p, files, edit=method == "PATCH")
+            check_message(p, files, edit=method == "PATCH" or "/callback" in path)  # callbacks are checked again below
             content, allowed = p.get("content") or "", p.get("allowed_mentions")
             if public and re.search(r"@(everyone|here)", content) and (allowed is None or "everyone" in allowed.get("parse", [])):
                 self.pings.append((path, content[:120]))
@@ -231,8 +231,8 @@ class Discord:
             params = kwargs.get("params") or {}
             if before := params.get("before"):
                 found = [x for x in found if int(x["id"]) < int(before)]
-            if after := params.get("after"):
-                found = [x for x in found if int(x["id"]) > int(after)]
+            if (after := params.get("after")) is not None:
+                return [x for x in found if int(x["id"]) > int(after)][-int(params.get("limit", 50)):]  # the page right after it
             return found[:int(params.get("limit", 50))]
         if match(r"/channels/\d+/messages/bulk-delete"):
             if not 2 <= len(p["messages"]) <= 100:
@@ -528,6 +528,9 @@ class Estate:
                 continue
             value = options[o.name]
             kind = o.input_type.value
+            low, high = (o.min_value, o.max_value) if kind in (4, 10) else (None, None)
+            if (kind == 3 and len(value) > (o.max_length or 6000)) or (low is not None and value < low) or (high is not None and value > high):
+                return [], "refused by Discord"
             if kind == 6:
                 resolved.setdefault("users", {})[str(value)] = user(value)
                 resolved.setdefault("members", {})[str(value)] = {k: v for k, v in next(m for m in MEMBERS if m["user"]["id"] == str(value)).items() if k != "user"} | {"permissions": "0"}

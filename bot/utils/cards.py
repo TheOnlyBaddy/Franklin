@@ -4,6 +4,7 @@
 #  Custom aesthetic designed exclusively for The Richmen's Estate
 # ============================================================
 
+import asyncio
 import io
 import os
 import logging
@@ -211,7 +212,8 @@ async def generate_level_up_card(
             log.debug(f"Failed to fetch avatar for {member}: {e}")
             avatar_bytes = None
 
-    return create_level_up_image(
+    return await asyncio.to_thread(  # drawing takes a moment and must not block the bot
+        create_level_up_image,
         username=member.display_name,
         old_level=old_level,
         new_level=new_level,

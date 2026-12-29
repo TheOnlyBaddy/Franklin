@@ -27,7 +27,9 @@ from config import Channels, Roles
 from discord.ext import commands, tasks
 from sqlalchemy import select, func, update
 from database.db import get_session
-from database.models import ModerationAction, TempBanRecord, Warning
+from database.models import AutoModConfig, ModerationAction, TempBanRecord, Warning
+from utils.checks import deny_if_outranked
+from utils.durations import parse_duration
 from utils.embeds import mod_action as mod_embed, server_log, permission_denied_embed
 
 log = logging.getLogger("architect")
@@ -302,13 +304,22 @@ async def apply_escalation(
     # The audit log listeners skip everything Franklin does himself, so these are saved here and only here.
     saved = None
 
+    try:
+        async with await get_session() as session:
+            enabled = await session.scalar(select(AutoModConfig.warn_escalation_enabled).where(AutoModConfig.guild_id == guild.id))
+    except Exception as e:
+        log.error(f"Could not read the escalation setting, using the default (on): {e}")
+        enabled = None
+    if enabled is False:
+        return "Warning logged. (Automatic punishments are switched off)"
+
     if strike == 3:
         until = datetime.now(timezone.utc) + timedelta(hours=1)
         try:
             await member.timeout(until, reason=f"Strike 3 auto-timeout | {reason}")
             action_taken = "Auto-timeout applied for 1 hour (Strike 3)."
             saved = ("mute", f"Strike 3 auto-timeout | {reason}", "1h")
-        except discord.Forbidden:
+        except discord.HTTPException:
             action_taken = "Warning logged. (Could not apply timeout — check permissions)"
 
     elif strike == 5:
@@ -317,7 +328,7 @@ async def apply_escalation(
             await member.timeout(until, reason=f"Strike 5 auto-timeout | {reason}")
             action_taken = "Auto-timeout applied for 24 hours (Strike 5)."
             saved = ("mute", f"Strike 5 auto-timeout | {reason}", "24h")
-        except discord.Forbidden:
+        except discord.HTTPException:
             action_taken = "Warning logged. (Could not apply timeout — check permissions)"
 
     elif strike == 7:
@@ -329,13 +340,13 @@ async def apply_escalation(
                     colour=0xE74C3C,
                 )
             )
-        except discord.Forbidden:
+        except discord.HTTPException:
             pass
         try:
             await member.kick(reason=f"Strike 7 auto-kick | {reason}")
             action_taken = "Auto-kick applied (Strike 7). Member may rejoin."
             saved = ("kick", f"Strike 7 auto-kick | {reason}")
-        except discord.Forbidden:
+        except discord.HTTPException:
             action_taken = "Warning logged. (Could not kick — check permissions)"
 
     elif strike >= 10:
@@ -347,14 +358,14 @@ async def apply_escalation(
                     colour=0xE74C3C,
                 )
             )
-        except discord.Forbidden:
+        except discord.HTTPException:
             pass
         try:
-            await member.ban(reason=f"Strike 10 auto-ban | {reason}", delete_message_days=1)
+            await member.ban(reason=f"Strike 10 auto-ban | {reason}", delete_message_seconds=86400)
             action_taken = "Permanent ban applied (Strike 10)."
             saved = ("ban", f"Strike 10 auto-ban | {reason}")
             await clear_temp_bans(guild.id, member.id)
-        except discord.Forbidden:
+        except discord.HTTPException:
             action_taken = "Warning logged. (Could not ban — check permissions)"
 
     if saved:
@@ -432,7 +443,7 @@ class ModerationCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to warn", required=True),
-        reason: discord.Option(str, "Reason for the warning", required=True),
+        reason: discord.Option(str, "Reason for the warning", required=True, max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -458,6 +469,10 @@ class ModerationCog(commands.Cog):
             ctx.action_denied = True
             log.warning(f"🚫 [REJECTED] /warn by @{ctx.author} — Cannot warn self")
             await ctx.respond("❌ You cannot warn yourself.", ephemeral=True)
+            return
+
+        if await deny_if_outranked(ctx, member, "warn"):
+            log.warning(f"🚫 [DENIED] /warn on {member} by @{ctx.author} — Target has equal or higher role")
             return
 
         async with await get_session() as session:
@@ -635,8 +650,8 @@ class ModerationCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to timeout", required=True),
-        duration: discord.Option(str, "Duration: 10m, 1h, 12h, 24h", required=True),
-        reason: discord.Option(str, "Reason", required=True),
+        duration: discord.Option(str, "Duration: 10m, 1h, 12h, 24h", required=True, max_length=16),
+        reason: discord.Option(str, "Reason", required=True, max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -652,26 +667,11 @@ class ModerationCog(commands.Cog):
             await ctx.respond(embed=embed, ephemeral=True)
             return
 
-        # Parse duration
-        unit = duration[-1].lower()
-        try:
-            amount = int(duration[:-1])
-        except ValueError:
+        delta = parse_duration(duration, "mhd", timedelta(days=28))  # 28 days is Discord's limit
+        if not delta:
             ctx.action_denied = True
-            log.warning(f"🚫 [REJECTED] /timeout by @{ctx.author} — Invalid duration format: {duration}")
-            await ctx.respond("❌ Invalid duration. Use format: `10m`, `1h`, `12h`, `24h`", ephemeral=True)
-            return
-
-        if unit == "m":
-            delta = timedelta(minutes=amount)
-        elif unit == "h":
-            delta = timedelta(hours=amount)
-        elif unit == "d":
-            delta = timedelta(days=amount)
-        else:
-            ctx.action_denied = True
-            log.warning(f"🚫 [REJECTED] /timeout by @{ctx.author} — Invalid duration unit: {unit}")
-            await ctx.respond("❌ Use `m` for minutes, `h` for hours, `d` for days.", ephemeral=True)
+            log.warning(f"🚫 [REJECTED] /timeout by @{ctx.author} — Invalid duration")
+            await ctx.respond("❌ Invalid duration. Use `10m`, `1h`, `12h` or `7d`, up to 28 days.", ephemeral=True)
             return
 
         # Soldiers capped at 1 hour
@@ -762,7 +762,7 @@ class ModerationCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to un-timeout", required=True),
-        reason: discord.Option(str, "Reason", required=False, default="No reason provided"),
+        reason: discord.Option(str, "Reason", required=False, default="No reason provided", max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -818,7 +818,7 @@ class ModerationCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to kick", required=True),
-        reason: discord.Option(str, "Reason", required=True),
+        reason: discord.Option(str, "Reason", required=True, max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -935,8 +935,8 @@ class ModerationCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to ban", required=True),
-        reason: discord.Option(str, "Reason", required=True),
-        delete_days: discord.Option(int, "Days of messages to delete (0-7)", required=False, default=0),
+        reason: discord.Option(str, "Reason", required=True, max_length=400),
+        delete_days: discord.Option(int, "Days of messages to delete (0-7)", required=False, default=0, min_value=0, max_value=7),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -1005,7 +1005,7 @@ class ModerationCog(commands.Cog):
         self._mark_handled(member.id, "ban")
 
         try:
-            await member.ban(reason=reason, delete_message_days=delete_days)
+            await member.ban(reason=reason, delete_message_seconds=delete_days * 86400)
         except discord.Forbidden:
             ctx.action_denied = True
             log.error(f"❌ [FAILED] /ban on {member} by @{ctx.author} — Discord Forbidden (403)")
@@ -1054,8 +1054,8 @@ class ModerationCog(commands.Cog):
     async def unban(
         self,
         ctx: discord.ApplicationContext,
-        user_id: discord.Option(str, "User ID to unban", required=True),
-        reason: discord.Option(str, "Reason", required=False, default="No reason provided"),
+        user_id: discord.Option(str, "User ID to unban", required=True, max_length=25),
+        reason: discord.Option(str, "Reason", required=False, default="No reason provided", max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -1125,7 +1125,7 @@ class ModerationCog(commands.Cog):
     async def purge(
         self,
         ctx: discord.ApplicationContext,
-        amount: discord.Option(int, "Number of messages to delete (1–100)", required=True),
+        amount: discord.Option(int, "Number of messages to delete (1–100)", required=True, min_value=1, max_value=100),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -1179,7 +1179,7 @@ class ModerationCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to report", required=True),
-        reason: discord.Option(str, "What did they do?", required=True),
+        reason: discord.Option(str, "What did they do?", required=True, max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -1274,7 +1274,10 @@ class ModerationCog(commands.Cog):
             ),
             0x2ECC71,
         )
-        await channel.send(embed=embed)
+        try:
+            await channel.send(embed=embed)
+        except discord.HTTPException as e:
+            log.error(f"Could not post the join of {member}: {e}")
 
     # ── Auto-Log: Member Leave, Manual Kick & Ban Detection ────
 
@@ -1618,8 +1621,8 @@ class ModerationCog(commands.Cog):
         self,
         ctx: discord.ApplicationContext,
         member: discord.Option(discord.Member, "Member to temp-ban", required=True),
-        duration: discord.Option(str, "Duration: 1h, 12h, 1d, 7d", required=True),
-        reason: discord.Option(str, "Reason", required=True),
+        duration: discord.Option(str, "Duration: 1h, 12h, 1d, 7d", required=True, max_length=16),
+        reason: discord.Option(str, "Reason", required=True, max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -1635,23 +1638,21 @@ class ModerationCog(commands.Cog):
             await ctx.respond(embed=embed, ephemeral=True)
             return
 
-        unit = duration[-1].lower()
-        try:
-            amount = int(duration[:-1])
-        except ValueError:
+        if member.id == ctx.author.id:
             ctx.action_denied = True
-            log.warning(f"🚫 [REJECTED] /tempban by @{ctx.author} — Invalid duration format: {duration}")
-            await ctx.respond("❌ Invalid duration. Use: 1h, 12h, 1d, 7d", ephemeral=True)
+            log.warning(f"🚫 [REJECTED] /tempban by @{ctx.author} — Cannot ban self")
+            await ctx.respond("❌ You cannot ban yourself.", ephemeral=True)
             return
 
-        if unit == "h":
-            delta = timedelta(hours=amount)
-        elif unit == "d":
-            delta = timedelta(days=amount)
-        else:
+        if await deny_if_outranked(ctx, member, "tempban"):
+            log.warning(f"🚫 [DENIED] /tempban on {member} by @{ctx.author} — Target has equal or higher role")
+            return
+
+        delta = parse_duration(duration, "hd")
+        if not delta:
             ctx.action_denied = True
-            log.warning(f"🚫 [REJECTED] /tempban by @{ctx.author} — Invalid duration unit: {unit}")
-            await ctx.respond("❌ Use h for hours or d for days. Example: 12h or 7d", ephemeral=True)
+            log.warning(f"🚫 [REJECTED] /tempban by @{ctx.author} — Invalid duration")
+            await ctx.respond("❌ Invalid duration. Use `1h`, `12h`, `1d` or `7d`, up to 365 days.", ephemeral=True)
             return
 
         unban_at = datetime.now(timezone.utc) + delta
@@ -1669,7 +1670,7 @@ class ModerationCog(commands.Cog):
 
         self._mark_handled(member.id, "ban")
         try:
-            await member.ban(reason=f"Temp-ban ({duration}) | {reason}", delete_message_days=0)
+            await member.ban(reason=f"Temp-ban ({duration}) | {reason}")
         except discord.Forbidden:
             ctx.action_denied = True
             log.error(f"❌ [FAILED] /tempban on {member} by @{ctx.author} — Bot lacks Discord permissions to ban")

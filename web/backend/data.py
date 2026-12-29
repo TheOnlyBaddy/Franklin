@@ -18,7 +18,7 @@ from aiohttp import web
 from sqlalchemy import case, func, literal, or_, select
 
 import config
-from database.db import get_session
+from database.db import database_now, get_session
 from database.failover import get_instance_info
 from database.models import (
     AnnouncementRecord, Birthday, BotLeaderLock, FilteredWord, GiveawayData, HostTelemetry, MemberXP, ModerationAction,
@@ -468,7 +468,8 @@ class SiteData:
         if guild is None:
             async with await get_session() as session:
                 lock = await session.get(BotLeaderLock, 1)
-            online = lock is not None and utc_now() - lock.last_heartbeat < timedelta(seconds=SILENT_SECONDS)
+                now = await database_now(session)
+            online = lock is not None and now - lock.last_heartbeat < timedelta(seconds=SILENT_SECONDS)
             if self._stopped() and online:  # the lock can still be fresh from before /stop
                 online = lock.leader_name != get_instance_info()[0]
             answer["franklin"] = {"online": online, "uptime_seconds": None, "records": None}
@@ -726,10 +727,11 @@ class SiteData:
         async with await get_session() as session:
             saved = {host.instance_name: host for host in await rows(
                 session, select(HostTelemetry).where(HostTelemetry.instance_name.in_(HOSTS)), len(HOSTS))}
+            now = await database_now(session)
 
         def host(name: str) -> dict:
             row = saved[name]
-            silent = utc_now() - row.last_heartbeat >= timedelta(seconds=SILENT_SECONDS)
+            silent = now - row.last_heartbeat >= timedelta(seconds=SILENT_SECONDS)
             return {
                 "name": HOSTS[name][0], "role": HOSTS[name][1],
                 "state": "offline" if silent else row.status.lower(),

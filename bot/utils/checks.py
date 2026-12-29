@@ -57,6 +57,24 @@ def check_is_staff(member: discord.Member | discord.User) -> bool:
     return False
 
 
+async def deny_if_outranked(ctx: discord.ApplicationContext, member: discord.Member, command_name: str) -> bool:
+    """Refuse, and return True, when the member's rank is equal to or higher than the author's."""
+    owner_id = ctx.guild.owner_id
+    if ctx.author.id == owner_id or (member.id != owner_id and member.top_role < ctx.author.top_role):
+        return False
+    from utils.embeds import permission_denied_embed
+
+    ctx.action_denied = True
+    rank = "the server owner" if member.id == owner_id else member.top_role.name
+    await ctx.respond(embed=permission_denied_embed(
+        command_name=command_name,
+        required_rank=f"Superior Role to {rank}",
+        member=ctx.author,
+        extra_details=f"You cannot use this on {member.mention} because their rank ({rank}) is equal to or higher than yours ({ctx.author.top_role.name}).",
+    ), ephemeral=True)
+    return True
+
+
 def is_staff():
     async def predicate(ctx: discord.ApplicationContext) -> bool:
         if check_is_staff(ctx.author):

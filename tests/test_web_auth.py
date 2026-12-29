@@ -193,7 +193,7 @@ async def main_py_app(bot, broken=False):
             break
         lines.append(ast.unparse(statement))
     scope = {
-        "bot": bot, "os": os, "datetime": datetime, "timezone": timezone, "_DISCORD_PROXY": None,
+        "bot": bot, "os": os, "asyncio": asyncio, "datetime": datetime, "timezone": timezone, "_DISCORD_PROXY": None,
         "log": logging.getLogger("architect"), "TelemetryState": SimpleNamespace(stage="Testing", last_error="Boom: private detail"),
     }
     exec("async def build():\n" + textwrap.indent("\n".join(lines), "    ") + "\n    return app", scope)

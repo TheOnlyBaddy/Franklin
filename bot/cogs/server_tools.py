@@ -8,7 +8,7 @@
 import logging
 import asyncio
 from datetime import datetime, timezone, timedelta
-from collections import deque
+from collections import defaultdict, deque
 import discord
 from discord.ext import commands
 from sqlalchemy import select
@@ -19,6 +19,7 @@ from database.db import get_session
 from database.models import ServerAntiRaidConfig
 from utils.checks import is_staff, is_moderator, is_godfather
 from utils.embeds import server_log, permission_denied_embed
+from utils.locks import lift_lockdown, lock_channels
 
 log = logging.getLogger("architect.server_tools")
 
@@ -33,8 +34,9 @@ class ServerToolsCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
-        self._recent_joins: deque = deque()   # stores (datetime, Member) tuples
-        self._lockdown_active: bool = False
+        # Per server: (datetime, Member), with None for a raider who was already dealt with
+        self._recent_joins: dict[int, deque] = defaultdict(deque)
+        self._raids: set[int] = set()  # servers whose raid was already reported
         self._xp_ignored_channels: set[int] = set()
 
     async def _get_raid_config(self, guild_id: int) -> ServerAntiRaidConfig:
@@ -69,7 +71,7 @@ class ServerToolsCog(commands.Cog):
     async def lockdown(
         self,
         ctx: discord.ApplicationContext,
-        reason: discord.Option(str, "Reason for lockdown", required=False, default="Emergency lockdown"),
+        reason: discord.Option(str, "Reason for lockdown", required=False, default="Emergency lockdown", max_length=400),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -84,20 +86,12 @@ class ServerToolsCog(commands.Cog):
             await ctx.respond(embed=embed, ephemeral=True)
             return
 
-        self._lockdown_active = True
-        everyone = ctx.guild.default_role
-        locked = 0
-
-        for channel in ctx.guild.text_channels:
-            try:
-                await channel.set_permissions(everyone, send_messages=False, reason=f"Lockdown by {ctx.author}: {reason}")
-                locked += 1
-            except discord.Forbidden:
-                pass
+        locked, failed = await lock_channels(ctx.guild.text_channels, f"Lockdown by {ctx.author}: {reason}", lockdown=True)
+        failed_note = f"\n⚠️ Discord refused **{failed}** channels." if failed else ""
 
         embed = discord.Embed(
             title="🔒  SERVER LOCKDOWN ACTIVATED",
-            description=f"Locked **{locked}** text channels across the server.\n\n**Reason:** {reason}",
+            description=f"Locked **{locked}** text channels across the server. Channels that were already read-only stay as they are.{failed_note}\n\n**Reason:** {reason}",
             colour=0xE74C3C,
             timestamp=datetime.utcnow(),
         )
@@ -128,20 +122,17 @@ class ServerToolsCog(commands.Cog):
             await ctx.respond(embed=embed, ephemeral=True)
             return
 
-        self._lockdown_active = False
-        everyone = ctx.guild.default_role
-        unlocked = 0
-
-        for channel in ctx.guild.text_channels:
-            try:
-                await channel.set_permissions(everyone, send_messages=None, reason=f"Unlockdown by {ctx.author}")
-                unlocked += 1
-            except discord.Forbidden:
-                pass
+        self._raids.discard(ctx.guild.id)
+        self._recent_joins.pop(ctx.guild.id, None)
+        unlocked, failed = await lift_lockdown(ctx.guild, f"Unlockdown by {ctx.author}")
+        if not unlocked and not failed:
+            await ctx.respond("ℹ️ No channel is closed by a lockdown, so nothing was changed. Use `/unlock` for a single channel.", ephemeral=True)
+            return
+        failed_note = f"\n⚠️ Discord refused **{failed}** channels. Run `/unlockdown` again for those." if failed else ""
 
         embed = discord.Embed(
             title="🔓  SERVER LOCKDOWN LIFTED",
-            description=f"Unlocked **{unlocked}** text channels across the server.",
+            description=f"Unlocked **{unlocked}** text channels across the server.{failed_note}",
             colour=0x2ECC71,
             timestamp=datetime.utcnow(),
         )
@@ -285,6 +276,7 @@ class ServerToolsCog(commands.Cog):
                 age_reason = f"Security Gate: Account age ({account_age_days}d) is below minimum requirement ({cfg.min_account_age_days}d)."
                 log.warning(f"  ⚠️ Account Age Filter: {member} ({member.id}) created {account_age_days}d ago -> Action: {cfg.age_action}")
 
+                removal_failed = False
                 if cfg.age_action == "KICK":
                     try:
                         await member.send(f"⚠️ You were removed from **{member.guild.name}**: Your Discord account must be at least {cfg.min_account_age_days} days old.")
@@ -293,6 +285,7 @@ class ServerToolsCog(commands.Cog):
                     try:
                         await member.kick(reason=age_reason)
                     except Exception as e:
+                        removal_failed = True
                         log.error(f"Failed to kick young account {member}: {e}")
 
                 elif cfg.age_action == "BAN":
@@ -301,8 +294,9 @@ class ServerToolsCog(commands.Cog):
                     except Exception:
                         pass
                     try:
-                        await member.ban(reason=age_reason, delete_message_days=1)
+                        await member.ban(reason=age_reason, delete_message_seconds=86400)
                     except Exception as e:
+                        removal_failed = True
                         log.error(f"Failed to ban young account {member}: {e}")
 
                 # Log to incident channel
@@ -319,7 +313,7 @@ class ServerToolsCog(commands.Cog):
                             f"**Account Created:** <t:{int(created_at.timestamp())}:R> ({account_age_days} days ago)\n"
                             f"**Required Minimum:** `{cfg.min_account_age_days} days`\n"
                             f"**Profile Status:** {avatar_str}\n"
-                            f"**Action Taken:** `{cfg.age_action}`"
+                            f"**Action Taken:** `{cfg.age_action}`{' ⚠️ **Failed:** the account is still in the server.' if removal_failed else ''}"
                         ),
                         colour=0xE67E22 if cfg.age_action == "FLAG" else 0xE74C3C,
                         timestamp=datetime.utcnow(),
@@ -332,54 +326,51 @@ class ServerToolsCog(commands.Cog):
                     return  # Stop further processing if member was removed
 
         # ── 2. MASS-JOIN RAID DETECTION ──────────────────────────
-        if self._lockdown_active:
-            return
-
-        self._recent_joins.append((now, member))
+        joins = self._recent_joins[member.guild.id]
+        joins.append((now, member))
 
         # Clean joins outside configured time window
         cutoff = now - timedelta(seconds=cfg.time_window)
-        while self._recent_joins and self._recent_joins[0][0] < cutoff:
-            self._recent_joins.popleft()
+        while joins and joins[0][0] < cutoff:
+            joins.popleft()
 
-        if len(self._recent_joins) >= cfg.join_threshold:
-            raiders = [m for _, m in self._recent_joins]
+        if len(joins) >= cfg.join_threshold:
+            raiders = [m for _, m in joins if m]
+            # Dealt with below; the times still count, so the next raider is caught too.
+            self._recent_joins[member.guild.id] = deque((when, None) for when, _ in joins)
             await self._trigger_raid_action(member.guild, cfg, raiders)
 
     async def _trigger_raid_action(self, guild: discord.Guild, cfg: ServerAntiRaidConfig, raiders: list[discord.Member]) -> None:
-        if self._lockdown_active:
-            return
-
-        self._lockdown_active = True
-        everyone = guild.default_role
+        first = guild.id not in self._raids
+        self._raids.add(guild.id)
         locked = 0
 
         # Always lock down text channels first for immediate safety
-        for channel in guild.text_channels:
-            try:
-                await channel.set_permissions(everyone, send_messages=False, reason=f"Auto-lockdown: Raid detected ({len(raiders)} joins)")
-                locked += 1
-            except discord.Forbidden:
-                pass
+        if first:
+            locked, _ = await lock_channels(guild.text_channels, f"Auto-lockdown: Raid detected ({len(raiders)} joins)", lockdown=True)
 
         # Execute configured action on raider accounts (Auto-Kick / Auto-Ban)
         action_count = 0
-        if cfg.raid_action in ("KICK", "BAN"):
-            for raider in list(raiders):
-                try:
-                    if cfg.raid_action == "KICK":
-                        await raider.kick(reason=f"Auto-Raid Protection: Mass join detected ({len(raiders)} joins in {cfg.time_window}s)")
-                        action_count += 1
-                    elif cfg.raid_action == "BAN":
-                        await raider.ban(reason=f"Auto-Raid Protection: Mass join detected ({len(raiders)} joins in {cfg.time_window}s)", delete_message_days=1)
-                        action_count += 1
-                except Exception as e:
-                    log.error(f"Failed to execute raid {cfg.raid_action} on {raider}: {e}")
+        reason = f"Auto-Raid Protection: Mass join detected ({cfg.join_threshold}+ joins in {cfg.time_window}s)"
+        for raider in raiders:
+            try:
+                if cfg.raid_action == "KICK":
+                    await raider.kick(reason=reason)
+                    action_count += 1
+                elif cfg.raid_action == "BAN":
+                    await raider.ban(reason=reason, delete_message_seconds=86400)
+                    action_count += 1
+            except Exception as e:
+                log.error(f"Failed to execute raid {cfg.raid_action} on {raider}: {e}")
+
+        if not first:
+            log.warning(f"Raid in {guild.name} continues — Action: {cfg.raid_action} executed on {action_count} more accounts")
+            return
 
         # Alert staff in incident logs
         ch = guild.get_channel(CH_INCIDENT_LOGS)
         if ch:
-            action_desc = f"Enforced **{cfg.raid_action}** on **{action_count}** raiding accounts." if cfg.raid_action in ("KICK", "BAN") else "Channels locked. Staff review required."
+            action_desc = f"Enforced **{cfg.raid_action}** on **{action_count}** of **{len(raiders)}** raiding accounts. Anyone who joins while the raid goes on is removed too." if cfg.raid_action in ("KICK", "BAN") else "Channels locked. Staff review required."
             embed = discord.Embed(
                 title="🚨  RAID DETECTED — AUTOMATED DEFENSE ACTIVATED",
                 description=(

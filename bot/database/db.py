@@ -7,9 +7,10 @@ import asyncio
 import logging
 import os
 import uuid
+from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from sqlalchemy import event, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -86,6 +87,12 @@ def setup_read_only() -> None:
     else:
         engine = engine.execution_options(postgresql_readonly=True)  # every transaction is READ ONLY
     SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+async def database_now(session: AsyncSession) -> datetime:
+    """The database's own clock, in UTC without a zone. The clocks of two hosts can disagree."""
+    now = await session.scalar(select(func.current_timestamp()))
+    return now.astimezone(timezone.utc).replace(tzinfo=None) if now.tzinfo else now
 
 
 async def problem() -> str:

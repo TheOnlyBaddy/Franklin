@@ -35,17 +35,22 @@ class TriviaCog(commands.Cog):
             return
 
         self._active_channels.add(ctx.channel.id)
+        try:
+            await self._play(ctx)
+        finally:
+            self._active_channels.discard(ctx.channel.id)
 
+    async def _play(self, ctx: discord.ApplicationContext) -> None:
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.get("https://opentdb.com/api.php?amount=1&type=multiple") as resp:
                     data = await resp.json()
-        except Exception:
+            q = data["results"][0]  # empty when the service is busy
+        except Exception as e:
+            log.warning(f"No trivia question: {e!r}")
             await ctx.respond("❌ Could not fetch a trivia question. Try again.", ephemeral=True)
-            self._active_channels.discard(ctx.channel.id)
             return
 
-        q = data["results"][0]
         question    = unescape(q["question"])
         correct     = unescape(q["correct_answer"])
         incorrect   = [unescape(a) for a in q["incorrect_answers"]]
@@ -104,7 +109,6 @@ class TriviaCog(commands.Cog):
 
         result_embed.set_footer(text="The Richmen's · Est. 2024")
         await ctx.channel.send(embed=result_embed)
-        self._active_channels.discard(ctx.channel.id)
 
     @trivia_group.command(name="score", description="Check your trivia score.")
     async def triviascore(

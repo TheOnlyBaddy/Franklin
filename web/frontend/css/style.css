@@ -604,6 +604,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 10px 12px; text-align: right; }
 th:first-child { padding-left: 0; text-align: left; }
 tr > :last-child { padding-right: 0; }
+thead th { white-space: nowrap; } /* a long name wraps, the headings do not */
 thead th { padding-top: 6px; padding-bottom: 8px; color: var(--muted); font-weight: 600; }
 tbody tr { border-top: 1px solid var(--line); }
 

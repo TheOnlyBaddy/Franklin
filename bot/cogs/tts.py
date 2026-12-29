@@ -620,6 +620,14 @@ class TTSCog(commands.Cog):
                             break
                     await self._stop_session(member.guild.id)
 
+    def _open_session(self, guild_id: int, vc: discord.VoiceClient, channel_id: int) -> None:
+        old = self.sessions.get(guild_id)
+        if old and old.worker_task:
+            old.worker_task.cancel()  # after a move, only one task may read
+        session = TTSSession(vc=vc, channel_id=channel_id, voice=DEFAULT_VOICE)
+        session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
+        self.sessions[guild_id] = session
+
     async def _stop_session(self, guild_id: int) -> None:
         """Cleanly disconnect and destroy TTS session."""
         if guild_id in self.sessions:
@@ -798,9 +806,7 @@ class TTSCog(commands.Cog):
             log.warning(f"Could not self-deafen: {e}")
 
         # Create session strictly bound to the Voice Channel's own ID
-        session = TTSSession(vc=vc, channel_id=target_vc.id, voice=DEFAULT_VOICE)
-        session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
-        self.sessions[guild_id] = session
+        self._open_session(guild_id, vc, target_vc.id)
 
         user_voice_display = voice_display_name(self.user_voices.get(ctx.author.id, DEFAULT_VOICE))
         await ctx.respond(
@@ -856,9 +862,7 @@ class TTSCog(commands.Cog):
         except Exception as e:
             log.warning(f"Could not self-deafen: {e}")
 
-        session = TTSSession(vc=vc, channel_id=target_vc.id, voice=DEFAULT_VOICE)
-        session.worker_task = asyncio.create_task(self._queue_worker(guild_id))
-        self.sessions[guild_id] = session
+        self._open_session(guild_id, vc, target_vc.id)
         log.info(f"Started in #{target_vc.name}")
         return True
 

@@ -33,7 +33,11 @@ SQLAlchemy>=2.0.36,<2.1
 alembic>=1.13.1,<2.0
 
 # Utilities
-python-dotenv==1.0.0
-aiohttp>=3.13.2,<4.0
+# These minimums fix known security problems (pip-audit, December 2026).
+python-dotenv>=1.2.2,<2
+aiohttp>=3.14.4,<4.0
 feedparser==6.0.11
-Pillow>=10.0.0
+Pillow>=13.0.0,<14
+# Not used directly, but aiohttp and others install them.
+certifi>=2026.10.18
+multidict>=6.9.1,<7

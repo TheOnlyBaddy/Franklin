@@ -46,8 +46,27 @@ async def close_ticket_record(thread_id: int, closed_by_id: int | None = None) -
         log.error(f"  ❌  Ticket DB     : Could not close ticket {thread_id} in DB — {e}")
 
 
+def _runs_tickets(member: discord.Member) -> bool:
+    return member.id == member.guild.owner_id or any(r.name in STAFF_ROLES for r in member.roles)
+
+
+_opening: set[int] = set()  # members whose ticket is being opened right now
+
+
 async def create_support_ticket(interaction: discord.Interaction) -> None:
-    """Core logic to create a private concierge support ticket thread."""
+    """Create a private concierge support ticket thread. A second press while it opens is refused."""
+    member_id = interaction.user.id
+    if member_id in _opening:
+        await interaction.response.send_message("⏳ Your ticket is already being opened.", ephemeral=True)
+        return
+    _opening.add(member_id)
+    try:
+        await _create_support_ticket(interaction)
+    finally:
+        _opening.discard(member_id)
+
+
+async def _create_support_ticket(interaction: discord.Interaction) -> None:
     try:
         await interaction.response.defer(ephemeral=True)
     except Exception:
@@ -114,7 +133,7 @@ async def create_support_ticket(interaction: discord.Interaction) -> None:
             description=(
                 f"**Member:** {member.mention} (`{member.id}`)\n"
                 f"**Thread:** {thread.mention}\n"
-                f"**Time:** <t:{int(datetime.utcnow().timestamp())}:R>"
+                f"**Time:** <t:{int(datetime.now(timezone.utc).timestamp())}:R>"
             ),
             colour=0x2ECC71,
             timestamp=datetime.utcnow(),
@@ -166,7 +185,7 @@ class TicketControlView(discord.ui.View):
     async def claim_ticket(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         member = interaction.user
-        is_staff_member = any(r.name in STAFF_ROLES for r in member.roles)
+        is_staff_member = _runs_tickets(member)
 
         if not is_staff_member:
             log.warning(f"🚫 [DENIED] Ticket claim attempt by non-staff @{member}")
@@ -186,7 +205,7 @@ class TicketControlView(discord.ui.View):
     async def close_ticket(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         member = interaction.user
-        is_staff_member = any(r.name in STAFF_ROLES for r in member.roles)
+        is_staff_member = _runs_tickets(member)
 
         if not is_staff_member:
             log.warning(f"🚫 [DENIED] Ticket close attempt by non-staff @{member}")
@@ -198,7 +217,7 @@ class TicketControlView(discord.ui.View):
 
         # Build transcript
         transcript_lines = [f"TICKET TRANSCRIPT — {thread.name}", f"Closed by: {member}", f"Date: {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}", "=" * 60, ""]
-        async for msg in thread.history(limit=200, oldest_first=True):
+        async for msg in thread.history(limit=None, oldest_first=True):
             timestamp = msg.created_at.strftime("%Y-%m-%d %H:%M")
             content   = msg.content or "[embed/attachment]"
             transcript_lines.append(f"[{timestamp}] {msg.author.display_name}: {content}")
@@ -211,23 +230,29 @@ class TicketControlView(discord.ui.View):
 
         # Post transcript to concierge-logs
         log_channel = config.get_log_channel(guild, "CONCIERGE_LOGS", "concierge-logs", "ticket-logs")
+        posted = False
         if log_channel:
             log_embed = discord.Embed(
                 title="🔒  Ticket Closed",
                 description=(
                     f"**Thread:** {thread.name}\n"
                     f"**Closed by:** {member.mention}\n"
-                    f"**Time:** <t:{int(datetime.utcnow().timestamp())}:R>"
+                    f"**Time:** <t:{int(datetime.now(timezone.utc).timestamp())}:R>"
                 ),
                 colour=0xE74C3C,
                 timestamp=datetime.utcnow(),
             )
             log_embed.set_footer(text="The Richmen's · Est. 2024")
-            await log_channel.send(embed=log_embed, file=transcript_file)
+            try:
+                await log_channel.send(embed=log_embed, file=transcript_file)
+                posted = True
+            except discord.HTTPException as e:
+                log.error(f"  ❌  Ticket        : Could not post the transcript of #{thread.name} — {e}")
 
+        note = "" if posted else "\n⚠️ The transcript could not be posted to the staff log, so keep this thread."
         await thread.send(
             embed=discord.Embed(
-                description=f"🔒 Ticket closed by {member.mention}. This thread will be archived.",
+                description=f"🔒 Ticket closed by {member.mention}. This thread will be archived.{note}",
                 colour=0xE74C3C,
             )
         )

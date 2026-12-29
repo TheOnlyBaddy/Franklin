@@ -603,6 +603,33 @@ class TempBanRecord(Base):
         return f"<TempBanRecord user={self.user_id} unban_at={self.unban_at} active={self.active}>"
 
 
+# ── Scheduled Announcements ────────────────────────────────────
+class ScheduledAnnouncement(Base):
+    __tablename__ = "scheduled_announcements"
+
+    id: Mapped[int]              = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int]        = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int]      = mapped_column(BigInteger, nullable=False)
+    title: Mapped[str]           = mapped_column(Text, nullable=False)
+    message: Mapped[str]         = mapped_column(Text, nullable=False)
+    ping: Mapped[bool]           = mapped_column(Boolean, default=False, nullable=False)
+    author_name: Mapped[str]     = mapped_column(String(64), nullable=False)
+    author_icon: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fire_at: Mapped[datetime]    = mapped_column(DateTime, nullable=False, index=True)
+    status: Mapped[str]          = mapped_column(String(32), default="PENDING", nullable=False, index=True)  # PENDING | SENT | CANCELLED
+
+
+# ── Locked Channels ────────────────────────────────────────────
+class LockedChannel(Base):
+    """What @everyone could do in a channel before Franklin locked it, so that unlocking puts exactly that back."""
+    __tablename__ = "locked_channels"
+
+    channel_id: Mapped[int]          = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    guild_id: Mapped[int]            = mapped_column(BigInteger, nullable=False, index=True)
+    could_send: Mapped[bool | None]  = mapped_column(Boolean, nullable=True)
+    lockdown: Mapped[bool]           = mapped_column(Boolean, default=False, nullable=False)
+
+
 # ── User Rank Card Customization ──────────────────────────────
 class UserRankCardConfig(Base):
     __tablename__ = "user_rank_card_configs"

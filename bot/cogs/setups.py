@@ -363,14 +363,6 @@ class SetupStarRatingButton(discord.ui.Button):
                 pass
 
 
-class SetupRatingSelectorView(discord.ui.View):
-    def __init__(self, message_id: int, is_potato: bool = False):
-        super().__init__(timeout=120)
-        self.message_id = message_id
-        for i in range(1, 6):
-            self.add_item(SetupStarRatingButton(stars=i, is_potato=is_potato))
-
-
 class SetupActionView(discord.ui.View):
     """Persistent view attached to setup showcase cards with 1-5 star buttons directly in UI and native Discussion link button."""
     def __init__(self, is_potato: bool = False, thread_url: str | None = None):
@@ -543,7 +535,10 @@ class SetupAdviceSolvedView(discord.ui.View):
             return
 
         has_staff = check_is_staff(interaction.user)
-        is_owner = (thread.owner_id == interaction.user.id)
+        # Franklin opens the thread, so its owner is Franklin; the first line of this card names the member who asked
+        card = interaction.message.embeds[0].description if interaction.message and interaction.message.embeds else ""
+        asked = re.match(r"\*\*Member:\*\* <@!?(\d+)>", card or "")
+        is_owner = bool(asked) and int(asked[1]) == interaction.user.id
 
         if not (is_owner or has_staff):
             await interaction.response.send_message("❌ Only the member who asked the question (or Staff) can mark it as solved.", ephemeral=True)
@@ -897,15 +892,20 @@ def render_wishlist_embed(user: discord.User | discord.Member, items: list[GearW
 
     lines = []
     for i, item in enumerate(items, 1):
-        ts = int(item.added_at.timestamp())
+        ts = int(item.added_at.replace(tzinfo=timezone.utc).timestamp())
         if item.product_url:
             lines.append(f"`#{i}` 🔥 **[{item.item_name}]({item.product_url})** — added <t:{ts}:R>")
         else:
             lines.append(f"`#{i}` 🔥 **{item.item_name}** — added <t:{ts}:R>")
 
-    embed.description += "\n\n" + "\n\n".join(lines[:20])
-    if len(items) > 20:
-        embed.description += f"\n\n*...and {len(items) - 20} more items.*"
+    shown = 0
+    for line in lines[:20]:
+        if len(embed.description) + len(line) > 4000:  # Discord's limit is 4096
+            break
+        embed.description += "\n\n" + line
+        shown += 1
+    if len(items) > shown:
+        embed.description += f"\n\n*...and {len(items) - shown} more items.*"
 
     embed.set_footer(text="Use the dropdown below to remove any item from your wishlist.")
     return embed
@@ -1086,9 +1086,19 @@ class GearPreviewView(discord.ui.View):
         super().__init__(timeout=300)
         self.cog = cog
         self.gear_data = gear_data
+        self.finished = False  # published or cancelled
+
+    async def _already_finished(self, interaction: discord.Interaction) -> bool:
+        if self.finished:
+            await interaction.response.send_message("ℹ️ This preview was already published or cancelled.", ephemeral=True)
+            return True
+        self.finished = True
+        return False
 
     @discord.ui.button(label="Publish to Store", style=discord.ButtonStyle.success, emoji="🚀")
     async def publish_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if await self._already_finished(interaction):
+            return
         try:
             await interaction.response.defer(ephemeral=True)
         except Exception:
@@ -1184,7 +1194,9 @@ class GearPreviewView(discord.ui.View):
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.danger, emoji="❌")
     async def cancel_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
-        await interaction.response.send_message("❌ Submission cancelled.", ephemeral=True)
+        if await self._already_finished(interaction):
+            return
+        await interaction.response.edit_message(content="❌ Submission cancelled.", embed=None, view=None)
 
 
 # ── Setup Lounge Cog Main Implementation ──────────────────────

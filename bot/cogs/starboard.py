@@ -1,9 +1,12 @@
+import asyncio
 import logging
-from datetime import datetime
 import discord
 import config
 from config import Channels, Roles
 from discord.ext import commands
+from sqlalchemy import delete, select
+from database.db import get_session
+from database.models import StarboardEntry
 from utils.checks import is_staff
 
 log = logging.getLogger("architect.starboard")
@@ -28,11 +31,39 @@ class StarboardCog(commands.Cog):
 
     def __init__(self, bot: discord.Bot):
         self.bot = bot
-        # Track posted messages to avoid duplicates: {original_msg_id: starboard_msg_id}
+        # What the starboard_entries table holds, as far as it was needed: {original_msg_id: starboard_msg_id}
         self._posted: dict[int, int] = {}
+        self._lock = asyncio.Lock()  # two stars at the same moment must not post twice
+
+    async def _find_post(self, message_id: int) -> int | None:
+        if message_id not in self._posted:
+            async with await get_session() as session:
+                saved = await session.scalar(select(StarboardEntry.star_message_id).where(StarboardEntry.orig_message_id == message_id))
+            if saved:
+                self._posted[message_id] = saved
+        return self._posted.get(message_id)
+
+    async def _remember(self, message: discord.Message, post_id: int, stars: int) -> None:
+        self._posted[message.id] = post_id
+        try:
+            async with await get_session() as session:
+                session.add(StarboardEntry(guild_id=message.guild.id, orig_message_id=message.id, star_message_id=post_id, author_id=message.author.id, star_count=stars))
+                await session.commit()
+        except Exception as e:
+            log.error(f"Could not save the starboard post of message {message.id}: {e}")
+
+    async def _forget(self, message_id: int) -> None:
+        self._posted.pop(message_id, None)
+        async with await get_session() as session:
+            await session.execute(delete(StarboardEntry).where(StarboardEntry.orig_message_id == message_id))
+            await session.commit()
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
+        async with self._lock:
+            await self._star_added(payload)
+
+    async def _star_added(self, payload: discord.RawReactionActionEvent) -> None:
         if payload.guild_id != config.GUILD_ID:
             return
         if str(payload.emoji) != STAR_EMOJI:
@@ -55,7 +86,7 @@ class StarboardCog(commands.Cog):
 
         try:
             message = await channel.fetch_message(payload.message_id)
-        except discord.NotFound:
+        except discord.HTTPException:
             return
 
         if message.author.bot:
@@ -72,14 +103,14 @@ class StarboardCog(commands.Cog):
             return
 
         # Already posted — update star count
-        if message.id in self._posted:
+        if post_id := await self._find_post(message.id):
             try:
-                sb_msg = await starboard.fetch_message(self._posted[message.id])
+                sb_msg = await starboard.fetch_message(post_id)
                 await sb_msg.edit(
                     content=f"{STAR_EMOJI} **{star_count}** | {channel.mention}"
                 )
             except discord.NotFound:
-                del self._posted[message.id]
+                await self._forget(message.id)
             return
 
         # Build embed
@@ -104,7 +135,7 @@ class StarboardCog(commands.Cog):
             content=f"{STAR_EMOJI} **{star_count}** | {channel.mention}",
             embed=embed,
         )
-        self._posted[message.id] = sb_msg.id
+        await self._remember(message, sb_msg.id, star_count)
         log.info(f"Starred message {message.id} by {message.author} ({star_count} stars)")
 
     @commands.Cog.listener()
@@ -113,9 +144,12 @@ class StarboardCog(commands.Cog):
             return
         if str(payload.emoji) != STAR_EMOJI:
             return
-        if payload.message_id not in self._posted:
-            return
+        async with self._lock:
+            post_id = await self._find_post(payload.message_id)
+            if post_id:
+                await self._star_removed(payload, post_id)
 
+    async def _star_removed(self, payload: discord.RawReactionActionEvent, post_id: int) -> None:
         guild   = self.bot.get_guild(payload.guild_id)
         if not guild:
             return
@@ -129,7 +163,7 @@ class StarboardCog(commands.Cog):
 
         try:
             message = await channel.fetch_message(payload.message_id)
-        except discord.NotFound:
+        except discord.HTTPException:
             return
 
         star_count = 0
@@ -141,15 +175,15 @@ class StarboardCog(commands.Cog):
         # Remove from starboard if stars drop below threshold
         if star_count < STAR_THRESHOLD:
             try:
-                sb_msg = await starboard.fetch_message(self._posted[message.id])
+                sb_msg = await starboard.fetch_message(post_id)
                 await sb_msg.delete()
-                del self._posted[message.id]
             except discord.NotFound:
                 pass
+            await self._forget(message.id)
         else:
             # Update count
             try:
-                sb_msg = await starboard.fetch_message(self._posted[message.id])
+                sb_msg = await starboard.fetch_message(post_id)
                 await sb_msg.edit(content=f"{STAR_EMOJI} **{star_count}** | {channel.mention}")
             except discord.NotFound:
                 pass

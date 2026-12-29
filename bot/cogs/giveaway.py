@@ -17,6 +17,7 @@ import config
 from database.db import get_session
 from database.models import GiveawayData
 from utils.checks import is_staff, check_is_staff, is_moderator, is_bot_role
+from utils.durations import parse_duration
 
 log = logging.getLogger("architect.giveaway")
 
@@ -143,30 +144,6 @@ def get_past_winners_channel(guild: discord.Guild) -> discord.TextChannel | None
     return None
 
 
-def get_giveaway_rules_channel(guild: discord.Guild) -> discord.TextChannel | None:
-    """Find the #giveaway-rules / #terms-of-entry channel via configured ID or fuzzy name matching."""
-    rules_id = getattr(config.Channels, "GIVEAWAY_RULES", None)
-    if rules_id:
-        ch = guild.get_channel(rules_id)
-        if ch and isinstance(ch, discord.TextChannel):
-            return ch
-    for ch in guild.text_channels:
-        clean = ch.name.lower().replace(" ", "-").replace("_", "-")
-        if (
-            "terms-of-entry" in clean
-            or "term-of-entry" in clean
-            or "terms-of-enter" in clean
-            or "term-of-enter" in clean
-            or ("term" in clean and ("enter" in clean or "entry" in clean))
-            or "giveaway-rule" in clean
-            or "giveaway_rule" in clean
-            or "prize-room-rule" in clean
-            or "giveaway-codex" in clean
-        ):
-            return ch
-    return None
-
-
 def get_member_highest_staff_role(member: discord.Member | discord.User | None) -> str:
     """Returns the mention of the member's highest staff role tag, falling back to member mention."""
     if not member:
@@ -270,25 +247,6 @@ async def post_victory_ledger(
     except Exception as e:
         log.error(f"  ❌  Giveaways       : Failed to post victory ledger to #{past_winners_ch.name} — {e}")
         return False
-
-
-def parse_duration(duration_str: str) -> timedelta | None:
-    """Parse duration strings like 10m, 1h, 12h, 1d, 3d into a timedelta object."""
-    if not duration_str:
-        return None
-    match = re.match(r"^(\d+)\s*([smhd])$", duration_str.strip().lower())
-    if not match:
-        return None
-    amount, unit = int(match.group(1)), match.group(2)
-    if unit == "s":
-        return timedelta(seconds=amount)
-    elif unit == "m":
-        return timedelta(minutes=amount)
-    elif unit == "h":
-        return timedelta(hours=amount)
-    elif unit == "d":
-        return timedelta(days=amount)
-    return None
 
 
 def get_giveaway_ping_role(
@@ -521,6 +479,10 @@ class LaunchGiveawayFormModal(discord.ui.Modal):
             elif isinstance(obj, discord.Member) and obj.mention not in self.setup_view.config_data.extra_member_pings:
                 self.setup_view.config_data.extra_member_pings.append(obj.mention)
 
+        if image_url and not image_url.startswith(("https://", "http://")):
+            self.setup_view.config_data.image_url = None
+            await interaction.response.send_message("❌ The picture must be a web address that starts with `https://`. Press the button again, the rest of your text is still there.", ephemeral=True)
+            return
         await interaction.response.defer(ephemeral=True)
         await self.setup_view.execute_launch(interaction)
 
@@ -905,6 +867,7 @@ class GiveawayCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self) -> None:
         """Pick up saved giveaways this process is not running yet. Safe to repeat on every reconnect."""
+        self.bot.add_view(ConcludedGiveawayView(self, "", 1))  # old "Reroll Winner" buttons; prize and count come from the database
         while True:
             try:
                 async with await get_session() as session:
@@ -1131,8 +1094,21 @@ class GiveawayCog(commands.Cog):
         prize: str,
         winner_count: int,
     ) -> None:
-        """Reroll a new giveaway winner directly from UI button click."""
-        entrants = await self.get_entrants(msg)
+        """Reroll a new giveaway winner directly from UI button click. Whoever just won cannot win again."""
+        async with await get_session() as session:
+            saved = await session.scalar(select(GiveawayData).where(GiveawayData.message_id == msg.id))
+        if saved:
+            prize, winner_count = saved.prize, saved.winner_count
+        elif not prize:
+            await interaction.followup.send("❌ This giveaway is no longer saved, so it cannot be rerolled.", ephemeral=True)
+            return
+
+        just_won = set(json.loads(saved.winner_ids_json)) if saved else set()
+        everyone = await self.get_entrants(msg)
+        entrants = [user for user in everyone if user.id not in just_won]
+        if everyone and not entrants:
+            await interaction.followup.send(f"❌ Nobody else entered the giveaway for **{prize}**.", ephemeral=True)
+            return
         if not entrants:
             await interaction.followup.send(f"❌ No valid entrants found on giveaway for **{prize}**.", ephemeral=True)
             return

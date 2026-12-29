@@ -1166,11 +1166,12 @@ async def start_website(bot, held_port=None):
                 }, status=http_status)
 
             async def get_logs(request):
+                def last_lines() -> str:
+                    with open("architect.log", "r", encoding="utf-8", errors="replace") as f:
+                        return "".join(f.readlines()[-150:])
                 try:
                     if os.path.exists("architect.log"):
-                        with open("architect.log", "r", encoding="utf-8", errors="replace") as f:
-                            lines = f.readlines()
-                            return web.Response(text="".join(lines[-150:]), content_type="text/plain", charset="utf-8")
+                        return web.Response(text=await asyncio.to_thread(last_lines), content_type="text/plain", charset="utf-8")
                     return web.Response(text="No architect.log found yet.", status=404)
                 except Exception as e:
                     return web.Response(text=f"Error reading logs: {e}", status=500)

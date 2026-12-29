@@ -105,7 +105,7 @@ async def other_server(estate):
         await cog.on_member_join(person(estate, new_id(), guild=other))
     lone = person(estate, new_id())
     await cog.on_member_join(lone)
-    print("  12 people joined ANOTHER server: lockdown flag is", cog._lockdown_active, "so protection of the main server is", "off" if cog._lockdown_active else "on")
+    print("  12 people joined ANOTHER server: servers with a raid:", len(cog._raids), "| the main server is counted as raided already:", GUILD in cog._raids)
 
 
 @scenario
@@ -288,16 +288,19 @@ async def after_restart(estate):
     await estate.command("reminder", MEMBER, {"duration": "1m", "message": "tea"})
     await estate.command("schedule create", GODFATHER, {"title": "Party", "message": "Tonight", "delay": "1m"})
     await estate.command("afk", MEMBER, {"reason": "lunch"})
-    for t in asyncio.all_tasks():
-        if any(n in repr(t) for n in ("_send_reminder", "_fire_announcement")):
-            t.cancel()
-    print("  saved reminders:", [(r.status) for r in await rows(select(M.UserReminder))], "| saved announcements:", await count(M.AnnouncementRecord))
+    async with await db.get_session() as s:
+        past = datetime.utcnow() - timedelta(minutes=5)
+        (await s.scalar(select(M.UserReminder))).remind_at = past
+        (await s.scalar(select(M.ScheduledAnnouncement))).fire_at = past
+        await s.commit()
+    for name, loop in (("UtilityCog", "send_reminders"), ("AnnouncementsCog", "post_due")):
+        getattr(estate.bot.get_cog(name), loop).cancel()
+    print("  saved reminders:", [(r.status) for r in await rows(select(M.UserReminder))], "| saved announcements:", await count(M.ScheduledAnnouncement))
     estate.start()
     estate.discord.log.clear()
     await estate.ready()
     await E.REAL_SLEEP(1)
-    print("  after the restart: tasks for them:", [repr(t)[:60] for t in asyncio.all_tasks() if "_send_reminder" in repr(t) or "_fire_announcement" in repr(t)],
-          "| messages about them:", [t for t in texts(estate) if "tea" in t or "Party" in t])
+    print("  after the restart, messages about them:", [t for t in texts(estate) if "tea" in t or "Party" in t])
 
 
 @scenario
@@ -324,10 +327,10 @@ async def starboard(estate):
                                                      discord.PartialEmoji(name="⭐"), "REACTION_ADD")
     cog = estate.bot.get_cog("StarboardCog")
     await asyncio.gather(cog.on_raw_reaction_add(payload()), cog.on_raw_reaction_add(payload()))
-    print("  two stars at the same moment: posts", len(texts(estate)))
+    print("  two stars at the same moment: posts", sum("best message" in t for t in texts(estate)))
     estate.start()
     await estate.bot.get_cog("StarboardCog").on_raw_reaction_add(payload())
-    print("  one more star after a restart: posts", len(texts(estate)), "| rows in the starboard table:", await count(M.StarboardEntry))
+    print("  one more star after a restart: posts", sum("best message" in t for t in texts(estate)), "| rows in the starboard table:", await count(M.StarboardEntry))
 
 
 @scenario
@@ -427,6 +430,7 @@ async def two_tts_workers(estate):
     type(estate.guild).voice_client = property(lambda self: vc)
     await cog.start_tts_session(places[0])
     await cog.start_tts_session(places[1])
+    await estate.settle()
     print("  reading tasks after the move:", sum("_queue_worker" in repr(t) and not t.done() for t in asyncio.all_tasks()), "(1 is right)")
 
 
@@ -461,7 +465,7 @@ async def buttons_after_restart(estate):
     views = {"giveaway, ended (Reroll)": ConcludedGiveawayView(cog, "car", 1), "operations center": OperationsCenterView(estate.bot), "open a ticket": t.OpenTicketButton(), "welcome": welcome.WelcomeEntranceView(),
              "verify": verification.VerifyButton(), "gear card": s.GearCardActionView(), "interest roles": roles.build_interest_view(), "game roles": roles.build_game_roles_view(),
              "platform": roles.build_platform_view(), "region": roles.build_region_view(), "pings": roles.build_ping_view(), "age": roles.build_age_view(), "gender": roles.build_gender_view(),
-             "advice solved": s.SetupAdviceSolvedView(), "ticket controls": t.TicketControlView()}
+             "advice solved": s.SetupAdviceSolvedView(), "ticket controls (Close needs a thread, see the tickets scenario)": t.TicketControlView()}
     for name, view in views.items():
         made[name] = d.message(E.COMMANDS_CHANNEL, {"content": "x", "components": view.to_components()})
     for command, what in (("squad", "squad"), ("heist", "heist")):
@@ -497,11 +501,13 @@ async def welcome_card(estate):
 @scenario
 async def advice_solved(estate):
     """The bot opens the help thread, so Discord names the bot as its owner."""
+    from types import SimpleNamespace
     from cogs.setups import SetupAdviceSolvedView
     thread = discord.Thread(guild=estate.guild, state=estate.bot._connection, data=E.thread("help", str(E.CHANNELS[0]["id"]), 11) | {"owner_id": str(BOT)})
 
     class Pressed:
         channel, user, said = thread, estate.guild.get_member(MEMBER), []
+        message = SimpleNamespace(embeds=[discord.Embed(description=f"**Member:** <@{MEMBER}>")])
 
         class response:
             async def send_message(text=None, **k):

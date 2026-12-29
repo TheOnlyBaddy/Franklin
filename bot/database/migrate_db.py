@@ -37,7 +37,8 @@ def _make_engine(url: str):
     )
 
 
-async def migrate(src_url: str, dst_url: str) -> None:
+async def migrate(src_url: str, dst_url: str, replace: bool = False) -> None:
+    """Copy every table. A destination that already holds rows is only emptied with replace=True."""
     src_engine = _make_engine(src_url)
     dst_engine = _make_engine(dst_url)
     dst_is_sqlite = dst_url.lower().startswith("sqlite")
@@ -48,8 +49,11 @@ async def migrate(src_url: str, dst_url: str) -> None:
             if dst_is_sqlite:
                 await dst_conn.execute(text("PRAGMA foreign_keys=OFF;"))
             await dst_conn.run_sync(Base.metadata.create_all)
+            used = [t.name for t in Base.metadata.sorted_tables if (await dst_conn.execute(select(t).limit(1))).first()]
+        if used and not replace:
+            raise SystemExit(f"Nothing was copied: the destination already holds data ({', '.join(used)}). Add --replace to empty those tables first.")
 
-        total_rows = 0
+        total_rows, unread = 0, []
         for table in Base.metadata.sorted_tables:
             async with src_engine.connect() as src_conn:
                 try:
@@ -57,6 +61,7 @@ async def migrate(src_url: str, dst_url: str) -> None:
                     rows = [dict(r._mapping) for r in res.fetchall()]
                 except Exception as e:
                     print(f"  [SKIP] {table.name}: {e}")
+                    unread.append(table.name)
                     continue
 
             async with dst_engine.begin() as dst_conn:
@@ -81,6 +86,8 @@ async def migrate(src_url: str, dst_url: str) -> None:
             total_rows += len(rows)
             print(f"  [OK]   {table.name}: {len(rows)} row(s)")
 
+        if unread:
+            raise SystemExit(f"\nNOT complete: copied {total_rows} rows, but these tables could not be read and were left as they were: {', '.join(unread)}")
         print(f"\nMigration complete! Copied {total_rows} total rows across {len(Base.metadata.sorted_tables)} tables.")
     finally:
         await src_engine.dispose()
@@ -91,8 +98,9 @@ def main():
     parser = argparse.ArgumentParser(description="Migrate all Architect Bot tables between PostgreSQL and SQLite.")
     parser.add_argument("--from", dest="src", required=True, help="Source DATABASE_URL")
     parser.add_argument("--to", dest="dst", required=True, help="Destination DATABASE_URL")
+    parser.add_argument("--replace", action="store_true", help="Empty the destination's tables first, if they hold data")
     args = parser.parse_args()
-    asyncio.run(migrate(args.src, args.dst))
+    asyncio.run(migrate(args.src, args.dst, args.replace))
 
 
 if __name__ == "__main__":

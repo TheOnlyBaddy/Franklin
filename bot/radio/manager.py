@@ -570,7 +570,7 @@ class RadioStationBot(discord.Bot):
     async def handle_play(self, ctx: discord.ApplicationContext, query: str):
         """Called by main bot slash command to play/queue audio on this station."""
         loading_embed = discord.Embed(
-            description=f"📻 **Searching & tuning station track:** `{query}`...",
+            description=f"📻 **Searching & tuning station track:** `{query[:200]}`...",
             colour=self.colour
         )
         await ctx.respond(embed=loading_embed)

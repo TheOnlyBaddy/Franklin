@@ -7,12 +7,13 @@ import logging
 import asyncio
 import aiohttp
 import feedparser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import discord
 import config
 from config import Channels, Roles, YouTube
 from discord.ext import commands, tasks
 from utils.checks import is_staff
+import json
 import os
 import re
 import socket
@@ -808,17 +809,21 @@ class YouTubeCog(commands.Cog):
                     if entries:
                         vid_id = entries[0].get("yt_videoid", "")
                         if vid_id:
-                            self._last_seen[yt_id] = vid_id
-                            log.info(f"  ✅  Seeded {name}: {vid_id}")
-                            
-                            # Ensure it is stored in database as published to prevent duplicates on reboot
                             async with await get_session() as db_session:
-                                stmt = select(PublishedNews).where(
-                                    PublishedNews.game == f"yt:{name}",
-                                    PublishedNews.article_id == vid_id
-                                )
-                                res = await db_session.execute(stmt)
-                                if not res.scalar_one_or_none():
+                                known = set((await db_session.scalars(
+                                    select(PublishedNews.article_id).where(PublishedNews.game == f"yt:{name}")
+                                )).all())
+                                published = entries[0].get("published_parsed")
+                                age = datetime.now(timezone.utc) - datetime(*published[:6], tzinfo=timezone.utc) if published else None
+                                if known and vid_id not in known and age is not None and age < timedelta(days=7):
+                                    self._last_seen[yt_id] = ""  # published while Franklin was off: the next check announces it
+                                    log.info(f"  ✅  Seeded {name}: {vid_id} is new")
+                                    continue
+
+                                self._last_seen[yt_id] = vid_id
+                                log.info(f"  ✅  Seeded {name}: {vid_id}")
+                                # Ensure it is stored in database as published to prevent duplicates on reboot
+                                if vid_id not in known:
                                     news = PublishedNews(game=f"yt:{name}", article_id=vid_id)
                                     db_session.add(news)
                                     await db_session.commit()
@@ -833,7 +838,6 @@ class YouTubeCog(commands.Cog):
 
         # Prune YouTube database records older than 30 days to keep Supabase free tier usage tiny
         try:
-            from datetime import timedelta
             from sqlalchemy import delete
             cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)
             async with await get_session() as db_session:
@@ -1467,9 +1471,11 @@ class YouTubeCog(commands.Cog):
             return True
         except discord.Forbidden:
             log.error(f"Cannot post to channel {discord_channel_id} — missing permissions")
+            self._last_seen[yt_channel_id] = last_seen  # not posted, so the next check tries again
             return False
-        except discord.HTTPException as e:
-            log.error(f"HTTP error posting for {name}: {e}")
+        except Exception as e:
+            log.error(f"Could not post the video of {name}: {e}")
+            self._last_seen[yt_channel_id] = last_seen
             return False
 
     spotlight_group = discord.SlashCommandGroup(
@@ -1650,10 +1656,10 @@ class YouTubeCog(commands.Cog):
     async def addcreator(
         self,
         ctx: discord.ApplicationContext,
-        youtube_channel_id: discord.Option(str, "YouTube channel ID (UCxxxxxxx)", required=True),
-        creator_name: discord.Option(str, "Display name", required=True),
+        youtube_channel_id: discord.Option(str, "YouTube channel ID (UCxxxxxxx)", required=True, max_length=64),
+        creator_name: discord.Option(str, "Display name", required=True, max_length=100),
         discord_channel: discord.Option(discord.TextChannel, "Discord channel to post in", required=True),
-        slogan: discord.Option(str, "Creator's personal notification slogan", required=False, default=""),
+        slogan: discord.Option(str, "Creator's personal notification slogan", required=False, default="", max_length=300),
     ) -> None:
         await ctx.defer(ephemeral=True)
 
@@ -1708,7 +1714,7 @@ class YouTubeCog(commands.Cog):
     async def removecreator(
         self,
         ctx: discord.ApplicationContext,
-        creator_name: discord.Option(str, "Creator name to remove", required=True),
+        creator_name: discord.Option(str, "Creator name to remove", required=True, max_length=100),
     ) -> None:
         await ctx.defer(ephemeral=True)
 

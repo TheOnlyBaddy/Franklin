@@ -9,9 +9,9 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from database.db import get_session
+from database.db import database_now, get_session
 from database.models import BotLeaderLock, HostTelemetry
 
 log = logging.getLogger("architect")
@@ -63,7 +63,7 @@ def get_instance_display() -> tuple[str, str]:
 
 
 def get_next_failover_node(
-    current_instance: str, all_hosts: dict | None = None
+    current_instance: str, all_hosts: dict | None = None, now_utc: datetime | None = None
 ) -> tuple[str | None, str, int, str, bool]:
     """
     Determine the partner node for failover between 'homedroid' and 'local'.
@@ -74,7 +74,7 @@ def get_next_failover_node(
     emoji, label = HOST_DISPLAY_NAMES.get(partner, ("🖥️", partner.capitalize()))
 
     if all_hosts:
-        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        now_utc = now_utc or datetime.now(timezone.utc).replace(tzinfo=None)
         rec = all_hosts.get(partner)
         if rec and rec.last_heartbeat:
             diff = (now_utc - rec.last_heartbeat).total_seconds()
@@ -97,11 +97,11 @@ async def record_host_telemetry(status: str) -> None:
     """
     instance_name, _ = get_instance_info()
     emoji, display_name = get_instance_display()
-    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    current_month = now_utc.strftime("%Y-%m")
 
     try:
         async with await get_session() as session:
+            now_utc = await database_now(session)
+            current_month = now_utc.strftime("%Y-%m")
             res = await session.execute(
                 select(HostTelemetry).where(HostTelemetry.instance_name == instance_name)
             )
@@ -158,9 +158,10 @@ async def wait_for_leadership(on_standby=None) -> tuple[bool, bool]:
                     select(BotLeaderLock).where(BotLeaderLock.id == 1)
                 )
                 lock = result.scalar_one_or_none()
-                now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+                now_utc = await database_now(session)
 
                 if not lock:
+                    # If the other host does the same right now, the database refuses the second row and we look again
                     new_lock = BotLeaderLock(
                         id=1,
                         leader_name=instance_name,
@@ -175,16 +176,8 @@ async def wait_for_leadership(on_standby=None) -> tuple[bool, bool]:
 
                 time_diff = (now_utc - lock.last_heartbeat).total_seconds()
 
-                # Case 1: We are already the leader
-                if lock.leader_name == instance_name:
-                    lock.last_heartbeat = now_utc
-                    await session.commit()
-                    log.info(f"  👑  Host           : '{instance_name}' is running the bot")
-                    await record_host_telemetry("ACTIVE")
-                    return True, False
-
-                # Case 2: Another leader is actively running and healthy (< 15s) -> stand by
-                if time_diff < 15:
+                # Another leader is actively running and healthy (< 15s) -> stand by
+                if lock.leader_name != instance_name and time_diff < 15:
                     if lock.leader_name != standby_for:
                         standby_for = lock.leader_name
                         log.info(
@@ -197,12 +190,27 @@ async def wait_for_leadership(on_standby=None) -> tuple[bool, bool]:
                     await asyncio.sleep(5)
                     continue
 
-                # Case 3: Previous leader is stale (>= 15s) -> Takeover!
+                # The lock is ours already, or its leader is stale (>= 15s) -> take it.
+                # Only if nobody else took it since we looked: two hosts can get here at the same moment.
                 old_leader = lock.leader_name
-                lock.leader_name = instance_name
-                lock.priority = priority
-                lock.last_heartbeat = now_utc
+                taken = await session.execute(
+                    update(BotLeaderLock)
+                    .where(
+                        BotLeaderLock.id == 1,
+                        BotLeaderLock.leader_name == old_leader,
+                        BotLeaderLock.last_heartbeat == lock.last_heartbeat,
+                    )
+                    .values(leader_name=instance_name, priority=priority, last_heartbeat=now_utc)
+                    .execution_options(synchronize_session=False)
+                )
                 await session.commit()
+                if taken.rowcount != 1:
+                    continue
+
+                if old_leader == instance_name:
+                    log.info(f"  👑  Host           : '{instance_name}' is running the bot")
+                    await record_host_telemetry("ACTIVE")
+                    return True, False
 
                 log.warning(
                     f"  ⚡  Host           : '{old_leader}' has been offline for {int(time_diff)}s, "
@@ -289,7 +297,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                                 HostTelemetry.status == "STANDBY",
                             )
                         )
-                        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+                        now_utc = await database_now(chk_sess)
                         for host_rec in res.scalars().all():
                             if host_rec.last_heartbeat and (now_utc - host_rec.last_heartbeat).total_seconds() <= 30:
                                 has_standby = True
@@ -337,7 +345,7 @@ async def start_heartbeat_loop(bot, radio_bots=None) -> None:
                     select(BotLeaderLock).where(BotLeaderLock.id == 1)
                 )
                 lock = result.scalar_one_or_none()
-                now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+                now_utc = await database_now(session)
 
                 if lock and lock.leader_name == instance_name:
                     if in_gateway_cooldown():
@@ -391,7 +399,7 @@ async def release_leadership() -> None:
             )
             lock = result.scalar_one_or_none()
             if lock and lock.leader_name == instance_name:
-                lock.last_heartbeat = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=60)
+                lock.last_heartbeat = await database_now(session) - timedelta(seconds=60)
                 await session.commit()
                 log.info(f"  👑  Cluster Leader  : Leader lock released by '{instance_name}'")
     except Exception as e:

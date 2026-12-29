@@ -19,7 +19,7 @@ from utils.checks import is_staff
 import config
 from database.db import get_session
 from database.models import PublishedNews
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 log = logging.getLogger("architect.news")
 
@@ -94,26 +94,6 @@ def build_estate_news_preview_embed(config_data: EstateNewsConfig, guild: discor
         embed.set_image(url=config_data.image_url)
 
     return embed
-
-
-def validate_estate_news_config(config_data: EstateNewsConfig, guild: discord.Guild | None) -> tuple[bool, str]:
-    """Validate estate news config before executing publish."""
-    if not config_data.title or config_data.title.strip() == "" or config_data.title == "Unspecified Title":
-        return False, "Title is required"
-    if not config_data.content or config_data.content.strip() == "":
-        return False, "Content text is required"
-    if len(config_data.content) > 4000:
-        return False, "Content exceeds 4000 characters limit"
-    if config_data.image_url and not (config_data.image_url.startswith("http://") or config_data.image_url.startswith("https://")):
-        return False, "Banner image URL must start with http:// or https://"
-    target = config_data.target_channel
-    if not target:
-        return False, "No valid target channel selected"
-    if guild and guild.me:
-        perms = target.permissions_for(guild.me)
-        if not perms.send_messages or not perms.embed_links:
-            return False, f"Bot lacks permissions to post in #{target.name}"
-    return True, "Ready"
 
 
 class CreateEstateNewsModal(discord.ui.Modal):
@@ -650,6 +630,18 @@ class NewsCog(commands.Cog):
         except Exception as e:
             log.error(f"Error marking article published for {game} / {article_id}: {e}")
 
+    async def _forget_mirrored(self, message_id: int) -> None:
+        """The post did not reach the public channel, so the next catch-up must try it again."""
+        self._processing_messages.discard(message_id)
+        try:
+            async with await get_session() as session:
+                await session.execute(delete(PublishedNews).where(
+                    PublishedNews.game == "mirroring", PublishedNews.article_id == f"mirror_msg_{message_id}"
+                ))
+                await session.commit()
+        except Exception as e:
+            log.error(f"Could not mark message {message_id} for another try: {e}")
+
     async def _is_table_empty_for_game(self, game: str) -> bool:
         """Check if a specific game news feed has never been registered in the DB."""
         try:
@@ -905,7 +897,7 @@ class NewsCog(commands.Cog):
                 file = await att.to_file()
                 files_to_send.append(file)
             except Exception as e:
-                log.error(f"Failed to convert attachment {att.name}: {e}")
+                log.error(f"Failed to convert attachment {att.filename}: {e}")
 
         # Clone embeds if they exist (skipping auto-generated link/video previews so Discord renders native media players)
         embeds_to_send = []
@@ -960,6 +952,7 @@ class NewsCog(commands.Cog):
                     target_channel = await self.bot.fetch_channel(target_channel_id)
                 except Exception as e:
                     log.error(f"Failed to fetch public channel {target_channel_id} for {feed_name}: {e}")
+                    await self._forget_mirrored(message.id)
                     return False
 
             log.info(f"  📰  News Feed       : Mirroring {feed_name} update from #{message.channel.name}...")
@@ -998,6 +991,7 @@ class NewsCog(commands.Cog):
                 return True
             except Exception as e:
                 log.error(f"  ❌  News Feed       : Failed to mirror {feed_name} message: {e}")
+                await self._forget_mirrored(message.id)
                 return False
 
         # Handle Game-Themed Feeds (GTA Normal, GTA Weekly, Valorant, Minecraft)
@@ -1095,6 +1089,7 @@ class NewsCog(commands.Cog):
             return True
         except Exception as e:
             log.error(f"Failed to mirror {char_key} message: {e}")
+            await self._forget_mirrored(message.id)
             return False
 
     async def _catchup_all_raw_channels(self, force_last: bool = False, specific_channel_id: int | None = None) -> int:
