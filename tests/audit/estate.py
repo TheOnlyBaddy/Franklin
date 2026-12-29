@@ -40,12 +40,34 @@ def _no_dns(host, *args, **kwargs):
 
 socket.getaddrinfo = _no_dns
 
+import dotenv  # noqa: E402
+
+dotenv.load_dotenv = lambda *a, **k: False  # the audit never opens .env
+# Every channel and role setting gets its own number, as on the real server.
+with open(os.path.join(os.path.dirname(__file__), "..", "..", "bot", "config.py"), encoding="utf-8") as f:
+    for number, name in enumerate(dict.fromkeys(re.findall(r'_int\("((?!GUILD|RADIO|WEST|NON_|DISCORD)[A-Z0-9_]+)"\)', f.read()))):
+        os.environ[name] = str(1300000000000000000 + number * 1000)
+
 import discord  # noqa: E402
 from discord.webhook.async_ import AsyncWebhookAdapter  # noqa: E402
 
 import config  # noqa: E402
 import main as program  # noqa: E402
 from database import db  # noqa: E402
+
+POSTGRES = "postgresql+asyncpg://audit@127.0.0.1:54329/"  # a throwaway server on this PC, used when AUDIT_PG is set
+
+
+async def throwaway_postgres():
+    """A new empty database for this run."""
+    import asyncpg
+    connection = await asyncpg.connect(POSTGRES.replace("+asyncpg", "") + "postgres")
+    name = f"audit_{os.getpid()}"
+    await connection.execute(f"DROP DATABASE IF EXISTS {name}")
+    await connection.execute(f"CREATE DATABASE {name}")
+    await connection.close()
+    os.environ["DATABASE_URL"] = POSTGRES + name
+
 
 assert "sqlite" in os.environ["DATABASE_URL"]
 GUILD = config.GUILD_ID = 900000000000000001
@@ -171,6 +193,8 @@ class Discord:
         return m
 
     def check(self, method, path, p, files, public=True):
+        if path.endswith("/threads"):
+            return
         if "/messages" in path or "/callback" in path or path.startswith("/webhooks"):
             check_message(p, files, edit=method == "PATCH")
             content, allowed = p.get("content") or "", p.get("allowed_mentions")
@@ -314,7 +338,10 @@ class Discord:
                         check_message(data, bool(files))
                 self.answered[token] = "thinking" if p["type"] == 5 else "answered"
                 m = self.message(COMMANDS_CHANNEL, data) if p["type"] in (4, 5) else None
-                self.messages[token] = m or self.messages.get(token)
+                if m:
+                    self.messages[token] = m
+                elif p["type"] == 7 and token in self.messages:
+                    self.messages[token].update({k: v for k, v in data.items() if k in ("content", "embeds", "components") and v is not None})
                 return {"interaction": {"id": "1", "type": 2, "response_message_id": m["id"] if m else None, "response_message_loading": False,
                                         "response_message_ephemeral": False, "channel_id": str(COMMANDS_CHANNEL)},
                         "resource": {"type": p["type"], **({"message": m} if m else {})}}
@@ -325,6 +352,10 @@ class Discord:
             if method in ("POST", "PATCH"):
                 self.check(method, path, p, bool(files), public=not (p.get("flags") or 0) & 64)
                 self.answered[token] = "answered"
+                changed = self.messages.get(token) if path.endswith("@original") else self.messages.get(path.split("/")[-1]) if method == "PATCH" else None
+                if changed:
+                    changed.update({k: v for k, v in p.items() if k in ("content", "embeds", "components") and v is not None})
+                    return changed
                 m = self.message(COMMANDS_CHANNEL, p)
                 if path.endswith("@original"):
                     self.messages[token] = m
@@ -372,7 +403,7 @@ def thread(name, parent, type, id=None):
             "thread_metadata": {"archived": False, "auto_archive_duration": 1440, "archive_timestamp": stamp(), "locked": False}}
 
 
-ROLES = [role("@everyone", 0, GUILD, permissions=0x640C0)]
+ROLES = [role("@everyone", 0, GUILD, permissions=0x33CC40)]
 CHANNELS, MEMBERS = [], []
 COMMANDS_CHANNEL = VOICE_CHANNEL = 0
 
@@ -383,14 +414,14 @@ def build():
     place = itertools.count(1)
     for key, value in vars(config.Roles).items():
         staff = dict(STAFF).get(key)
-        if key.isupper() and isinstance(value, int) and not staff:
+        if key.isupper() and isinstance(value, int) and not staff and key != "DOT" and not any(r["id"] == str(value) for r in ROLES):
             ROLES.append(role(key.replace("_", " ").title(), next(place), value or None))
     by_key = {}
     for key, name in reversed(STAFF):
         permissions = 8 if key == "GODFATHER" else 0x10016C06 if key != "PROSPECT" else 0x10000000000
         ROLES.append(role(name, next(place), getattr(config.Roles, key) or None, permissions))
         by_key[key] = ROLES[-1]["id"]
-    ROLES.append(role(".", next(place)))
+    ROLES.append(role(".", next(place), int(os.environ["ROLE_DOT"])))
     ROLES.append(role("Franklin", next(place), permissions=8))
     franklin = ROLES[-1]["id"]
     seen = set()
@@ -428,7 +459,15 @@ class Estate:
             return await fake.webhook(route, payload, multipart, files)
         discord.http.HTTPClient.request, AsyncWebhookAdapter.request = http, webhook
         asyncio.sleep = quick_sleep
+        if os.environ.get("AUDIT_PG"):
+            await throwaway_postgres()
+        assert os.environ["DATABASE_URL"].startswith(("sqlite", POSTGRES))
         await db.setup()
+        self.data = build()
+        return self.start()
+
+    def start(self):
+        """A fresh bot in the same server. A second call is a restart: Discord and the database keep what they had."""
         self.bot = bot = program.ArchitectBot()
         # Only the actions under test matter here: nothing may log in, start music bots or leave the fake.
         bot._connection.http.token = "fake"
@@ -448,7 +487,8 @@ class Estate:
         bot.on_error = on_error
         loaded, failed = program.load_cogs(bot)
         assert not failed, failed
-        bot._connection._add_guild_from_data(build())
+        bot._connection._add_guild_from_data(self.data)
+        bot._ready.set()
         self.guild = bot.get_guild(GUILD)
         logging.getLogger("discord").setLevel(logging.CRITICAL)
         return self
@@ -520,8 +560,28 @@ class Estate:
             await REAL_SLEEP(0.005)
 
     async def press(self, message, custom_id, who, kind=2, values=None):
-        token, d = self._interaction(3, who, {"custom_id": custom_id, "component_type": kind, "values": values or []}, int(message["channel_id"]) if
-                                     any(c["id"] == message["channel_id"] for c in CHANNELS) else None, message)
+        data = {"custom_id": custom_id, "component_type": kind, "values": [str(v) for v in values or []], "resolved": {}}
+        for value in data["values"]:
+            if kind in (5, 7):
+                data["resolved"].setdefault("users", {})[value] = user(int(value))
+                data["resolved"].setdefault("members", {})[value] = {k: v for k, v in next(m for m in MEMBERS if m["user"]["id"] == value).items() if k != "user"} | {"permissions": "0"}
+            elif kind == 6:
+                data["resolved"].setdefault("roles", {})[value] = next(r for r in ROLES if r["id"] == value)
+            elif kind == 8:
+                data["resolved"].setdefault("channels", {})[value] = next(c for c in CHANNELS if c["id"] == value) | {"permissions": "8"}
+        return await self._dispatch(3, who, data, message)
+
+    async def submit(self, form, who, values, message=None):
+        """Fill in a form that the bot showed, and send it."""
+        rows = [{"type": 1, "components": [{"type": 4, "custom_id": c["custom_id"], "value": value}]}
+                for c, value in zip((r["components"][0] for r in form["components"]), values)]
+        return await self._dispatch(5, who, {"custom_id": form["custom_id"], "components": rows}, message)
+
+    async def _dispatch(self, type, who, data, message):
+        place = int(message["channel_id"]) if message and any(c["id"] == message["channel_id"] for c in CHANNELS) else None
+        token, d = self._interaction(type, who, data, place, message)
+        if message:
+            self.discord.messages[token] = message
         self.errors.clear()
         seen = []
         real = discord.ui.View.on_error
@@ -530,6 +590,12 @@ class Estate:
             seen.append(error)
             await real(view, error, item, interaction)
         discord.ui.View.on_error = on_error
+        real_form = discord.ui.Modal.on_error
+
+        async def form_error(form, error, interaction):
+            seen.append(error)
+            await real_form(form, error, interaction)
+        discord.ui.Modal.on_error = form_error
         try:
             before = asyncio.all_tasks()
             self.bot._connection.parse_interaction_create(d)
@@ -537,7 +603,7 @@ class Estate:
             if tasks:
                 await asyncio.wait(tasks, timeout=8)
         finally:
-            discord.ui.View.on_error = real
+            discord.ui.View.on_error, discord.ui.Modal.on_error = real, real_form
         await self.settle()
         return seen + list(self.errors), self.discord.answered.get(token)
 
