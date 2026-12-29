@@ -1,8 +1,8 @@
 # Audit
 
-Phases 1 to 4 are done. Phase 5 (error codes) comes next.
+All five phases are done. `ERROR_CODES.md` lists the error codes from Phase 5.
 
-There are 73 findings: 71 from Phase 3 and 2 more found while fixing. Of the 65 confirmed ones, 62 are fixed, 2 (F44 for commands, and F49) are finished in Phase 5, and 1 (F51) waits for a decision. The other 8 are only suspected and were not changed.
+There are 73 findings: 71 from Phase 3 and 2 more found while fixing. Of the 65 confirmed ones, 64 are fixed and 1 (F51) waits for a decision. The other 8 are only suspected and were not changed.
 
 **This is not a promise that no errors are left.** See "What could not be tested".
 
@@ -494,12 +494,12 @@ Run a test with `python -m <name>`, for example `python -m tests.audit.scenarios
 | F41 | bot/cogs/birthday.py:39 | A 29 February birthday is only announced in leap years, and `/birthday next` always starts from January | `tests.audit.scenarios birthdays` | Fixed (`test_f41_29_february_is_celebrated_every_year`, `test_f41_next_birthdays_start_from_today`) |
 | F42 | bot/cogs/tts.py:802, 860 | Moving Franklin's reading voice to another channel leaves two reading tasks running | `tests.audit.scenarios two_tts_workers` | Fixed (`test_f42_one_reading_task_after_a_move`) |
 | F43 | bot/cogs/wordfilter.py on_ready | If the database is down at start, the word filter stays empty until a restart | `tests.audit.events` | Fixed (`test_f43_the_word_filter_loads_when_the_database_is_back`) |
-| F44 | about 20 commands and 12 listeners | A refusal by Discord (403), a Discord failure (500) or a database error isn't handled where it happens. Commands show "Something Went Wrong"; listeners drop the event. Full list below the tables | `tests.audit.commands`, `tests.audit.events` | Listeners fixed. **Commands: Phase 5**, which gives each failure its own message |
+| F44 | about 20 commands and 12 listeners | A refusal by Discord (403), a Discord failure (500) or a database error isn't handled where it happens. Commands show "Something Went Wrong"; listeners drop the event. Full list below the tables | `tests.audit.commands`, `tests.audit.events` | Fixed. Listeners in Phase 4, commands in Phase 5: each failure has its own code and message (`tests/test_error_codes.py`) |
 | F45 | bot/cogs/setups.py `_scrape_product_metadata`; radio/audio.py | Members can make the host open any web address through `/gear`, #setup-shopping-list or a song link, including addresses inside the host's own network, and `/gear` shows the page title back | Reading. Not tried | Suspected. Not confirmed, so not changed |
 | F46 | bot/cogs/setups.py:1650-1700 | If the discussion thread can't be made for a setup post, the member's message is deleted anyway and the photo is lost | Reading | Suspected. Not confirmed, so not changed |
 | F47 | bot/cogs/music.py:952, 1108 | The log contains the text members type into `/music` and the start of some messages, against your rule never to log message contents. The same listener deletes messages of any bot named like "hydra", "groovy" or "pancake" | Reading; the log line is `log.info(f"... {song}")` | Fixed (`test_f47_the_log_never_holds_what_members_write`). Removing the replies of other music bots is written in the code as intended, so that stays |
 | F48 | bot/database/failover.py:77-165 | If one host's clock is 20 seconds ahead, the backup takes over from a healthy main host (10 seconds is fine) | `tests.audit.hosts` | Fixed (`test_f48_a_wrong_clock_does_not_take_over`) |
-| F49 | bot/cogs/setups.py, giveaway.py:808, news.py:371, tts.py, admin.py:868 | Some replies show the raw error text to the person, for example "Failed to launch giveaway: ..." | `tests.audit.buttons` | **Phase 5**, together with the error codes |
+| F49 | bot/cogs/setups.py, giveaway.py:808, news.py:371, tts.py, admin.py:868 | Some replies show the raw error text to the person, for example "Failed to launch giveaway: ..." | `tests.audit.buttons` | Fixed in Phase 5 (`test_replies_never_hold_the_error_text`) |
 | F50 | requirements.txt and the installed packages | `pip-audit` lists 65 known security problems in 5 packages: Pillow 12.3.0 (43), aiohttp 3.14.3 (17), certifi (2), python-dotenv 1.0.0 (2) and multidict (1). SQLAlchemy is 2.0.25 on this PC, but `requirements.txt` asks for at least 2.0.36. HomeDroid may have other versions | `pip-audit` | Fixed in `requirements.txt`. All tests pass on the new versions. 1 known problem is left: Pillow CVE-2026-137940 has no fixed version yet. Each host must install the new versions |
 
 ### Low
@@ -565,8 +565,8 @@ Every fix has a test that failed on the old code first, except the page, package
 
 | Check | Before | After |
 |---|---|---|
-| All 117 commands, 11 ways each | 53 commands failed in some way | None fails with normal, long or odd input, on SQLite and PostgreSQL. With Discord or the database down many still show the general error message (Phase 5) |
-| Buttons, menus and forms | 13 failed | Three give no answer: two `/rankcard` menus with the database down and the squad form with Discord down (Phase 5) |
+| All 117 commands, 11 ways each | 53 commands failed in some way | None fails with normal, long or odd input, on SQLite and PostgreSQL. With Discord or the database down each failure shows its own code (Phase 5) |
+| Buttons, menus and forms | 13 failed | After Phase 5 all give an answer |
 | Raid of 12, rule KICK from 5 | 5 removed | 12 removed |
 | Two hosts starting at the same moment | both active in 30 of 30 tries | 0 of 30 |
 | One host's clock 20 seconds ahead | the backup took over | it stays on standby |
@@ -584,3 +584,28 @@ Every fix has a test that failed on the old code first, except the page, package
 - Text options have length limits, and `/purge` takes 1 to 100.
 - Starboard posts from before this version aren't in the table, so an old message can be posted once more.
 - The database copier refuses a destination that isn't empty, unless `--replace` is given.
+
+## Phase 5: error codes
+
+`bot/utils/error_codes.py` is the only place where codes are defined. It has 74 codes in three groups: `BOT-1xx`, `API-2xx` and `WEB-3xx`. `ERROR_CODES.md` and `web/frontend/js/error_codes.js` are made from it, and a test fails when they are out of date.
+
+- **People see** the code, a plain message and a reference such as `4F7A2C`. The log line has the same code and reference, with the details.
+- **Global handlers** cover commands, buttons, forms, events, timers, the music bots, web requests and browser errors.
+- **The browser** reports a script error to the new address `POST /api/browser-error`. It is open to everyone, so it accepts only known codes, pages and script names, and at most 20 reports a minute.
+- **Every ERROR line in the log** has a code, and so does every warning about an exception.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Test files | 14 pass, on the old and on the new package versions. `tests/test_error_codes.py` is new and has 20 tests |
+| Commands with Discord or the database failing (`tests/audit/codes.py`) | 348 runs. Every code that was shown is also in the log with the same reference |
+| Buttons and forms, the same way | 121 presses. This found a raw error in the `/botinfo` Refresh button, now fixed |
+| Pages in Chrome | Server failure, script failure, a wrong answer and no answer each show the right code |
+| A real PostgreSQL that is stopped while in use | Gives the "database can't be reached" codes |
+
+### Without a code, on purpose
+
+- Advice about what someone typed, such as "Invalid duration" or "already in the filter", and refusals that a command words itself, such as "Only staff can claim tickets".
+- Extra steps that fail after the action itself worked, such as the incident log after `/warn`: the person sees the success, and the log has the code.
+- Pages that Vercel can't find: Vercel answers those itself.

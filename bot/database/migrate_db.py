@@ -18,6 +18,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from database.models import Base
+from utils import errors
 
 
 def _make_engine(url: str):
@@ -60,7 +61,7 @@ async def migrate(src_url: str, dst_url: str, replace: bool = False) -> None:
                     res = await src_conn.execute(select(table))
                     rows = [dict(r._mapping) for r in res.fetchall()]
                 except Exception as e:
-                    print(f"  [SKIP] {table.name}: {e}")
+                    print(f"  [SKIP] {errors.classify(e).id} {table.name}: {e}")
                     unread.append(table.name)
                     continue
 

@@ -5,6 +5,7 @@ What the website writes in the log. Discord is a fake and the database a tempora
 import asyncio
 import io
 import logging
+import re
 from unittest.mock import patch
 
 from tests.test_web_auth import GUILD, SETTINGS  # sets a temporary DATABASE_URL first
@@ -29,7 +30,7 @@ class Lines:
 
     def take(self) -> list[str]:
         """The new lines without their time, spaces made single."""
-        found = [" ".join(line[17:].split()) for line in self.text.getvalue().splitlines()]
+        found = [" ".join(re.sub(r" · ref [0-9A-F]{6}$", "", line)[17:].split()) for line in self.text.getvalue().splitlines()]
         self.text.seek(0)
         self.text.truncate()
         return found
@@ -53,7 +54,7 @@ async def test_visits():
             assert staff.startswith("🗝️ Staff page ✅ 1 file · ") and signin.startswith("🚪 Sign-in page ✅ 1 file · ")
 
             await site.get("/nope/%0Afake%20line?code=hunter2")
-            assert log.take() == ["❌ 404 /nope/%0Afake%20line"]
+            assert log.take() == ["❌ WEB-301 404 /nope/%0Afake%20line"]
 
             for path, start in (("overview", "📊 Overview"), ("members", "👥 Members"), ("moderation", "🛡️ Moderation"),
                                 ("community", "🎉 Community"), ("franklin", "🐶 Franklin")):
@@ -67,11 +68,11 @@ async def test_visits():
 
             await site.get("/api/members/424242/case")
             (line,) = log.take()
-            assert line == "❌ Case file 404 not-found"
+            assert line == "❌ API-201 Case file 404 not-found"
             site.bot.ready = False
             for _ in range(2):
                 await site.get("/api/overview")
-            assert log.take() == ["⛔ Overview Refused (standby)"] * 2
+            assert log.take() == ["⛔ API-221 Overview Refused (standby)"] * 2
             await site.client.post("/staff/logout")
             assert "👋 Sign-out A staff member signed out" in log.take()
             site.client.session.cookie_jar.clear()
@@ -87,7 +88,7 @@ async def test_announce():
         assert lines[5:7] == ["🖼️ ESTATE FRONTEND", "[✔] Pages"] and "Season" in lines[8] and "🚀 FRONTEND READY · " in lines[9], lines
         app.announce(8000, "no answer (TimeoutError)")
         lines = log.take()
-        assert lines[1:3] == ["❌ Database link", "↳ no answer (TimeoutError)"] and not [line for line in lines if "BACKEND READY" in line]
+        assert lines[1:3] == ["❌ API-211 Database link", "↳ no answer (TimeoutError)"] and not [line for line in lines if "BACKEND READY" in line]
 
 
 async def main():

@@ -2,6 +2,8 @@ import {
   getCase, getCommands, getCommunity, getFranklin, getMe, getMembers, getModeration, getOverview, getPublic,
   searchMembers, signOut,
 } from './api.js';
+import { CODES } from './error_codes.js';
+import { codeText, explain, problem, showProblem } from './problems.js';
 import {
   age, applySeason, bar, clock, dayName, deadline, duration, el, endsDay, fill, largest, longDate, number, parseDay,
   phone, plural, shortDate, shortDuration, startViews, timeLeft, weekday,
@@ -268,8 +270,8 @@ async function showMe() {
     $('my-name').textContent = name;
     $('my-rank').textContent = rank;
   } catch (error) {
-    console.error(error);
     $('my-name').textContent = 'Your name could not be loaded';
+    $('my-rank').textContent = codeText(explain(error));
   }
 }
 
@@ -279,8 +281,8 @@ for (const button of document.querySelectorAll('.sign-out')) {
       await signOut();
       location.assign('/signin');
     } catch (error) {
-      console.error(error);
       button.textContent = 'Try again';
+      showProblem(problem(CODES.SIGN_OUT_FAILED, { ref: explain(error).ref }));
     }
   });
 }

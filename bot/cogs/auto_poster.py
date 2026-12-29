@@ -9,6 +9,7 @@ import logging
 import asyncio
 from datetime import datetime, timezone
 import discord
+from utils import errors
 from discord.ext import commands
 import config
 from utils.checks import is_staff, check_is_staff, check_is_dot_role, is_dot_role
@@ -356,7 +357,7 @@ class AutoPosterCog(commands.Cog):
                     ephemeral=True,
                 )
             except Exception as e:
-                await ctx.respond(f"❌ Error refreshing channel {target.mention}: {e}", ephemeral=True)
+                await ctx.respond(errors.report(f"Auto Poster     : Could not refresh #{target.name}", e).text, ephemeral=True)
             return
 
         # 2. SPECIFIC CHANNEL Flow (Post to a specific channel)

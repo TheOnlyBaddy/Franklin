@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import os
+import re
 import tempfile
 import textwrap
 import time
@@ -23,6 +24,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 import config  # noqa: E402
 from database import db  # noqa: E402
+from utils import error_codes  # noqa: E402
 from web.backend import app as website, auth  # noqa: E402
 
 GUILD, BOSS_ROLE, MEMBER_ROLE = 900, 11, 12
@@ -193,7 +195,7 @@ async def main_py_app(bot, broken=False):
             break
         lines.append(ast.unparse(statement))
     scope = {
-        "bot": bot, "os": os, "asyncio": asyncio, "datetime": datetime, "timezone": timezone, "_DISCORD_PROXY": None,
+        "bot": bot, "os": os, "asyncio": asyncio, "datetime": datetime, "timezone": timezone, "_DISCORD_PROXY": None, "codes": error_codes,
         "log": logging.getLogger("architect"), "TelemetryState": SimpleNamespace(stage="Testing", last_error="Boom: private detail"),
     }
     exec("async def build():\n" + textwrap.indent("\n".join(lines), "    ") + "\n    return app", scope)
@@ -202,11 +204,13 @@ async def main_py_app(bot, broken=False):
 
 
 def goes_to(response, path):
-    assert response.status == 302 and response.headers["Location"] == BASE + path, (response.status, response.headers)
+    # The code and reference after ?error= are checked in tests/test_error_codes.py.
+    place = re.sub(r"&problem=API-2\d\d&ref=[0-9A-F]{6}$", "", response.headers.get("Location", ""))
+    assert response.status == 302 and place == BASE + path, (response.status, response.headers)
 
 
 async def says(response, status, name):
-    assert response.status == status and await response.json() == {"error": name}, (response.status, await response.text())
+    assert response.status == status and (await response.json())["error"] == name, (response.status, await response.text())
 
 
 PROTECTED = ("/api/me", "/logs", "/api/moderation", "/api/members/1/case")
@@ -498,7 +502,7 @@ async def test_missing_settings():
             assert (await site.get("/about")).status == 200
             for path in ("/staff/login", "/staff/callback"):
                 response = await site.get(path)
-                assert response.status == 302 and response.headers["Location"].endswith("/signin?error=failed")
+                assert response.status == 302 and response.headers["Location"].partition("&")[0].endswith("/signin?error=failed")
             site.set_cookie(auth.SESSION_COOKIE, make_session())
             await all_say(site, 401, "signed-out")
             assert (await site.get("/staff")).headers["Location"].endswith("/signin")
@@ -602,7 +606,7 @@ async def main():
 
     # Everything above was logged at the most detailed level. None of it may hold anything private.
     text = LOGS.getvalue()
-    assert "Failed (state did not match)" in text and "A page failed (RuntimeError)" in text
+    assert "Failed (state did not match)" in text and "A page failed (RuntimeError" in text
     for private in (*SECRETS.values(), TOKEN, CODE, "fake-refresh-token", "code=", "state=", "eyJ", auth.SESSION_COOKIE, "?error"):
         assert private not in text, f"found {private!r} in the logs"
     print("ok  nothing private in the logs")

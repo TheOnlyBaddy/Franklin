@@ -9,6 +9,7 @@ import logging
 import os
 from collections import deque
 import discord
+from utils import error_codes as codes, errors
 from discord.ext import commands, tasks
 
 import config
@@ -55,7 +56,7 @@ class RadioControlView(discord.ui.View):
 
         vc = self.bot.voice_client
         if not vc:
-            await interaction.response.send_message("❌ Station is not connected to voice.", ephemeral=True)
+            await interaction.response.send_message(errors.report("Radio           : A button was pressed without a voice connection", code=codes.NOT_IN_VOICE).text, ephemeral=True)
             return
 
         if vc.is_playing():
@@ -260,7 +261,8 @@ class RadioStationBot(discord.Bot):
                         f"  ❌  Radio Network  : [{self.station_name}] CANNOT REACH VOICE — "
                         f"{self._voice_fail_streak} consecutive failures joining #{channel.name} ({detail}). "
                         f"This station has been silent since the last success; it is not a passing blip. "
-                        f"Set VOICE_DEBUG=true to log the full handshake."
+                        f"Set VOICE_DEBUG=true to log the full handshake.",
+                        extra={"code": codes.VOICE_FAILED},
                     )
                 else:
                     log.warning(
@@ -469,7 +471,8 @@ class RadioStationBot(discord.Bot):
                             _pe[0] = RuntimeError("stream produced no audio (0 frames)")
                             log.error(
                                 f"  📻  Radio Network  : [{self.station_name}] SILENT TRACK — ffmpeg produced "
-                                f"0 audio frames for '{_title}'. The stream URL was unreachable from this host."
+                                f"0 audio frames for '{_title}'. The stream URL was unreachable from this host.",
+                                extra={"code": codes.NO_SOUND},
                             )
                         self.loop.call_soon_threadsafe(_done.set)
 
@@ -577,7 +580,7 @@ class RadioStationBot(discord.Bot):
 
         songs, playlist = await extract_songs(query, ctx.author)
         if not songs:
-            await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Please try a different query or link. Playlists must be public.", embed=None)
+            await ctx.interaction.edit_original_response(content=errors.report("Radio           : A song was not found", code=codes.SONG_NOT_FOUND).text, embed=None)
             return
 
         song = songs[0]

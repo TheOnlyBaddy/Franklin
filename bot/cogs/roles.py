@@ -13,6 +13,7 @@
 
 import logging
 import discord
+from utils import errors
 import re
 from config import Channels, Roles
 from discord.ext import commands
@@ -589,12 +590,8 @@ class RankButton(discord.ui.Button):
                     f"ℹ️ You already have the **{self.role.name}** role.",
                     ephemeral=True
                 )
-        except discord.Forbidden:
-            log.error(f"❌ [FAILED] Missing permissions to modify {self.game_name} rank for {member}")
-            await interaction.followup.send(
-                "❌ I don't have permission to modify your roles. Please check my bot role hierarchy position.",
-                ephemeral=True
-            )
+        except discord.Forbidden as e:
+            await interaction.followup.send(errors.report(f"Roles           : Could not change the {self.game_name} rank of {member}", e).text, ephemeral=True)
 
 
 class ClearRankButton(discord.ui.Button):
@@ -631,12 +628,8 @@ class ClearRankButton(discord.ui.Button):
                     f"✅ Removed your **{self.game_name.upper()}** rank role from your profile.",
                     ephemeral=True
                 )
-            except discord.Forbidden:
-                log.error(f"❌ [FAILED] Missing permissions to clear {self.game_name} rank for {member}")
-                await interaction.followup.send(
-                    "❌ I don't have permission to modify your roles. Please contact an admin.",
-                    ephemeral=True
-                )
+            except discord.Forbidden as e:
+                await interaction.followup.send(errors.report(f"Roles           : Could not clear the {self.game_name} rank of {member}", e).text, ephemeral=True)
         else:
             await interaction.followup.send(
                 f"ℹ️ You don't have any **{self.game_name.upper()}** rank roles assigned.",

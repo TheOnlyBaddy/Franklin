@@ -1,16 +1,19 @@
 """Adds Franklin's website to the bot's web server. View only: nothing here changes Discord or the database."""
+import json
 import logging
 import re
+import time
+from collections import deque
 from pathlib import Path
 
 from aiohttp import web
 
-from utils import console
-from web.backend.auth import NOT_STAFF, SIGNED_OUT, UNAVAILABLE, Auth, base_url, error, rank_of, read_settings, redirect
+from utils import console, error_codes as codes, errors
+from web.backend.auth import NOT_STAFF, SIGNED_OUT, UNAVAILABLE, Auth, base_url, error, rank_of, read_settings, redirect, to_sign_in
 from web.backend.data import SiteData, season
 from web.backend.visits import MONITOR_PATHS, Visits
 
-log = logging.getLogger(console.API)
+log, site = logging.getLogger(console.API), logging.getLogger(console.WEB)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 PAGES = Path(__file__).resolve().parent / "pages"  # only sent after a sign-in check
@@ -36,6 +39,10 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 
+REPORTS_PER_MINUTE, REPORT_BYTES = 20, 300
+REPORT_PAGES = ("/about", "/signin", "/staff")
+BROWSER_CODES = {code.id: code for code in codes.ALL.values() if code.id.startswith("WEB")}
+
 STATUS = {SIGNED_OUT: 401, NOT_STAFF: 403, UNAVAILABLE: 503}
 
 
@@ -48,6 +55,19 @@ def _add_headers(request: web.Request, response: web.StreamResponse) -> None:
     response.headers["Cache-Control"] = "no-store" if _is_private(request.path) else "no-cache"
 
 
+def _not_there(request: web.Request, err: web.HTTPException) -> web.Response:
+    missing = err.status == 404
+    if request.path.startswith("/api/") or not missing:
+        response = error("not-found" if missing else "bad-request", err.status)
+    else:
+        problem = errors.problem(code=codes.PAGE_NOT_FOUND)
+        response = web.Response(status=404, text=problem.plain)
+        response["problem"] = problem
+    if "Allow" in err.headers:
+        response.headers["Allow"] = err.headers["Allow"]
+    return response
+
+
 @web.middleware
 async def website_headers(request: web.Request, handler):
     if request.path in MONITOR_PATHS:
@@ -55,12 +75,12 @@ async def website_headers(request: web.Request, handler):
     try:
         response = await handler(request)
     except web.HTTPException as err:  # aiohttp's own 404 and 405
-        _add_headers(request, err)
-        raise
+        response = _not_there(request, err)
     except Exception as err:
-        # Only the type: the message could hold a code, a token or a cookie.
-        log.error(f"  ❌  Website        : A page failed ({type(err).__name__})")
-        response = error("server-error", 500)
+        # Not the message: it could hold a code, a token or a cookie.
+        problem = errors.problem(err, logger=console.API)
+        log.error(f"  ❌  Website        : A page failed {errors.place(err)}", extra=problem.extra)
+        response = error("server-error", 500, problem)
     _add_headers(request, response)
     return response
 
@@ -87,6 +107,7 @@ def _files(folder: str) -> dict[str, Path]:
 def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
     """Add the pages, the sign-in routes and the security headers to the bot's web server."""
     auth = Auth(bot, get_proxy)
+    reports = deque()  # when the last browser errors came in
     get = app.router.add_get
 
     # aiohttp's access log writes the whole address, and Discord puts the sign-in code in it.
@@ -106,7 +127,10 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
         problem, _ = await auth.check(request)
         if problem is None:
             return await _send(PAGES / "staff.html")(request)
-        response = redirect("/signin" if problem == SIGNED_OUT else f"/signin?error={problem}")
+        response = redirect("/signin")
+        if problem != SIGNED_OUT:
+            response, response_problem = to_sign_in(problem)
+            response["problem"] = response_problem
         response["error"] = problem  # for the log
         if problem == NOT_STAFF:
             auth.end_session(response)
@@ -125,6 +149,27 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
         response = await logs_handler(request)
         return error("logs-unavailable", 500) if response.status >= 500 else response
 
+    async def browser_error(request: web.Request) -> web.Response:
+        """A page tells that its script failed. Anyone can send this, so only known values reach the log."""
+        now = time.monotonic()
+        while reports and reports[0] <= now - 60:
+            reports.popleft()
+        if len(reports) >= REPORTS_PER_MINUTE:
+            return error("too-many-requests", 429)
+        reports.append(now)
+        body = await request.content.read(REPORT_BYTES + 1)
+        try:
+            sent = json.loads(body) if len(body) <= REPORT_BYTES else {}
+            code, ref, page, where = (sent[name] for name in ("code", "ref", "page", "where"))
+            known = (code in BROWSER_CODES and page in REPORT_PAGES and re.fullmatch(r"[0-9A-F]{6}", ref, re.A)
+                     and re.fullmatch(r"(?:[\w-]{1,40}\.js:\d{1,6})?", where, re.A))
+        except (ValueError, KeyError, TypeError):
+            known = False
+        if not known:
+            return error("bad-request", 400)
+        site.error(f"❌ Browser : {page}{f' at {where}' if where else ''}", extra={"code": BROWSER_CODES[code], "ref": ref})
+        return web.Response(status=204)
+
     # Every public file gets its own route, so no part of an address is ever used as a file path.
     get("/about", _send(FRONTEND / "about.html"))
     get("/signin", signin_page)
@@ -140,10 +185,11 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
     get("/api/me", staff_only(me))
     SiteData(bot, auth.guild).add_routes(app, staff_only)
     get("/logs", staff_only(logs))
+    app.router.add_post("/api/browser-error", browser_error)
 
     _, bad = read_settings()
     if bad:
-        log.warning(f"  🌐  Website        : Staff sign-in is off. Missing or not valid: {', '.join(bad)}")
+        log.warning(f"  🌐  Website        : Staff sign-in is off. Missing or not valid: {', '.join(bad)}", extra={"code": codes.SIGN_IN_OFF})
 
 
 def announce(port, database_problem: str = "") -> bool:
@@ -152,7 +198,7 @@ def announce(port, database_problem: str = "") -> bool:
 
     console.heading("⚙️", "ESTATE BACKEND", console.API)
     if database_problem:
-        console.failed("Database link", database_problem, console.API)
+        console.failed("Database link", database_problem, console.API, code=codes.API_DB_DOWN)
     else:
         console.done("Database link", console.API)
     console.done("API routes", console.API)
@@ -160,7 +206,7 @@ def announce(port, database_problem: str = "") -> bool:
     if auth.LOCAL_TESTING:
         console.done("Staff sign-in · OFF (local testing)", console.API)
     elif bad:
-        console.failed("Staff sign-in", "off, settings are missing", console.API, logging.WARNING)
+        console.failed("Staff sign-in", "off, settings are missing", console.API, logging.WARNING, code=codes.SIGN_IN_OFF)
     else:
         console.done("Staff sign-in", console.API)
     if not database_problem:
@@ -171,7 +217,7 @@ def announce(port, database_problem: str = "") -> bool:
     missing = [file.name for file in (FRONTEND / "about.html", FRONTEND / "signin.html", FRONTEND / "commands.json", PAGES / "staff.html")
                if not file.is_file()]
     if missing:
-        console.failed("Pages", f"missing: {', '.join(missing)}", console.WEB)
+        console.failed("Pages", f"missing: {', '.join(missing)}", console.WEB, code=codes.PAGE_FILES_MISSING)
     else:
         console.done("Pages", console.WEB)
     console.done(f"Styles and scripts · {len(_files('css')) + len(_files('js'))} files", console.WEB)

@@ -26,6 +26,9 @@ def render(msg: str, level: int = logging.INFO, color: bool = False) -> str:
     return EstateFormatter(color).format(make_record(msg, level)).split("  ", 1)[1]  # drop the time
 
 
+REF = re.compile(r" · ref [0-9A-F]{6}")  # different each time
+
+
 class Output:
     """Collects what the console and architect.log would get."""
 
@@ -50,7 +53,7 @@ class Output:
 
     def lines(self) -> list[str]:
         """The console lines without their time."""
-        return [TIME.sub("", line) for line in self.console.getvalue().splitlines()]
+        return [REF.sub("", TIME.sub("", line)) for line in self.console.getvalue().splitlines()]
 
 
 def test_console_format() -> None:
@@ -60,7 +63,7 @@ def test_console_format() -> None:
     # Plain messages keep their text and are labelled with the logger they came from.
     assert render("Ignoring exception: boom") == "·   T                     Ignoring exception: boom"
     assert render("  🌐  Website : slow", logging.WARNING).startswith("⚠️")
-    assert render("  🌐  Command Failed : /x by @y — no reply", logging.ERROR).splitlines() == ["❌  Command Failed        /x by @y", " " * 17 + "↳ no reply"]
+    assert REF.sub("", render("  🌐  Command Failed : /x by @y — no reply", logging.ERROR)).splitlines() == ["❌  BOT-100 Command Failed        /x by @y", " " * 17 + "↳ no reply"]
     source = EstateFormatter()._source
     assert [source(n) for n in ("architect", "architect.tts", "discord.voice.state")] == ["Bot", "TTS", "Discord"]
     assert "\033" not in render("  ✅  Database : ok")
@@ -115,7 +118,7 @@ def test_plain_output() -> None:
         console.release()
         console.start("After")
         console.finish("After")  # "Slow" is still busy, and holds nothing back any more
-    assert out.lines() == ["[✔] Voice network", "[✔] Database", "[✔] Web server · port 8000", "❌  Discord", " " * 17 + "↳ no reply", "[✔] After"]
+    assert out.lines() == ["[✔] Voice network", "[✔] Database", "[✔] Web server · port 8000", "❌  BOT-100 Discord", " " * 17 + "↳ no reply", "[✔] After"]
     for text in (out.console.getvalue(), out.file.getvalue()):
         assert "\033" not in text and "\r" not in text
         assert all(TIME.match(line) for line in text.splitlines() if "↳" not in line), text
@@ -194,7 +197,7 @@ def test_failing_cog() -> None:
           patch.object(program.importlib, "import_module", modules.__getitem__)):
         assert program.load_cogs(bot) == (["cogs.good", "cogs.last"], ["cogs.broken"])
     lines = out.lines()
-    assert lines[:4] == ["📦  Loading cogs", "[✔] ⚔️ Good", "❌  🎵 Broken", " " * 17 + "↳ no such table"], lines
+    assert lines[:4] == ["📦  Loading cogs", "[✔] ⚔️ Good", "❌  BOT-175 🎵 Broken", " " * 17 + "↳ no such table"], lines
     assert "[✔] 🧩 cogs.last" in lines and lines[-2].endswith("2/3 cogs loaded") and lines[-1].endswith("1 failed: cogs.broken"), lines
     assert "Traceback" in out.file.getvalue()
     with Output() as out, patch.object(program, "COGS", ["cogs.good"] * 33), patch.object(program.importlib, "import_module", modules.__getitem__):

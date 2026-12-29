@@ -241,9 +241,9 @@ def stop_then(send_signal):
         assert (await host.get("/about")).status == 200
         for path in ("/api/me", "/api/overview", "/api/franklin", "/api/members/search", "/logs"):
             answer = await host.get(path, staff=True)
-            assert answer.status == 503 and answer.json == {"error": "standby"}, path
+            assert answer.status == 503 and answer.json["error"] == "standby", path
         for path in ("/staff", "/staff/login"):
-            assert (await host.get(path, staff=True)).headers["Location"].endswith("/signin?error=standby")
+            assert (await host.get(path, staff=True)).headers["Location"].partition("&")[0].endswith("/signin?error=standby")
         for path in ("/", "/health"):
             health = await host.get(path)
             assert health.status == 200 and health.json["bot_ready"] is False and health.json["status"] == "stopped"

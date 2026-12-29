@@ -22,6 +22,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import discord
+from utils import error_codes as codes, errors
 import config
 from config import Channels, Roles
 from discord.ext import commands, tasks
@@ -227,13 +228,11 @@ async def send_punishment_dm(
         return False, note
 
     except discord.HTTPException as e:
-        note = f"⚠️ Discord HTTP exception ({e.status})."
-        log.warning(f"⚠️ Discord HTTP exception while DMing {member} ({member.id}) for {action}: {e}")
+        note = "⚠️ " + errors.report(f"Moderation      : Could not DM {member} about the {action}", e).short
         return False, note
 
     except Exception as e:
-        note = f"⚠️ Failed sending DM ({e})."
-        log.warning(f"⚠️ Failed sending {action} DM to {member} ({member.id}): {e}")
+        note = "⚠️ " + errors.report(f"Moderation      : Could not DM {member} about the {action}", e).short
         return False, note
 
 
@@ -737,10 +736,9 @@ class ModerationCog(commands.Cog):
 
         try:
             await member.timeout(until, reason=reason)
-        except discord.Forbidden:
+        except discord.Forbidden as e:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /timeout on {member} by @{ctx.author} — Bot lacks Discord timeout permissions")
-            await ctx.respond("❌ Missing permissions to timeout this member.", ephemeral=True)
+            await ctx.respond(errors.report(f"Command Failed  : /timeout on {member} by @{ctx.author}", e).text, ephemeral=True)
             return
 
         await save_action(ctx.guild.id, member.id, ctx.author.id, "mute", reason, duration)
@@ -780,10 +778,9 @@ class ModerationCog(commands.Cog):
 
         try:
             await member.timeout(None, reason=reason)
-        except discord.Forbidden:
+        except discord.Forbidden as e:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /untimeout on {member} by @{ctx.author} — Bot lacks Discord permissions")
-            await ctx.respond("❌ Missing permissions.", ephemeral=True)
+            await ctx.respond(errors.report(f"Command Failed  : /untimeout on {member} by @{ctx.author}", e).text, ephemeral=True)
             return
 
         try:
@@ -856,21 +853,15 @@ class ModerationCog(commands.Cog):
         bot_member = ctx.guild.me or ctx.guild.get_member(self.bot.user.id)
         if bot_member and not bot_member.guild_permissions.kick_members:
             ctx.action_denied = True
-            log.warning(f"🚫 [FAILED] /kick on {member} by @{ctx.author} — Bot lacks 'Kick Members' permission in Discord")
-            await ctx.respond("❌ **Action Failed:** The Franklin bot does not have the **Kick Members** permission in Discord Server Settings.", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /kick on {member} by @{ctx.author} — Franklin has no 'Kick Members' permission", code=codes.BOT_MISSING_PERMISSION)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         # Check Discord Bot Role Hierarchy
         if bot_member and member.top_role >= bot_member.top_role and member.id != ctx.guild.owner_id:
             ctx.action_denied = True
-            log.warning(f"🚫 [FAILED] /kick on {member} by @{ctx.author} — Target role ({member.top_role.name}) >= bot role ({bot_member.top_role.name})")
-            await ctx.respond(
-                f"❌ **Role Hierarchy Restriction:** Unable to kick **{member.display_name}**.\n"
-                f"• Target's Top Role: **{member.top_role.name}**\n"
-                f"• Bot's Top Role: **{bot_member.top_role.name}**\n\n"
-                f"💡 **To fix this:** Go to **Server Settings ➔ Roles** in Discord and drag the **Franklin** bot role ABOVE **{member.top_role.name}**.",
-                ephemeral=True
-            )
+            problem = errors.report(f"Command Failed  : /kick on {member} by @{ctx.author} — role {member.top_role.name} is not below {bot_member.top_role.name}", code=codes.ROLE_TOO_LOW)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         # Send formal luxury DM before kicking while member is still in guild
@@ -888,18 +879,9 @@ class ModerationCog(commands.Cog):
 
         try:
             await member.kick(reason=reason)
-        except discord.Forbidden:
+        except discord.Forbidden as e:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /kick on {member} by @{ctx.author} — Discord Forbidden (403)")
-            bot_top = bot_member.top_role.name if bot_member else "Bot Role"
-            await ctx.respond(
-                f"❌ **Discord Permission Denied (403):** Could not kick **{member.display_name}**.\n\n"
-                f"**Why did this happen?**\n"
-                f"1. Target's role (**{member.top_role.name}**) is higher than or equal to the bot's role (**{bot_top}**) in Server Settings.\n"
-                f"2. The bot is missing the **Kick Members** permission in Discord.\n\n"
-                f"💡 **Solution:** Open **Server Settings ➔ Roles** and drag the **Franklin** role to the top of the role list.",
-                ephemeral=True
-            )
+            await ctx.respond(errors.report(f"Command Failed  : /kick on {member} by @{ctx.author}", e).text, ephemeral=True)
             return
 
         # Record to database
@@ -974,21 +956,15 @@ class ModerationCog(commands.Cog):
         bot_member = ctx.guild.me or ctx.guild.get_member(self.bot.user.id)
         if bot_member and not bot_member.guild_permissions.ban_members:
             ctx.action_denied = True
-            log.warning(f"🚫 [FAILED] /ban on {member} by @{ctx.author} — Bot lacks 'Ban Members' permission in Discord")
-            await ctx.respond("❌ **Action Failed:** The Franklin bot does not have the **Ban Members** permission in Discord Server Settings.", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /ban on {member} by @{ctx.author} — Franklin has no 'Ban Members' permission", code=codes.BOT_MISSING_PERMISSION)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         # Check Discord Bot Role Hierarchy
         if bot_member and member.top_role >= bot_member.top_role and member.id != ctx.guild.owner_id:
             ctx.action_denied = True
-            log.warning(f"🚫 [FAILED] /ban on {member} by @{ctx.author} — Target role ({member.top_role.name}) >= bot role ({bot_member.top_role.name})")
-            await ctx.respond(
-                f"❌ **Role Hierarchy Restriction:** Unable to ban **{member.display_name}**.\n"
-                f"• Target's Top Role: **{member.top_role.name}**\n"
-                f"• Bot's Top Role: **{bot_member.top_role.name}**\n\n"
-                f"💡 **To fix this:** Go to **Server Settings ➔ Roles** in Discord and drag the **Franklin** bot role ABOVE **{member.top_role.name}**.",
-                ephemeral=True
-            )
+            problem = errors.report(f"Command Failed  : /ban on {member} by @{ctx.author} — role {member.top_role.name} is not below {bot_member.top_role.name}", code=codes.ROLE_TOO_LOW)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         # Send formal luxury DM before banning while member is still in guild
@@ -1006,18 +982,9 @@ class ModerationCog(commands.Cog):
 
         try:
             await member.ban(reason=reason, delete_message_seconds=delete_days * 86400)
-        except discord.Forbidden:
+        except discord.Forbidden as e:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /ban on {member} by @{ctx.author} — Discord Forbidden (403)")
-            bot_top = bot_member.top_role.name if bot_member else "Bot Role"
-            await ctx.respond(
-                f"❌ **Discord Permission Denied (403):** Could not ban **{member.display_name}**.\n\n"
-                f"**Why did this happen?**\n"
-                f"1. Target's role (**{member.top_role.name}**) is higher than or equal to the bot's role (**{bot_top}**) in Server Settings.\n"
-                f"2. The bot is missing the **Ban Members** permission in Discord.\n\n"
-                f"💡 **Solution:** Open **Server Settings ➔ Roles** and drag the **Franklin** role to the top of the role list.",
-                ephemeral=True
-            )
+            await ctx.respond(errors.report(f"Command Failed  : /ban on {member} by @{ctx.author}", e).text, ephemeral=True)
             return
 
         await clear_temp_bans(ctx.guild.id, member.id)
@@ -1086,10 +1053,9 @@ class ModerationCog(commands.Cog):
             log.warning(f"🚫 [REJECTED] /unban by @{ctx.author} — User ID {user_id} not found or not banned")
             await ctx.respond("❌ User not found or not banned.", ephemeral=True)
             return
-        except discord.Forbidden:
+        except discord.Forbidden as e:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /unban by @{ctx.author} — Bot lacks Discord permissions to unban")
-            await ctx.respond("❌ Missing permissions to unban.", ephemeral=True)
+            await ctx.respond(errors.report(f"Command Failed  : /unban by @{ctx.author}", e).text, ephemeral=True)
             return
 
         await clear_temp_bans(ctx.guild.id, user.id)
@@ -1151,15 +1117,10 @@ class ModerationCog(commands.Cog):
         amount = max(1, min(amount, 100))
         try:
             deleted = await target.purge(limit=amount)
-        except discord.Forbidden:
-            ctx.action_denied = True
-            log.error(f"❌ [FAILED] /purge by @{ctx.author} in #{getattr(target, 'name', 'chat')} — Bot lacks manage messages permission")
-            await ctx.respond(f"❌ Permission Denied: I lack permission to manage messages in {target.mention}.", ephemeral=True)
-            return
         except discord.HTTPException as e:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /purge by @{ctx.author} in #{getattr(target, 'name', 'chat')} — {e}")
-            await ctx.respond(f"❌ Failed to purge messages in {target.mention}: {e}", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /purge by @{ctx.author} in #{getattr(target, 'name', 'chat')}", e)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         ch_type = "Voice Channel chat" if isinstance(target, discord.VoiceChannel) else "channel"
@@ -1671,10 +1632,9 @@ class ModerationCog(commands.Cog):
         self._mark_handled(member.id, "ban")
         try:
             await member.ban(reason=f"Temp-ban ({duration}) | {reason}")
-        except discord.Forbidden:
+        except discord.Forbidden as e:
             ctx.action_denied = True
-            log.error(f"❌ [FAILED] /tempban on {member} by @{ctx.author} — Bot lacks Discord permissions to ban")
-            await ctx.respond("❌ Missing permissions to ban.", ephemeral=True)
+            await ctx.respond(errors.report(f"Command Failed  : /tempban on {member} by @{ctx.author}", e).text, ephemeral=True)
             return
 
         # temp_ban_checker in cogs/automod.py lifts the ban from this row, also after a restart

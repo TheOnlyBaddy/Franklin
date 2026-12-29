@@ -9,6 +9,7 @@ import logging
 import io
 from datetime import datetime, timezone
 import discord
+from utils import errors
 import config
 from config import Channels, Roles
 from discord.ext import commands
@@ -95,11 +96,8 @@ async def _create_support_ticket(interaction: discord.Interaction) -> None:
             type=discord.ChannelType.private_thread,
             reason=f"Support ticket opened by {member}",
         )
-    except discord.Forbidden:
-        await interaction.followup.send(
-            "❌ Could not create ticket. Contact staff directly.",
-            ephemeral=True,
-        )
+    except discord.Forbidden as e:
+        await interaction.followup.send(errors.report(f"Tickets         : Could not open a ticket for {member}", e).text, ephemeral=True)
         return
 
     # Add member to thread

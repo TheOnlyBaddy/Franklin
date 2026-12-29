@@ -79,7 +79,7 @@ async def test_other_hosts():
             for path in ("/", "/health", "/ping", "/about", "/js/api.js", "/api/public", "/nothing", "/staff", "/staff/login", *PROTECTED):
                 for host in FOREIGN:
                     answer = await site.get(path, headers={"Host": host})
-                    assert answer.status == 403 and await answer.json() == {"error": "local-only"}, (path, host, answer.status)
+                    assert answer.status == 403 and (await answer.json())["error"] == "local-only", (path, host, answer.status)
             for host in ("localhost", "LOCALHOST:8000", "127.0.0.1:8000"):
                 assert (await site.get("/staff", headers={"Host": host})).status == 200, host
 

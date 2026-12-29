@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, timezone, date, timedelta
 import discord
 import config
+from utils import error_codes as codes, errors
 from discord.ext import commands, tasks
 from sqlalchemy import select, func
 from database.db import database_now, get_session
@@ -260,7 +261,6 @@ class OperationsCenterView(discord.ui.View):
     @discord.ui.button(label="🔄 Refresh", style=discord.ButtonStyle.secondary, custom_id="ops_refresh_btn", row=0)
     async def refresh_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
         await interaction.response.defer()
-        last_err = None
         for attempt in range(1, 4):  # 3 attempts
             try:
                 async with await get_session() as session:
@@ -270,7 +270,6 @@ class OperationsCenterView(discord.ui.View):
                     await interaction.message.edit(embed=embed, view=self)
                 return  # success — done
             except Exception as e:
-                last_err = e
                 err_str = str(e)
                 is_rate_limit = (
                     "429" in err_str
@@ -284,19 +283,13 @@ class OperationsCenterView(discord.ui.View):
                     await asyncio.sleep(5)
                     continue
                 elif is_rate_limit:
-                    log.warning("  ⚠️  Operations Center : Rate limited after 3 attempts. Refresh aborted.")
+                    problem = errors.report("Operations Center : Rate limited after 3 attempts. Refresh aborted.", code=codes.DISCORD_BUSY)
                 else:
-                    log.error(f"Failed to refresh Operations Center via button: {e}")
+                    problem = errors.report("Operations Center : Could not refresh via the button", e)
                 break
 
         # All attempts failed — notify the user quietly
-        try:
-            err_str = str(last_err) if last_err else ""
-            is_rate_limit = last_err and ("429" in err_str or "1015" in err_str or "cloudflare" in err_str.lower() or "<!doctype" in err_str.lower())
-            msg = "⚠️ Discord is rate limiting this server right now. Try again in a moment." if is_rate_limit else f"❌ Failed to refresh telemetry: {last_err}"
-            await interaction.followup.send(msg, ephemeral=True)
-        except Exception:
-            pass
+        await errors.answer(interaction, problem.text)
 
     @discord.ui.button(label="🎛 Audio", style=discord.ButtonStyle.secondary, custom_id="ops_audio_btn", row=0)
     async def audio_btn(self, button: discord.ui.Button, interaction: discord.Interaction):
@@ -376,7 +369,7 @@ class OperationsCenterView(discord.ui.View):
                 inline=False,
             )
         except Exception as e:
-            embed.add_field(name="Cluster Nodes Status", value=f"⚠️ Failed to query node cluster: {e}", inline=False)
+            embed.add_field(name="Cluster Nodes Status", value=errors.report("Operations Center : Could not read the hosts", e).text, inline=False)
 
         embed.set_footer(text="The Richmen's Estate · Failover Telemetry")
         await interaction.followup.send(embed=embed, ephemeral=True)

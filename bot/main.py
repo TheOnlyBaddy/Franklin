@@ -24,7 +24,7 @@ import aiohttp
 import config
 import database.db as db
 import database.failover as db_failover
-from utils import console
+from utils import console, error_codes as codes, errors
 from utils.console import EstateFormatter
 
 from discord.ext import commands
@@ -803,7 +803,7 @@ class ArchitectBot(discord.Bot):
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError) -> None:
         cmd_name = getattr(ctx.command, "qualified_name", "unknown")
         channel_name = getattr(ctx.channel, "name", "DM")
-        log.error(f"  ❌  Command Failed  : {cmd_name} by @{ctx.author} in #{channel_name} — {error}")
+        log.error(f"  ❌  Command Failed  : {cmd_name} by @{ctx.author} in #{channel_name} — {error}", exc_info=error)
 
     async def on_application_command_error(
         self,
@@ -814,16 +814,8 @@ class ArchitectBot(discord.Bot):
         channel_name = getattr(ctx.channel, "name", "DM")
         original_error = getattr(error, "original", error)
 
-        # Check if the interaction has expired or is already acknowledged/invalid
-        is_expired_or_ack = False
-        for err in (original_error, error):
-            if isinstance(err, (discord.NotFound, discord.HTTPException)):
-                if getattr(err, "code", None) in (10062, 40060):
-                    is_expired_or_ack = True
-                    break
-
-        if is_expired_or_ack:
-            log.warning(f"  ⚠️  Command Expired : /{cmd_name} by @{ctx.author} in #{channel_name} (handled by active leader node)")
+        if errors.too_late(error):
+            log.warning(f"  ⚠️  Command Expired : /{cmd_name} by @{ctx.author} in #{channel_name} (handled by active leader node)", extra={"code": codes.DISCORD_LATE})
             return
 
         from utils.checks import (
@@ -834,6 +826,8 @@ class ArchitectBot(discord.Bot):
         )
         from utils.embeds import permission_denied_embed
 
+        wrong_channel = isinstance(original_error, (StatusOnlyChannelError, ChannelRestrictionError))
+        problem = errors.problem(error, codes.WRONG_CHANNEL if wrong_channel else None)
         try:
             embed = None
             if isinstance(original_error, StatusOnlyChannelError):
@@ -849,7 +843,7 @@ class ArchitectBot(discord.Bot):
                     description=f"The {mention} channel is strictly reserved for live system telemetry.\nPlease run bot commands in {butler_mention}.",
                     colour=0xE74C3C,
                 )
-                log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for live status telemetry")
+                log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Channel is strictly reserved for live status telemetry", extra=problem.extra)
             elif isinstance(original_error, ChannelRestrictionError):
                 if cmd_name.startswith("tts"):
                     embed = discord.Embed(
@@ -857,7 +851,7 @@ class ArchitectBot(discord.Bot):
                         description="The **`/tts`** command can only be used inside **Voice Channel text chats** while connected to voice.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channel text chats")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channel text chats", extra=problem.extra)
                 elif "music" in cmd_name or any(
                     kw in cmd_name for kw in ("play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "leave", "records", "record")
                 ):
@@ -874,7 +868,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Music & Records commands can only be used in **Voice Channel text chats** or {mention}.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channels / {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Voice Channels / {mention}", extra=problem.extra)
                 elif "squad" in cmd_name:
                     squad_ch = None
                     if config.Channels.FIND_A_SQUAD:
@@ -887,7 +881,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Squad & LFG commands can only be used in {mention}.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}", extra=problem.extra)
                 elif any(kw in cmd_name for kw in ("stage", "qna", "qa")):
                     stage_ch = None
                     if config.Channels.ON_AIR_CHAT:
@@ -900,7 +894,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Stage & Q&A commands can only be used in {mention} or live stage channels.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}", extra=problem.extra)
                 elif any(kw in cmd_name for kw in ("heist", "quest", "quests", "claim")):
                     lounge_ch = None
                     if config.Channels.LOUNGE:
@@ -913,7 +907,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Syndicate Quest & Heist commands can only be used in {mention} or `#off-the-record`.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention}", extra=problem.extra)
                 elif any(kw in cmd_name for kw in ("gear", "wishlist", "setup")):
                     setup_ch = None
                     if config.Channels.SETUP_CHAT:
@@ -926,7 +920,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Setup & Gear commands can be used in {mention}, setup showcase channels, or `#butler-commands`.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention} / setup channels")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to {mention} / setup channels", extra=problem.extra)
                 else:
                     butler_ch = None
                     if config.Channels.BUTLER_COMMANDS:
@@ -940,7 +934,7 @@ class ArchitectBot(discord.Bot):
                         description=f"Bot commands can only be used in the {mention} channel.",
                         colour=0xC9A84C,
                     )
-                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Channel restricted: bot commands must be executed in {mention}")
+                    log.warning(f"  🚫  Command Blocked : /{cmd_name} by @{ctx.author} in #{channel_name} — Channel restricted: bot commands must be executed in {mention}", extra=problem.extra)
             elif isinstance(original_error, StaffRestrictionError):
                 embed = permission_denied_embed(
                     command_name=cmd_name,
@@ -952,7 +946,7 @@ class ArchitectBot(discord.Bot):
                         "The Associate", "The Prospect",
                     ],
                 )
-                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Staff only")
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to Staff only", extra=problem.extra)
             elif isinstance(original_error, ModeratorRestrictionError):
                 embed = permission_denied_embed(
                     command_name=cmd_name,
@@ -963,7 +957,7 @@ class ArchitectBot(discord.Bot):
                         "The Lawyer", "The Enforcer",
                     ],
                 )
-                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Requires Moderator rank or above")
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Requires Moderator rank or above", extra=problem.extra)
             elif isinstance(original_error, GodfatherRestrictionError):
                 embed = permission_denied_embed(
                     command_name=cmd_name,
@@ -971,7 +965,7 @@ class ArchitectBot(discord.Bot):
                     member=ctx.author,
                     eligible_ranks=["The Godfather"],
                 )
-                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to The Godfather only")
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to The Godfather only", extra=problem.extra)
             elif isinstance(original_error, DotRoleRestrictionError):
                 embed = permission_denied_embed(
                     command_name=cmd_name,
@@ -979,8 +973,8 @@ class ArchitectBot(discord.Bot):
                     member=ctx.author,
                     eligible_ranks=["The '.' Role", "The Godfather"],
                 )
-                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to '.' role holders only")
-            elif isinstance(error, discord.errors.CheckFailure) or isinstance(original_error, discord.errors.CheckFailure):
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Restricted to '.' role holders only", extra=problem.extra)
+            elif problem.code is codes.NOT_ALLOWED:
                 err_msg = str(original_error) if str(original_error) else "Required rank not met"
                 embed = permission_denied_embed(
                     command_name=cmd_name,
@@ -988,21 +982,15 @@ class ArchitectBot(discord.Bot):
                     member=ctx.author,
                     extra_details=err_msg if err_msg != "Required rank not met" else None,
                 )
-                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Access Denied: {err_msg}")
+                log.warning(f"  🚫  Command Denied  : /{cmd_name} by @{ctx.author} in #{channel_name} — Access Denied: {err_msg}", extra=problem.extra)
             else:
-                if hasattr(original_error, "__traceback__") and original_error.__traceback__:
-                    log.error(f"  ❌  Command Failed  : /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}", exc_info=original_error)
-                elif hasattr(error, "__traceback__") and error.__traceback__:
-                    log.error(f"  ❌  Command Failed  : /{cmd_name} by @{ctx.author} in #{channel_name} — {error}", exc_info=error)
-                else:
-                    log.error(f"  ❌  Command Failed  : /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}")
-                embed = discord.Embed(
-                    title="Something Went Wrong",
-                    description="An unexpected error occurred.",
-                    colour=0xE74C3C,
-                )
+                broken = problem.code.severity != "low"  # a waiting time or a direct message is no failure
+                log.log(logging.ERROR if broken else logging.WARNING, f"  ❌  Command Failed  : /{cmd_name} by @{ctx.author} in #{channel_name} — {original_error}",
+                        exc_info=original_error if broken else None, extra=problem.extra)
+                embed = problem.embed()
 
             if embed:
+                embed.set_footer(text=problem.footer)
                 if ctx.interaction.response.is_done():
                     await ctx.followup.send(embed=embed, ephemeral=True)
                 else:
@@ -1053,7 +1041,7 @@ async def _retire_bot(bot, own_tasks) -> None:
         await _cancel_and_wait(t for t in asyncio.all_tasks() if t is not asyncio.current_task() and _is_bot_task(t))
     left = [t.get_name() for t in asyncio.all_tasks() if t is not asyncio.current_task() and _is_bot_task(t)]
     if left:
-        log.error(f"  ❌  Franklin       : {len(left)} background task(s) did not stop: {', '.join(left)}")
+        log.error(f"  ❌  Franklin       : {len(left)} background task(s) did not stop: {', '.join(left)}", extra={"code": codes.STILL_BUSY})
     await db_failover.release_leadership()
     await db_failover.record_host_telemetry("OFFLINE")
 
@@ -1081,7 +1069,7 @@ def load_cogs(bot) -> tuple[list[str], list[str]]:
                 importlib.import_module(cog_path).setup(bot)
         except Exception as e:
             if not (isinstance(e, discord.ClientException) and "already loaded" in str(e)):
-                console.failed(title, e, exc_info=True)
+                console.failed(title, e, exc_info=True, code=codes.PART_NOT_LOADED)
                 failed.append(cog_path)
                 continue
         loaded.append(cog_path)
@@ -1089,7 +1077,7 @@ def load_cogs(bot) -> tuple[list[str], list[str]]:
     console.progress("")
     total = console.bar(len(loaded), len(COGS))
     if failed:
-        console.failed(f"{total} cogs loaded", f"{len(failed)} failed: {', '.join(failed)}")
+        console.failed(f"{total} cogs loaded", f"{len(failed)} failed: {', '.join(failed)}", code=codes.PART_NOT_LOADED)
     else:
         console.heading("📦", f"{total} cogs loaded")
     return loaded, failed
@@ -1108,7 +1096,8 @@ async def _take_port(port, take):
                 log.critical(
                     f"  ❌  Web Server     : Port {port} is already in use, so this copy will not start. "
                     f"Franklin is probably still running here, or was stopped with /stop and only serves the website. "
-                    f"End that process first, then start again."
+                    f"End that process first, then start again.",
+                    extra={"code": codes.PORT_BUSY},
                 )
                 sys.exit(1)
             log.warning(f"  ⚠️  Web Server     : Port {port} is in use, trying again in {PORT_WAIT_SECONDS}s")
@@ -1192,7 +1181,7 @@ async def start_website(bot, held_port=None):
                 bot.website_ok = True
             except Exception as site_err:
                 # /logs is only ever added by register(), so it stays closed here.
-                log.error(f"  ❌  Website        : Could not start ({type(site_err).__name__}), so its pages and /logs are off")
+                log.error(f"  ❌  Website        : Could not start ({type(site_err).__name__}), so its pages and /logs are off", extra={"code": codes.WEBSITE_NOT_STARTED})
 
             web_runner = web.AppRunner(app)
             await web_runner.setup()
@@ -1244,12 +1233,15 @@ async def start_website(bot, held_port=None):
                     f"→ {keepalive_target} (anti spin-down)"
                 )
         except Exception as web_err:
-            console.finish("Web server", f"Failed to start: {web_err}", logging.ERROR)
+            console.finish("Web server", f"Failed to start: {web_err}", logging.ERROR, codes.WEBSITE_NOT_STARTED)
             for part in ("Back", "Front"):
                 console.status(part, "down")
     else:
         console.finish("Web server", "off, PORT is not set")
     return web_runner
+
+
+NO_SETTINGS = "DISCORD_TOKEN or GUILD_ID is not set in .env"
 
 
 class LateWebsite:
@@ -1298,9 +1290,14 @@ class LateWebsite:
 
     def failed(self, reason) -> None:
         if self.starting is None:  # later trouble is not a failed start
+            code = codes.NOT_READY
             if isinstance(reason, BaseException):
+                code = errors.classify(reason)
+                code = codes.START_UNKNOWN if code.unknown else code
                 reason = f"{type(reason).__name__}: {reason}"
-            console.failed("Bot could not start", reason.partition("\n")[0][:300])
+            elif reason == NO_SETTINGS:
+                code = codes.NO_SERVER if config.TOKEN else codes.NO_TOKEN
+            console.failed("Bot could not start", reason.partition("\n")[0][:300], code=code)
             console.status("Bot", "down")
             self.begin()
 
@@ -1330,9 +1327,9 @@ class LateWebsite:
         """The bot has ended for good before it was ever ready. Serve the website until Ctrl+C."""
         await self.close()
         if isinstance(err, SystemExit):  # already explained in the log; repeated here because more lines came after it
-            self.failed(err.__context__ or "DISCORD_TOKEN or GUILD_ID is not set in .env")
+            self.failed(err.__context__ or NO_SETTINGS)
         else:
-            log.error("  ❌  Bot Crashed    : The bot stopped because of an unexpected error", exc_info=err)
+            log.error("  ❌  Bot Crashed    : The bot stopped because of an unexpected error", exc_info=err, extra={"code": codes.START_UNKNOWN})
             self.failed(err)
         try:
             if db.engine is None:
@@ -1391,11 +1388,11 @@ async def run_bot(late: LateWebsite | None = None) -> None:
 
 
     if not config.TOKEN:
-        log.critical("❌  DISCORD_TOKEN is not set in .env")
+        log.critical("❌  DISCORD_TOKEN is not set in .env", extra={"code": codes.NO_TOKEN})
         sys.exit(1)
 
     if not config.GUILD_ID:
-        log.critical("❌  GUILD_ID is not set in .env")
+        log.critical("❌  GUILD_ID is not set in .env", extra={"code": codes.NO_SERVER})
         sys.exit(1)
 
     console.start("Voice network", "Database", *([] if late else ["Web server"]))
@@ -1445,7 +1442,8 @@ async def run_bot(late: LateWebsite | None = None) -> None:
                 f"  ❌  Voice Stack    : {_dave_fatal}. Discord has required DAVE for "
                 f"non-stage voice since 2026-03-02 and will reject every voice connection "
                 f"with close code 4017, which py-cord surfaces only as a 20s TimeoutError. "
-                f"All radio stations, /play and TTS will be completely silent until this is fixed."
+                f"All radio stations, /play and TTS will be completely silent until this is fixed.",
+                extra={"code": codes.VOICE_PARTS_MISSING},
             )
     except Exception as _voice_probe_err:
         log.warning(f"  ⚠️  Voice Stack    : probe failed — {_voice_probe_err}")
@@ -1483,6 +1481,7 @@ async def run_bot(late: LateWebsite | None = None) -> None:
             "NO UDP round-trip from this host. Discord voice cannot work here: "
             "the voice handshake will time out and every track will be silent, whatever the bot code does.",
             logging.ERROR,
+            codes.VOICE_FAILED,
         )
 
     # Blocking sockets, so keep it off the event loop.
@@ -2009,5 +2008,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     except Exception:
-        log.critical("  ❌  Bot Crashed    : The bot stopped because of an unexpected error", exc_info=True)
+        log.critical("  ❌  Bot Crashed    : The bot stopped because of an unexpected error", exc_info=True, extra={"code": codes.START_UNKNOWN})
         sys.exit(1)

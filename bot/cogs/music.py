@@ -8,6 +8,7 @@ import asyncio
 import logging
 from collections import deque
 import discord
+from utils import error_codes as codes, errors
 from discord.ext import commands, tasks
 
 import config
@@ -45,7 +46,7 @@ class FranklinRecordsControlView(discord.ui.View):
 
         vc = self.player.voice_client
         if not vc:
-            await interaction.response.send_message("❌ Franklin Records is not connected to voice.", ephemeral=True)
+            await interaction.response.send_message(errors.report("Music           : A button was pressed without a voice connection", code=codes.NOT_IN_VOICE).text, ephemeral=True)
             return
 
         if vc.is_playing():
@@ -298,7 +299,8 @@ class FranklinRecordsPlayer:
                         _pe[0] = RuntimeError("stream produced no audio (0 frames)")
                         log.error(
                             f"Franklin Records SILENT TRACK — ffmpeg produced 0 audio frames for "
-                            f"'{_title}'. The stream URL was unreachable from this host."
+                            f"'{_title}'. The stream URL was unreachable from this host.",
+                            extra={"code": codes.NO_SOUND},
                         )
                     self.bot.loop.call_soon_threadsafe(_done.set)
 
@@ -398,14 +400,14 @@ class FranklinRecordsPlayer:
 
         connected = await self.ensure_voice(target_vc, ctx.channel)
         if not connected:
-            await ctx.interaction.edit_original_response(content="❌ Failed to connect to your Voice Channel.", embed=None)
+            await ctx.interaction.edit_original_response(content=errors.report("Music           : Could not join the voice channel", code=codes.VOICE_FAILED).text, embed=None)
             return
 
         await self._cancel_idle_disconnect()  # do not leave while the search is running
         songs, playlist = await extract_songs(query, ctx.author)
         if not songs:
             await self._start_idle_disconnect()
-            await ctx.interaction.edit_original_response(content="❌ Could not find or stream that audio track. Try a different query or link. Playlists must be public.", embed=None)
+            await ctx.interaction.edit_original_response(content=errors.report("Music           : A song was not found", code=codes.SONG_NOT_FOUND).text, embed=None)
             return
 
         # Start worker if not already running
@@ -1004,7 +1006,7 @@ class MusicCog(commands.Cog):
             await ctx.interaction.edit_original_response(embed=embed)
         else:
             ctx.action_denied = True  # no control panel for a failed join
-            await ctx.interaction.edit_original_response(content="❌ Franklin Records failed to connect to your Voice Channel.", embed=None)
+            await ctx.interaction.edit_original_response(content=errors.report("Music           : Could not join the voice channel", code=codes.VOICE_FAILED).text, embed=None)
 
     async def record_join_cmd(self, ctx: discord.ApplicationContext):
         """Top-level shortcut to summon Franklin Records."""

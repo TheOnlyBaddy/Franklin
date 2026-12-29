@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "bot"))
 import discord  # noqa: E402
 from aiohttp import web  # noqa: E402
 
-from utils import console  # noqa: E402
+from utils import console, error_codes  # noqa: E402
 
 PORT = 8000
 ADDRESS = f"http://localhost:{PORT}"
@@ -69,7 +69,8 @@ async def website_only() -> None:
     import cogs.giveaway, cogs.music, cogs.xp_events  # noqa: E401,F401  the website reads these; slow to import, so not during a request
 
     if not config.TOKEN or not config.GUILD_ID:
-        sys.exit("DISCORD_TOKEN or GUILD_ID is not set in .env")
+        code = error_codes.NO_SERVER if config.TOKEN else error_codes.NO_TOKEN
+        sys.exit(f"{code.id} DISCORD_TOKEN or GUILD_ID is not set in .env")
 
     async def home(request: web.Request) -> web.Response:
         return web.Response(status=302, headers={"Location": "/about"})

@@ -13,6 +13,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import discord
+from utils import errors
 from config import Channels, Roles
 from discord.ext import commands, tasks
 from sqlalchemy import select, update
@@ -751,8 +752,8 @@ class UtilityCog(commands.Cog):
         try:
             await target.send(embed=e)
             await ctx.respond(f"✅ Embed posted to {target.mention}.", ephemeral=True)
-        except discord.Forbidden:
-            await ctx.respond("❌ Missing permissions to post in that channel.", ephemeral=True)
+        except discord.Forbidden as err:
+            await ctx.respond(errors.report(f"Command Failed  : /embed could not post in #{target.name}", err).text, ephemeral=True)
 
     # ── /dm ───────────────────────────────────────────────────
 
@@ -781,8 +782,8 @@ class UtilityCog(commands.Cog):
             await member.send(embed=embed)
             await ctx.respond(f"✅ DM sent to **{member.display_name}**.", ephemeral=True)
             log.info(f"{ctx.author} sent official DM to {member}")
-        except discord.Forbidden:
-            await ctx.respond(f"❌ Could not DM **{member.display_name}** — they may have DMs disabled.", ephemeral=True)
+        except discord.Forbidden as e:
+            await ctx.respond(errors.report(f"Command Failed  : /dm could not reach {member}", e).text, ephemeral=True)
 
     # ── /pfp & /avatar ────────────────────────────────────────
 
@@ -1037,8 +1038,8 @@ class UtilityCog(commands.Cog):
                     record.total_xp += reward_xp
                 await session.commit()
         except Exception as e:
-            log.error(f"Could not save the /claim reward of user {ctx.author.id}: {e}")
-            await ctx.respond("❌ Your reward could not be saved. Please try again in a moment.", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /claim could not save the reward of user {ctx.author.id}", e)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         embed = discord.Embed(

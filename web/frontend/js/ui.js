@@ -1,4 +1,5 @@
 // Helpers shared by the public page, the sign-in page and the staff dashboard.
+import { codeText, explain } from './problems.js';
 
 export const phone = matchMedia('(max-width: 640px)');
 
@@ -106,11 +107,11 @@ export async function fill(panel, promise, render, retry, quiet = false) {
     nodes = [render(data, panel)].flat();
     if (!nodes.length) nodes = [el('p', { class: 'note' }, panel.dataset.empty)];
   } catch (error) {
-    console.error(error);
+    const failed = explain(error);
     if (quiet || latest.get(body) !== promise) return;
     const again = el('button', { type: 'button', class: 'outline' }, 'Try again');
     again.addEventListener('click', retry);
-    nodes = [el('p', { class: 'note' }, 'This could not be loaded.'), again];
+    nodes = [el('p', { class: 'note' }, failed.message), el('p', { class: 'note code' }, codeText(failed)), again];
   }
   if (quiet) replaceQuietly(body, nodes);
   else body.replaceChildren(...nodes);
@@ -189,6 +190,6 @@ export async function applySeason(publicData) {
   try {
     document.documentElement.dataset.season = (await publicData).season;
   } catch (error) {
-    console.error(error); // the page keeps the default season
+    explain(error); // the page keeps the default season
   }
 }

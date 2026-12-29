@@ -8,6 +8,7 @@ import asyncio
 import random
 import aiohttp
 import discord
+from utils import error_codes as codes, errors
 from discord.ext import commands
 from html import unescape
 
@@ -47,8 +48,7 @@ class TriviaCog(commands.Cog):
                     data = await resp.json()
             q = data["results"][0]  # empty when the service is busy
         except Exception as e:
-            log.warning(f"No trivia question: {e!r}")
-            await ctx.respond("❌ Could not fetch a trivia question. Try again.", ephemeral=True)
+            await ctx.respond(errors.report("Trivia          : No question", e, codes.NO_ANSWER).text, ephemeral=True)
             return
 
         question    = unescape(q["question"])

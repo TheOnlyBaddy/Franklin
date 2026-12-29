@@ -145,6 +145,11 @@ class EstateFormatter(logging.Formatter):
             icon = "❌"
         elif record.levelno >= WARNING and icon != "❌":
             icon = "⚠️"
+        from utils import errors  # late, because it needs the database and Discord packages
+        errors.mark(record)
+        if record.code:  # the code stands between the mark and the label
+            msg = f"{record.code.id} {msg}"
+        ref = f" · ref {record.ref}" if record.code and record.ref else ""
         icon = icon or "·"
         icon += " " * (3 - _width(icon))
         first, _, rest = msg.partition("\n")
@@ -153,6 +158,7 @@ class EstateFormatter(logging.Formatter):
         exc = record.exc_info if record.exc_info and record.exc_info[1] else None
 
         if self._for_file:
+            first += ref
             if record.levelno >= WARNING:
                 first += f"  [{record.name}]"
             extra = [rest] if rest else []
@@ -173,6 +179,8 @@ class EstateFormatter(logging.Formatter):
             first = msg
         elif self._has_file and (rest or exc):
             extra.append("Full details in architect.log")
+        head, newline, more = first.partition("\n")
+        first = head + ref + newline + more
         tag = f"{TAGS.get(record.name, 'BOT')}  " if _box else ""
         color = self._COLORS.get(record.levelname)
         lines = clean("\n".join([first, *(f"{'':17}{' ' * len(tag)}↳ {line}" for line in extra), *full]), self._values)
@@ -343,8 +351,10 @@ def done(text: str, logger: str = "architect") -> None:
     heading("[✔]", text, logger)
 
 
-def failed(text: str, reason, logger: str = "architect", level: int = ERROR, exc_info=None) -> None:
-    logging.getLogger(logger).log(level, "%s — %s", text, reason, exc_info=exc_info, extra={"mark": "❌" if level >= ERROR else "⚠️"})
+def failed(text: str, reason, logger: str = "architect", level: int = ERROR, exc_info=None, code=None) -> None:
+    """Without a code the log format chooses one, from the error that is being handled."""
+    extra = {"mark": "❌" if level >= ERROR else "⚠️"} | ({"code": code} if code else {})
+    logging.getLogger(logger).log(level, "%s — %s", text, reason, exc_info=exc_info, extra=extra)
 
 
 def start(*names: str) -> None:
@@ -361,13 +371,13 @@ def retry(name: str, note: str) -> None:
         _turn()
 
 
-def finish(name: str, detail: str = "", level: int = INFO) -> None:
+def finish(name: str, detail: str = "", level: int = INFO, code=None) -> None:
     """End a check. A good result may wait for the checks before it, a problem is shown at once."""
     with _steps_lock:
         _notes.pop(name, None)
         if level >= WARNING:
             _steps.pop(name, None)
-            failed(name, detail, level=level)
+            failed(name, detail, level=level, code=code)
         else:
             _steps[name] = f"{name} · {detail}" if detail else name
         _show_finished()

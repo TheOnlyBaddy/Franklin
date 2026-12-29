@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import email.utils
 import discord
+from utils import errors
 from discord.ext import commands, tasks
 from utils.checks import is_staff
 import config
@@ -337,12 +338,9 @@ class EstateNewsSetupView(discord.ui.View):
             except Exception:
                 pass
             self.stop()
-        except discord.Forbidden:
-            log.error(f"  ❌  Command Failed  : /news by @{interaction.user.name} — Bot lacks permission to post in #{target.name}")
-            await interaction.followup.send("❌ Missing permissions to post in target channel.", ephemeral=True)
         except Exception as e:
-            log.error(f"  ❌  Command Failed  : /news by @{interaction.user.name} — {e}")
-            await interaction.followup.send(f"❌ Failed to post news: {e}", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /news by @{interaction.user.name} could not post in #{target.name}", e)
+            await interaction.followup.send(problem.text, ephemeral=True)
 
 
 class NewsCog(commands.Cog):

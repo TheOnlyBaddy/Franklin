@@ -171,6 +171,10 @@ async def setup() -> None:
     log.debug("Database connected and tables verified.")
 
 
+class NotReady(RuntimeError):
+    """setup() has not connected yet."""
+
+
 class _SessionWrapper:
     """Universal async session context manager & awaitable wrapper.
     Supports all call patterns:
@@ -180,7 +184,7 @@ class _SessionWrapper:
     """
     def __init__(self) -> None:
         if SessionLocal is None:
-            raise RuntimeError("Database not initialised. Call db.setup() first.")
+            raise NotReady("Database not initialised. Call db.setup() first.")
         self._session: AsyncSession = SessionLocal()
 
     async def __aenter__(self) -> AsyncSession:

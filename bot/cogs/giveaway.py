@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import discord
+from utils import errors
 from discord.ext import commands
 from sqlalchemy import select, update
 import config
@@ -341,9 +342,8 @@ def validate_giveaway_config(config_data: GiveawayConfig) -> tuple[bool, str]:
 class _GiveawayButtons(discord.ui.View):
     async def on_error(self, error: Exception, item: discord.ui.Item, interaction: discord.Interaction) -> None:
         """Every button that reads or saves entries defers first, so a follow-up always reaches the person."""
-        log.error(f"  ❌  Giveaways       : Button '{item.custom_id}' failed on giveaway #{interaction.message.id} — {error}", exc_info=error)
-        if interaction.response.is_done():
-            await interaction.followup.send("❌ That did not work. Please try again in a moment.", ephemeral=True)
+        problem = errors.report(f"Giveaways       : Button '{item.custom_id}' failed on giveaway #{interaction.message.id}", error)
+        await errors.answer(interaction, problem.text)
 
 
 class GiveawayView(_GiveawayButtons):
@@ -755,12 +755,9 @@ class GiveawaySetupView(discord.ui.View):
                 log.warning(f"  ⚠️  Giveaways       : Could not add the 🎉 reaction to giveaway #{msg.id} — {e}")
             await interaction.followup.send(f"✅ **Giveaway Successfully Launched in {target.mention}!**", ephemeral=True)
             log.info(f"  🎁  Giveaways       : @{interaction.user.name} launched giveaway '{self.config_data.prize}' ({self.config_data.duration_str}) in #{target.name}")
-        except discord.Forbidden:
-            log.error(f"  ❌  Command Failed  : /giveaway by @{interaction.user.name} — Bot lacks permission to post in #{target.name}")
-            await interaction.followup.send("❌ Missing permissions to post in target channel.", ephemeral=True)
         except Exception as e:
-            log.error(f"  ❌  Command Failed  : /giveaway by @{interaction.user.name} — {e}")
-            await interaction.followup.send(f"❌ Failed to launch giveaway: {e}", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /giveaway by @{interaction.user.name} could not post in #{target.name}", e)
+            await interaction.followup.send(problem.text, ephemeral=True)
 
 
 class GiveawayCog(commands.Cog):

@@ -10,6 +10,7 @@ import queue
 import re
 import time
 import discord
+from utils import error_codes as codes, errors
 import edge_tts
 from discord.ext import commands
 import config
@@ -525,12 +526,13 @@ class TTSCog(commands.Cog):
                     await asyncio.sleep(0.05)
 
                 if speech.error:
-                    log.error(f"TTS speech generation failed: {speech.error}", exc_info=speech.error)
+                    log.error(f"TTS speech generation failed: {speech.error}", exc_info=speech.error, extra={"code": codes.SPEECH_FAILED})
                 elif audio_source.frames_sent == 0:
                     log.error(
                         "TTS SILENT — ffmpeg produced 0 audio frames from the generated speech. "
                         "edge-tts output or ffmpeg is the problem, not Discord. "
-                        f"{describe_voice_transport(session.vc)}"
+                        f"{describe_voice_transport(session.vc)}",
+                        extra={"code": codes.NO_SOUND},
                     )
                 else:
                     log.info(
@@ -795,8 +797,7 @@ class TTSCog(commands.Cog):
                 vc = await target_vc.connect(timeout=15.0, reconnect=True)
             except Exception as e:
                 ctx.action_denied = True
-                log.error(f"❌ [FAILED] /tts to connect to VC '{target_vc.name}': {e}")
-                await ctx.respond(f"❌ Failed to join Voice Channel: {e}", ephemeral=True)
+                await ctx.respond(errors.report(f"Command Failed  : /tts could not join '{target_vc.name}'", e, codes.VOICE_FAILED).text, ephemeral=True)
                 return
 
         # Attempt to self-deafen

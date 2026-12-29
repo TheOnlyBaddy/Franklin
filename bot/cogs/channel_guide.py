@@ -8,6 +8,7 @@ import logging
 import asyncio
 from datetime import datetime, timezone
 import discord
+from utils import errors
 from discord.ext import commands
 import config
 from config import Channels, Roles, Colours, YouTube
@@ -1039,12 +1040,8 @@ class ChannelGuideCog(commands.Cog):
                 await channel.send(embed=embed)
                 log.info(f"✅ Successfully auto-posted content to #{channel.name} ({channel.id})")
                 await ctx.respond(f"✅ Welcoming introduction card successfully posted to {channel.mention}!", ephemeral=True)
-            except discord.Forbidden:
-                log.error(f"❌ Missing permissions to send messages in #{channel.name} ({channel.id})")
-                await ctx.respond(f"❌ Missing permissions to send messages in {channel.mention}.", ephemeral=True)
             except Exception as e:
-                log.error(f"❌ Failed auto-posting to #{channel.name} ({channel.id}): {e}", exc_info=True)
-                await ctx.respond(f"❌ Failed to post in {channel.mention}: {e}", ephemeral=True)
+                await ctx.respond(errors.report(f"Channel Guide   : Could not post in #{channel.name}", e).text, ephemeral=True)
             return
 
         # ── 2. BULK ALL-CHANNELS FLOW (bare /new or /new refresh:True) ───────

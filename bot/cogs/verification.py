@@ -15,6 +15,7 @@
 import logging
 from datetime import datetime
 import discord
+from utils import errors
 import config
 from config import Channels, Roles
 from discord.ext import commands
@@ -88,11 +89,8 @@ class VerifyButton(discord.ui.View):
         if gentlemen:
             try:
                 await member.add_roles(gentlemen, reason="Verified — full access granted")
-            except discord.HTTPException:
-                await interaction.followup.send(
-                    "❌ Could not assign your role. Please contact staff.",
-                    ephemeral=True,
-                )
+            except discord.HTTPException as e:
+                await interaction.followup.send(errors.report(f"Verification    : Could not give {member} the role", e).text, ephemeral=True)
                 return
 
         # Check account age

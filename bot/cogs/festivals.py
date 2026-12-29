@@ -19,6 +19,7 @@ import discord
 from discord.ext import commands, tasks
 
 import config
+from utils import error_codes as codes, errors
 from utils.checks import is_staff, check_is_godfather
 
 log = logging.getLogger("architect.festivals")
@@ -570,7 +571,7 @@ class FestivalsCog(commands.Cog):
         if msg:
             await ctx.respond(f"🎉 **Celebration Broadcast Sent!** Check {msg.channel.mention}.", ephemeral=True)
         else:
-            await ctx.respond("⚠️ Failed to post celebration. Check server logs.", ephemeral=True)
+            await ctx.respond(errors.report("Festivals       : The celebration was not posted", code=codes.CHANNEL_NOT_FOUND).text, ephemeral=True)
 
 
 def setup(bot: discord.Bot):

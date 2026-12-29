@@ -383,6 +383,8 @@ architect-bot/
 ├── readme.md                # User manual
 ├── aboutme.md               # System architectural blueprints
 ├── testing.md               # step-by-step feature testing guide
+├── AUDIT.md                 # What was tested, found and fixed
+├── ERROR_CODES.md           # Every error code, its cause and what to do. Made by `python bot/utils/error_codes.py`
 ├── tests/                   # Run one with: python -m tests.test_records
 │
 ├── bot/
@@ -391,7 +393,7 @@ architect-bot/
 │   ├── cogs/                # Feature modules, listed in COGS in bot/main.py
 │   ├── database/            # Connection pool, tables, failover, migrator
 │   ├── radio/               # Music bots and audio
-│   ├── utils/               # Embeds, permission checks, level cards
+│   ├── utils/               # Embeds, permission checks, level cards, error codes
 │   └── assets/              # Festival banners and fonts
 │
 └── web/

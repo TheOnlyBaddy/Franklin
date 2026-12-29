@@ -9,6 +9,7 @@ import aiohttp
 import feedparser
 from datetime import datetime, timedelta, timezone
 import discord
+from utils import error_codes as codes, errors
 import config
 from config import Channels, Roles, YouTube
 from discord.ext import commands, tasks
@@ -833,7 +834,7 @@ class YouTubeCog(commands.Cog):
                         self._last_seen[yt_id] = ""
                         log.info(f"  ✅  Seeded {name}: Channel active (0 uploads currently)")
                 else:
-                    log.error(f"  ❌  Seed failed for {name} after {len(SEED_RETRY_DELAYS) + 1} attempts — YouTube may be unreachable")
+                    log.error(f"  ❌  Seed failed for {name} after {len(SEED_RETRY_DELAYS) + 1} attempts — YouTube may be unreachable", extra={"code": codes.NETWORK_DOWN})
                 await asyncio.sleep(1)
 
         # Prune YouTube database records older than 30 days to keep Supabase free tier usage tiny
@@ -1499,7 +1500,8 @@ class YouTubeCog(commands.Cog):
                     status = "✅ New video posted" if posted else "⏭️ No new video"
                     results.append(f"**{name}:** {status}")
                 except Exception as e:
-                    results.append(f"**{name}:** ❌ Error — {str(e)[:50]}")
+                    problem = errors.report(f"Spotlight       : Could not check {name}", e)
+                    results.append(f"**{name}:** ❌ {problem.short}")
                 await asyncio.sleep(1)
 
         embed = discord.Embed(
@@ -1579,7 +1581,8 @@ class YouTubeCog(commands.Cog):
                 try:
                     entries = await self._fetch_latest_videos(session, yt_id)
                 except Exception as e:
-                    creator_lines.append(f"• **{name}** — feed error: `{str(e)[:40]}`")
+                    problem = errors.report(f"Spotlight       : Could not read the feed of {name}", e)
+                    creator_lines.append(f"• **{name}** — ❌ {problem.short}")
                     continue
                 if not entries:
                     creator_lines.append(f"• **{name}** — feed returned nothing")

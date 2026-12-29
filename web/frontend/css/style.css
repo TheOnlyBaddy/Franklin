@@ -114,6 +114,9 @@ button.link { padding: 0; border: 0; background: none; font-weight: 400; text-de
   background: transparent;
 }
 .note + .outline { margin-top: 12px; }
+.code { font-size: 15px; font-variant-numeric: tabular-nums; }
+.problem { position: fixed; inset: auto 16px 16px; z-index: 9; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 auto; max-width: 560px; padding: 12px 18px; border-radius: 14px; background: var(--hot); color: var(--ink); font-weight: 700; }
+.problem button { min-height: 44px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; }
 h1:focus { outline: none; } /* only takes the focus when a tab opens */
 
 input, select {

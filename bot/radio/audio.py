@@ -10,6 +10,7 @@ import json
 import logging
 import aiohttp
 import discord
+from utils import error_codes as codes
 import yt_dlp
 
 log = logging.getLogger("architect.radio.audio")
@@ -455,7 +456,7 @@ async def extract_song(query: str, requester: discord.Member) -> "Song | None":
     except Exception as e:
         log.debug(f"ytsearch5 fallback failed for '{raw_query}': {e}")
 
-    log.error(f"Failed to extract song metadata for '{raw_query}' from all sources.")
+    log.error("Failed to extract song metadata from all sources.", extra={"code": codes.SONG_NOT_FOUND})
     return None
 
 

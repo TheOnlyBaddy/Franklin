@@ -584,7 +584,7 @@ async def test_claim_without_xp():
 
     # Saving fails: the member hears it, and may still claim today.
     with patch.object(utility, "get_session", broken_db()):
-        assert "could not be saved" in (await claim(day)).args[0]
+        assert "❌" in (await claim(day)).args[0]
     assert await xp() == {2: 500}
 
     # Once a day, also with two presses at once or after a restart.

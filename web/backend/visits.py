@@ -27,6 +27,7 @@ SECTIONS = {
 OTHERS = {
     "/api/public": ("🌐", "Public data"), "/api/me": ("🔑", "Session"), "/logs": ("📋", "Log file"),
     "/staff/login": ("🔑", "Sign-in"), "/staff/callback": ("🔑", "Sign-in"), "/staff/logout": ("👋", "Sign-out"),
+    "/api/browser-error": ("🖼️", "Browser report"),
 }
 REFUSED = {"signed-out", "no-role", "standby", "local-only", "too-many-requests", "wrong-origin"}
 ALREADY_LOGGED = "server-error"
@@ -49,12 +50,13 @@ class Visits:
         try:
             response = await handler(request)
         except web.HTTPException as err:  # aiohttp's own 404 and 405
-            self._report(request, err.status, "", started)
+            self._report(request, err.status, "", started, {})
             raise
-        self._report(request, response.status, response.get("error", ""), started)
+        problem = response.get("problem")
+        self._report(request, response.status, response.get("error", ""), started, problem.extra if problem else {})
         return response
 
-    def _report(self, request: web.Request, status: int, reason: str, started: float) -> None:
+    def _report(self, request: web.Request, status: int, reason: str, started: float, extra: dict) -> None:
         now = asyncio.get_running_loop().time()
         resource = request.match_info.route.resource
         path = resource.canonical if resource else ""  # "/api/members/{id}/case", so without the ID
@@ -62,12 +64,12 @@ class Visits:
         if reason == ALREADY_LOGGED:
             return
         if reason in REFUSED:
-            api.info(f"⛔ {name or 'Website'} : Refused ({reason})")
+            api.info(f"⛔ {name or 'Website'} : Refused ({reason})", extra=extra)
         elif status >= 400 and name:
-            api.log(logging.ERROR if status >= 500 else logging.WARNING, f"❌ {name} : {status} {reason}".rstrip())
+            api.log(logging.ERROR if status >= 500 else logging.WARNING, f"❌ {name} : {status} {reason}".rstrip(), extra=extra)
         elif status >= 400:
             # raw_path is still encoded, so nobody can put a line break in the log. It ends with the query string.
-            site.warning("%s", f"{status} {request.raw_path.partition('?')[0][:100]}", extra={"mark": "❌"})
+            site.warning("%s", f"{status} {request.raw_path.partition('?')[0][:100]}", extra={"mark": "❌", **extra})
         elif status in (200, 304) and path in PAGES:
             self._page(request, path, started, now)
         elif path in SECTIONS or path in OTHERS:

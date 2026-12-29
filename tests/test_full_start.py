@@ -148,7 +148,7 @@ def test_standby():
         start.in_order("Loading cogs", "Bot on standby", *BLOCKS, "BROWSER OPENED")
         assert "BOT READY" not in start.text.getvalue() and host.bot.port_was_held is None  # it never connected
         assert start.changes[0] == ("Bot", "standby") and start.became("ready") == ["Back", "Front"], start.changes
-        assert (await host.get("/staff")).headers["Location"].endswith("/signin?error=standby")
+        assert (await host.get("/staff")).headers["Location"].partition("&")[0].endswith("/signin?error=standby")
 
         # The tablet goes away: the bot takes over, and the website is not started again.
         async with await db.get_session() as session:

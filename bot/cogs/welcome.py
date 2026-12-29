@@ -5,6 +5,7 @@ import logging
 from datetime import datetime
 
 import discord
+from utils import error_codes as codes, errors
 import config
 from discord.ext import commands
 from config import Channels
@@ -118,8 +119,7 @@ class WelcomeEntranceView(discord.ui.View):
             try:
                 await member.add_roles(gentlemen, reason="Verified via Welcome Entrance button")
             except Exception as e:
-                log.error(f"Failed to assign gentlemen role via welcome button: {e}")
-                await interaction.followup.send("❌ Missing permissions to assign your verification role. Please contact staff.", ephemeral=True)
+                await interaction.followup.send(errors.report(f"Welcome         : Could not give {member} the role", e).text, ephemeral=True)
                 return
 
         # Audit log to #verify-logs
@@ -233,7 +233,7 @@ class WelcomeEntranceView(discord.ui.View):
 
         guild = interaction.guild
         if not guild:
-            await interaction.followup.send("❌ Server reference unavailable.", ephemeral=True)
+            await interaction.followup.send(errors.report("Welcome         : A button was pressed outside the server", code=codes.SERVER_ONLY).text, ephemeral=True)
             return
 
         def get_ch_link(ch_id: int | None, fallback: str) -> str:

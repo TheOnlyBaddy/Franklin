@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import discord
+from utils import error_codes as codes, errors
 import config
 
 
@@ -469,12 +470,9 @@ class AnnouncementSetupView(discord.ui.View):
             except Exception:
                 pass
             self.stop()
-        except discord.Forbidden:
-            log.error(f"  ❌  Command Failed  : /announce by @{interaction.user.name} — Bot lacks permission to post in #{target.name}")
-            await interaction.followup.send("❌ Missing permissions to post in target channel.", ephemeral=True)
         except Exception as e:
-            log.error(f"  ❌  Command Failed  : /announce by @{interaction.user.name} — {e}")
-            await interaction.followup.send(f"❌ Failed to post announcement: {e}", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /announce by @{interaction.user.name} could not post in #{target.name}", e)
+            await interaction.followup.send(problem.text, ephemeral=True)
 
     async def update_view(self, interaction: discord.Interaction):
         is_valid, reason = validate_announcement_config(self.config_data, interaction.guild)
@@ -714,13 +712,13 @@ class ElevationController:
                     reason=f"Godfather Consensus: 100% approved (Initiated by {self.initiator.name})"
                 )
             except Exception as e:
-                role_error = str(e)
+                role_error = errors.report(f"Command Failed  : /elevate could not give the role to @{self.target.name}", e)
 
             if role_error:
                 err_embed = discord.Embed(
                     title="⚠️  ELEVATION APPROVED BUT ROLE ASSIGNMENT FAILED",
                     description=(
-                        f"All Godfathers approved, but Discord blocked role assignment:\n`{role_error}`\n\n"
+                        f"All Godfathers approved, but the role could not be given.\n{role_error.text}\n\n"
                         f"Please ensure my bot role is positioned **above** the {self.dot_role.mention} role in Server Settings → Roles."
                     ),
                     colour=0xE67E22,
@@ -730,7 +728,7 @@ class ElevationController:
                         await msg.edit(embed=err_embed, view=None)
                     except Exception:
                         pass
-                await interaction.response.send_message(f"⚠️ Approved, but role assignment error: `{role_error}`", ephemeral=True)
+                await interaction.response.send_message(f"⚠️ Approved, but the role could not be given.\n{role_error.text}", ephemeral=True)
                 try:
                     await self.channel_msg.edit(embed=err_embed, view=None)
                 except Exception:
@@ -861,11 +859,11 @@ class SoleGodfatherConfirmView(discord.ui.View):
             success = True
         except Exception as e:
             success = False
-            err_msg = str(e)
+            problem = errors.report(f"Command Failed  : /elevate could not give the role to @{self.target.name}", e)
 
         if not success:
             await interaction.response.edit_message(
-                content=f"⚠️ **Role Assignment Failed:** Discord error `{err_msg}`. Make sure my bot role is above the `.` role in Server Settings → Roles.",
+                content=problem.text,
                 view=None
             )
             return
@@ -981,8 +979,8 @@ class AdminCog(commands.Cog):
             return
         if failed:
             ctx.action_denied = True
-            log.error(f"  ❌  Command Failed  : /lock by @{ctx.author.name} — Bot lacks permission to lock #{target.name}")
-            await ctx.respond("❌ Missing permissions to lock that channel.", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /lock by @{ctx.author.name} — could not lock #{target.name}", code=codes.DISCORD_FORBIDDEN)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         lock_embed = discord.Embed(
@@ -1022,8 +1020,8 @@ class AdminCog(commands.Cog):
 
         if not await unlock_channel(target, reason):
             ctx.action_denied = True
-            log.error(f"  ❌  Command Failed  : /unlock by @{ctx.author.name} — Bot lacks permission to unlock #{target.name}")
-            await ctx.respond("❌ Missing permissions to unlock that channel.", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /unlock by @{ctx.author.name} — could not unlock #{target.name}", code=codes.DISCORD_FORBIDDEN)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         unlock_embed = discord.Embed(
@@ -1064,10 +1062,10 @@ class AdminCog(commands.Cog):
 
         try:
             await target.edit(slowmode_delay=seconds)
-        except discord.Forbidden:
+        except discord.Forbidden as e:
             ctx.action_denied = True
-            log.error(f"  ❌  Command Failed  : /slowmode by @{ctx.author.name} — Bot lacks permission to set slowmode in #{target.name}")
-            await ctx.respond("❌ Missing permissions.", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /slowmode by @{ctx.author.name} in #{target.name}", e)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         if seconds == 0:
@@ -1097,10 +1095,10 @@ class AdminCog(commands.Cog):
 
         try:
             await member.edit(nick=nickname)
-        except discord.Forbidden:
+        except discord.Forbidden as e:
             ctx.action_denied = True
-            log.error(f"  ❌  Command Failed  : /setnick by @{ctx.author.name} on @{member.name} — Bot lacks permission")
-            await ctx.respond("❌ Cannot change nickname for this member — they may outrank the bot.", ephemeral=True)
+            problem = errors.report(f"Command Failed  : /setnick by @{ctx.author.name} on @{member.name}", e)
+            await ctx.respond(problem.text, ephemeral=True)
             return
 
         if nickname:
@@ -1671,7 +1669,7 @@ class AdminCog(commands.Cog):
 
         dot_role = get_dot_role(ctx.guild)
         if not dot_role:
-            await ctx.respond("❌ **Error:** The `.` apex role was not found in this server. Please create a role named `.` first.", ephemeral=True)
+            await ctx.respond(errors.report("Command Failed  : /elevate — there is no role named '.'", code=codes.ROLE_NOT_FOUND).text, ephemeral=True)
             return
 
         if dot_role in target.roles:
@@ -1681,12 +1679,7 @@ class AdminCog(commands.Cog):
         # Check bot hierarchy against dot_role
         bot_member = ctx.guild.me or ctx.guild.get_member(self.bot.user.id)
         if not bot_member or bot_member.top_role.position <= dot_role.position:
-            await ctx.respond(
-                f"⚠️ **Role Hierarchy Error:** My highest role ({bot_member.top_role.mention if bot_member else 'Bot'}) "
-                f"is positioned below or equal to {dot_role.mention} in Server Settings → Roles.\n"
-                f"Please move the bot's role **above** the `.` role in Discord's server settings so I have permission to assign it!",
-                ephemeral=True
-            )
+            await ctx.respond(errors.report("Command Failed  : /elevate — Franklin's role is below the '.' role", code=codes.ROLE_TOO_LOW).text, ephemeral=True)
             return
 
         # Discover all Godfathers in the guild
@@ -1788,7 +1781,7 @@ class AdminCog(commands.Cog):
 
         dot_role = get_dot_role(ctx.guild)
         if not dot_role:
-            await ctx.respond("❌ **Error:** The `.` apex role was not found in this server.", ephemeral=True)
+            await ctx.respond(errors.report("Command Failed  : /revoke — there is no role named '.'", code=codes.ROLE_NOT_FOUND).text, ephemeral=True)
             return
 
         if dot_role not in target.roles:
@@ -1797,17 +1790,13 @@ class AdminCog(commands.Cog):
 
         bot_member = ctx.guild.me or ctx.guild.get_member(self.bot.user.id)
         if not bot_member or bot_member.top_role.position <= dot_role.position:
-            await ctx.respond(
-                f"⚠️ **Role Hierarchy Error:** My highest role is below or equal to {dot_role.mention}.\n"
-                f"Please move the bot's role **above** the `.` role in Server Settings → Roles.",
-                ephemeral=True
-            )
+            await ctx.respond(errors.report("Command Failed  : /revoke — Franklin's role is below the '.' role", code=codes.ROLE_TOO_LOW).text, ephemeral=True)
             return
 
         try:
             await target.remove_roles(dot_role, reason=f"Revoked by Godfather {ctx.author.name}: {reason}")
         except Exception as e:
-            await ctx.respond(f"❌ **Failed to remove role:** `{e}`", ephemeral=True)
+            await ctx.respond(errors.report(f"Command Failed  : could not take the '.' role from @{target.name}", e).text, ephemeral=True)
             return
 
         embed = discord.Embed(

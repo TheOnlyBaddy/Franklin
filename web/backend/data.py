@@ -25,7 +25,7 @@ from database.models import (
     ServerPoll, ServerSuggestion, SetupPost, SquadRequestData, StaffNote, TempBanRecord, TicketRecord, UserStreak,
     VerifiedMember, Warning,
 )
-from utils import console
+from utils import console, error_codes as codes, errors
 from web.backend.auth import error
 
 log = logging.getLogger(console.API)
@@ -58,7 +58,15 @@ ACTIONS = {"warn": "Warning", "mute": "Timeout", "kick": "Kick", "ban": "Ban", "
 
 
 class Unavailable(Exception):
-    """There is no answer, and no recent one to fall back on."""
+    """There is no answer, and no recent one to fall back on. The problem says why."""
+
+    def __init__(self, problem: errors.Problem):
+        super().__init__(problem.code.id)
+        self.problem = problem
+
+
+def problem_of(err: Exception) -> errors.Problem:
+    return err.problem if isinstance(err, Unavailable) else errors.problem(err, logger=console.API)
 
 
 # ── Times ─────────────────────────────────────────────────────
@@ -206,16 +214,16 @@ class Kept:
             if key not in self._running:
                 self._running[key] = asyncio.create_task(self._refresh(key, make))
             # Shielded: a visitor who leaves must not stop it for the others.
-            await asyncio.shield(self._running[key])
+            problem = await asyncio.shield(self._running[key])
         made, answer = self._answers.get(key, (-math.inf, None))
         if time.monotonic() - made >= max(seconds, KEEP_OLD_SECONDS):
-            raise Unavailable
+            raise Unavailable(problem)
         return answer
 
     def last(self, key, otherwise=None):
         return self._answers.get(key, (0, otherwise))[1]
 
-    async def _refresh(self, key, make) -> None:
+    async def _refresh(self, key, make) -> errors.Problem | None:
         try:
             answer = await asyncio.wait_for(make(), REQUEST_LIMIT)
             now = time.monotonic()
@@ -223,7 +231,9 @@ class Kept:
             self._answers[key] = (now, answer)
         except Exception as err:
             what = key if isinstance(key, str) else key[0]
-            log.error(f"  ❌  Website        : Could not refresh {what} ({type(err).__name__})")
+            problem = problem_of(err)
+            log.error(f"  ❌  Website        : Could not refresh {what} {errors.place(err)}", extra=problem.extra)
+            return problem
         finally:
             del self._running[key]
 
@@ -338,7 +348,7 @@ class SiteData:
     def _server(self) -> discord.Guild:
         guild = self._guild()
         if guild is None:  # he disconnected after the staff check
-            raise Unavailable
+            raise Unavailable(errors.problem(code=codes.API_STANDBY))
         return guild
 
     @staticmethod
@@ -855,17 +865,18 @@ class SiteData:
     async def _kept_answer(self, name: str, seconds: int, make) -> web.Response:
         try:
             return web.json_response(await self._kept.get(name, seconds, make))
-        except Unavailable:  # already logged
-            return error("data-unavailable", 500)
+        except Unavailable as err:  # already logged
+            return error("data-unavailable", 500, err.problem)
 
     @staticmethod
     async def _fresh_answer(making) -> web.Response:
         try:
             answer = await asyncio.wait_for(making, REQUEST_LIMIT)
         except Exception as err:
-            # Only the type: the message could hold what was searched for, or the database address.
-            log.error(f"  ❌  Website        : A member lookup failed ({type(err).__name__})")
-            return error("data-unavailable", 500)
+            # Not the message: it could hold what was searched for, or the database address.
+            problem = problem_of(err)
+            log.error(f"  ❌  Website        : A member lookup failed {errors.place(err)}", extra=problem.extra)
+            return error("data-unavailable", 500, problem)
         return error("not-found", 404) if answer is None else web.json_response(answer)
 
 

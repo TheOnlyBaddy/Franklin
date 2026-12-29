@@ -15,6 +15,7 @@ import aiohttp
 from urllib.parse import urljoin, urlparse
 from datetime import datetime, timezone
 import discord
+from utils import error_codes as codes, errors
 from discord.ext import commands
 from sqlalchemy import select, func, delete, update
 
@@ -245,7 +246,7 @@ class SetupStarRatingButton(discord.ui.Button):
         voter_id = interaction.user.id
 
         if not msg_id:
-            await interaction.followup.send("❌ Error: setup message not identified.", ephemeral=True)
+            await interaction.followup.send(errors.report("Setups          : A rating came from an unknown message", code=codes.SETUP_UNKNOWN).text, ephemeral=True)
             return
 
         try:
@@ -356,9 +357,9 @@ class SetupStarRatingButton(discord.ui.Button):
                     ephemeral=True,
                 )
         except Exception as e:
-            log.error(f"Error processing setup rating: {e}", exc_info=e)
+            problem = errors.report("Setups          : Could not save a rating", e)
             try:
-                await interaction.followup.send(f"❌ Failed to record your rating: {e}", ephemeral=True)
+                await interaction.followup.send(problem.text, ephemeral=True)
             except Exception:
                 pass
 

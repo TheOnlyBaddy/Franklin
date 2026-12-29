@@ -9,6 +9,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from collections import deque
 import discord
+from utils import errors
 from discord.ext import commands, tasks
 from sqlalchemy import select, func, update
 
@@ -491,7 +492,7 @@ class AutoModCog(commands.Cog):
                     reason=f"Shadowmute isolation for {member}"
                 )
             except Exception as e:
-                await ctx.respond(f"❌ Failed to create isolation channel: {e}", ephemeral=True)
+                await ctx.respond(errors.report("Command Failed  : /shadowmute could not create the isolation channel", e).text, ephemeral=True)
                 return
 
         embed = discord.Embed(

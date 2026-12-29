@@ -17,6 +17,7 @@ import discord
 from aiohttp import web
 
 import config
+from utils import error_codes as codes, errors
 from utils.checks import STAFF_ROLES, check_is_staff
 from utils.console import API
 
@@ -49,7 +50,11 @@ def bind_host() -> str:
 
 
 class SignInFailed(Exception):
-    """Carries a short reason that is safe to log."""
+    """Carries a short reason that is safe to log, and the code that the person sees."""
+
+    def __init__(self, reason: str, code=codes.SIGN_IN_UNKNOWN):
+        super().__init__(reason)
+        self.code = code
 
 
 # ── Settings ──────────────────────────────────────────────────
@@ -136,10 +141,25 @@ def redirect(path: str) -> web.Response:
     return web.Response(status=302, headers={"Location": base_url() + path})
 
 
-def error(name: str, status: int) -> web.Response:
-    response = web.json_response({"error": name}, status=status)
-    response["error"] = name  # for the log
+CODES = {
+    SIGNED_OUT: codes.SIGNED_OUT, NOT_STAFF: codes.NO_STAFF_ROLE, UNAVAILABLE: codes.API_STANDBY,
+    "failed": codes.SIGN_IN_UNKNOWN, "too-many-requests": codes.API_TOO_MANY, "wrong-origin": codes.WRONG_ORIGIN, "local-only": codes.API_LOCAL_ONLY,
+    "bad-request": codes.API_BAD_REQUEST, "not-found": codes.API_NOT_FOUND, "logs-unavailable": codes.LOG_NOT_READ,
+}
+
+
+def error(name: str, status: int, problem: errors.Problem | None = None) -> web.Response:
+    """An answer with an error. Pass the problem when the log already has a line about it."""
+    problem = problem or errors.problem(code=CODES[name])
+    response = web.json_response({"error": name, "code": problem.code.id, "message": problem.code.message, "ref": problem.reference}, status=status)
+    response["error"], response["problem"] = name, problem  # for the log
     return response
+
+
+def to_sign_in(name: str, code=None) -> tuple[web.Response, errors.Problem]:
+    """Send the visitor to the sign-in page, which shows the code. The log line needs the problem too."""
+    problem = errors.problem(code=code or CODES[name])
+    return redirect(f"/signin?error={name}&problem={problem.code.id}&ref={problem.reference}"), problem
 
 
 def _cookie_options(secure: bool) -> dict:
@@ -233,11 +253,11 @@ class Auth:
             return refused
         settings, _ = read_settings()
         if settings is None:
-            log.info("⛔ Sign-in : Refused (settings are missing)")
-            return redirect("/signin?error=failed")
+            response, problem = to_sign_in("failed", codes.SIGN_IN_OFF)
+            log.info("⛔ Sign-in : Refused (settings are missing)", extra=problem.extra)
+            return response
         if self.guild() is None:
-            log.info("⛔ Sign-in : Refused (standby)")
-            return redirect("/signin?error=standby")
+            return self._refuse(UNAVAILABLE)
         state = secrets.token_urlsafe(32)
         query = urlencode({
             "response_type": "code",
@@ -255,31 +275,36 @@ class Auth:
         try:
             response = self._too_many() or await self._finish(request)
         except SignInFailed as reason:
-            log.warning(f"❌ Sign-in : Failed ({reason})")
-            response = redirect("/signin?error=failed")
+            response, problem = to_sign_in("failed", reason.code)
+            log.warning(f"❌ Sign-in : Failed ({reason})", extra=problem.extra)
         self._drop_cookie(response, STATE_COOKIE)  # a state is good for one try
+        return response
+
+    @staticmethod
+    def _refuse(reason: str) -> web.Response:
+        response, problem = to_sign_in(reason)
+        log.info(f"⛔ Sign-in : Refused ({reason})", extra=problem.extra)
         return response
 
     async def _finish(self, request: web.Request) -> web.Response:
         settings, _ = read_settings()
         if settings is None:
-            raise SignInFailed("sign-in is off")
+            raise SignInFailed("sign-in is off", codes.SIGN_IN_OFF)
 
         expected = unsign(settings.session_secret, "state", request.cookies.get(STATE_COOKIE))
         if not expected or not _same(expected, request.query.get("state", "")):
-            raise SignInFailed("state did not match")
+            raise SignInFailed("state did not match", codes.SIGN_IN_EXPIRED)
         if self._used_states.get(expected, 0) > time.monotonic():
-            raise SignInFailed("state was used before")
+            raise SignInFailed("state was used before", codes.SIGN_IN_EXPIRED)
         self._remember(self._used_states, expected, STATE_SECONDS)
 
         if "error" in request.query:
-            raise SignInFailed("cancelled at Discord")
+            raise SignInFailed("cancelled at Discord", codes.SIGN_IN_CANCELLED)
         code = request.query.get("code")
         if not code:
             raise SignInFailed("no code")
         if self.guild() is None:
-            log.info("⛔ Sign-in : Refused (standby)")
-            return redirect("/signin?error=standby")
+            return self._refuse(UNAVAILABLE)
 
         if self._exchanges >= MAX_EXCHANGES:
             return error("too-many-requests", 429)
@@ -287,16 +312,17 @@ class Auth:
         try:
             user_id = await asyncio.wait_for(self._ask_discord(settings, code), DISCORD_TIMEOUT)
         except asyncio.TimeoutError:
-            raise SignInFailed("Discord was too slow") from None
-        except (aiohttp.ClientError, OSError, ValueError) as err:
-            raise SignInFailed(f"could not reach Discord, {type(err).__name__}") from None
+            raise SignInFailed("Discord was too slow", codes.SIGN_IN_DISCORD_DOWN) from None
+        except (aiohttp.ClientError, OSError) as err:
+            raise SignInFailed(f"could not reach Discord, {type(err).__name__}", codes.SIGN_IN_DISCORD_DOWN) from None
+        except ValueError as err:
+            raise SignInFailed(f"odd answer from Discord, {type(err).__name__}") from None
         finally:
             self._exchanges -= 1
 
         problem, member = await self.check_user(user_id)
         if problem:
-            log.info(f"⛔ Sign-in : Refused ({problem})")
-            return redirect(f"/signin?error={problem}")
+            return self._refuse(problem)
         log.info(f"🔑 Sign-in : {member.display_name} signed in")
         response = redirect("/staff")
         response.set_cookie(SESSION_COOKIE, sign(settings.session_secret, "session", str(user_id), SESSION_SECONDS),
@@ -323,7 +349,8 @@ class Auth:
     async def _json(call, key: str) -> str:
         async with call as response:
             if response.status != 200:
-                raise SignInFailed(f"Discord answered {response.status}")
+                down = response.status >= 500 or response.status == 429
+                raise SignInFailed(f"Discord answered {response.status}", codes.SIGN_IN_DISCORD_DOWN if down else codes.SIGN_IN_REFUSED)
             data = await response.json(content_type=None)
         value = data.get(key) if isinstance(data, dict) else None
         if not isinstance(value, str) or not value:
