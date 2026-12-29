@@ -109,6 +109,12 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
             auth.end_session(response)
         return response
 
+    async def signin_page(request: web.Request) -> web.StreamResponse:
+        # With an error the page must show, or it and /staff would send the visitor back and forth.
+        if auth.local_testing and "error" not in request.query:
+            return redirect("/staff")
+        return await _send(FRONTEND / "signin.html")(request)
+
     async def me(request: web.Request, member) -> web.Response:
         return web.json_response({"name": member.display_name, "rank": rank_of(member)})
 
@@ -118,7 +124,7 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
 
     # Every public file gets its own route, so no part of an address is ever used as a file path.
     get("/about", _send(FRONTEND / "about.html"))
-    get("/signin", _send(FRONTEND / "signin.html"))
+    get("/signin", signin_page)
     get("/commands.json", _send(FRONTEND / "commands.json"))
     for folder in ("css", "js", "assets"):
         for name, file in _files(folder).items():

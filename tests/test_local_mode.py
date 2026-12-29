@@ -34,6 +34,7 @@ switched_on = patch.object(auth, "LOCAL_TESTING", True)
 async def test_off_by_default():
     async with Site({**SETTINGS, **TRICKS, "INSTANCE_NAME": "local"}) as site:
         goes_to(await site.get("/staff"), "/signin")
+        assert (await site.get("/signin")).status == 200
         await all_say(site, 401, "signed-out")
         assert (await site.get("/about", headers={"Host": "evil.example"})).status == 200  # the public website, as before
 
@@ -53,11 +54,23 @@ async def test_on():
             page = await site.get("/staff")
             assert page.status == 200 and "text/html" in page.headers["Content-Type"]
             assert await (await site.get("/api/me")).json() == {"name": "boss", "rank": "Owner"}
-            goes_to(await site.get("/staff/login"), "/staff")
+            for path in ("/staff/login", "/signin"):
+                goes_to(await site.get(path), "/staff")
 
             site.bot.ready = False  # not connected: still nothing to see
             goes_to(await site.get("/staff"), "/signin?error=standby")
+            for path in ("/signin?error=standby", "/signin?error=", "/signin?error"):
+                assert (await site.get(path)).status == 200, path  # stays here, so there is no loop
             await all_say(site, 503, "standby")
+
+
+async def test_on_without_settings():
+    with switched_on:
+        async with Site({}) as site:
+            for path in ("/staff/login", "/signin"):
+                answer = await site.client.get(path)  # follows the redirect
+                assert answer.status == 200 and answer.url.path == "/staff", (path, answer.url)
+            assert site.discord.forms == []
 
 
 async def test_other_hosts():
