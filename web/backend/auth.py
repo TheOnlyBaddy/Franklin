@@ -38,6 +38,14 @@ UNKNOWN_MEMBER, UNKNOWN_USER = 10007, 10013
 
 SIGNED_OUT, NOT_STAFF, UNAVAILABLE = "signed-out", "no-role", "standby"
 
+# Switches sign-in off for testing on this PC. Only run_local.py sets it, in code. Never read it from
+# a setting: a host could then be opened to everyone by mistake.
+LOCAL_TESTING = False
+
+
+def bind_host() -> str:
+    return "127.0.0.1" if LOCAL_TESTING else "0.0.0.0"
+
 
 class SignInFailed(Exception):
     """Carries a short reason that is safe to log."""
@@ -147,6 +155,7 @@ class Auth:
     def __init__(self, bot, get_proxy):
         self.bot = bot
         self.get_proxy = get_proxy
+        self.local_testing = LOCAL_TESTING
         self._not_members: dict[int, float] = {}  # user ID -> when to ask Discord again
         self._used_states: dict[str, float] = {}  # state -> when it would have expired anyway
         self._recent: deque[float] = deque()
@@ -187,6 +196,9 @@ class Auth:
 
     async def check(self, request: web.Request) -> tuple[str | None, discord.Member | None]:
         """Who is asking? Every protected route calls this, on every request."""
+        if self.local_testing:
+            guild = self.guild()
+            return await self.check_user(guild.owner_id) if guild else (UNAVAILABLE, None)
         settings, _ = read_settings()
         user_id = settings and unsign(settings.session_secret, "session", request.cookies.get(SESSION_COOKIE))
         if not user_id:
@@ -212,6 +224,8 @@ class Auth:
         return None
 
     async def login(self, request: web.Request) -> web.Response:
+        if self.local_testing:
+            return redirect("/staff")
         if refused := self._too_many():
             return refused
         settings, _ = read_settings()

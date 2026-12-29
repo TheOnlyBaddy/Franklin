@@ -8,7 +8,7 @@ import os
 import uuid
 
 from dotenv import load_dotenv
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -42,6 +42,51 @@ def is_sqlite_url(url: str) -> bool:
     return url.lower().startswith("sqlite")
 
 
+def _database_url() -> str:
+    db_url = os.getenv("DATABASE_URL", "") or DATABASE_URL
+    if not db_url:
+        raise RuntimeError("DATABASE_URL is not set in .env")
+    return db_url
+
+
+def _create_engine() -> AsyncEngine:
+    db_url = _database_url()
+    if is_sqlite_url(db_url):
+        return create_async_engine(
+            db_url,
+            echo=False,
+            connect_args={"timeout": 30},
+        )
+    url = db_url
+    if "prepared_statement_cache_size" not in url:
+        separator = "&" if "?" in url else "?"
+        url += f"{separator}prepared_statement_cache_size=0"
+
+    return create_async_engine(
+        url,
+        echo=False,          # Set True to log all SQL (useful for debugging)
+        pool_size=10,
+        max_overflow=20,
+        pool_pre_ping=True,  # Verify connections before use
+        connect_args={
+            "statement_cache_size": 0,
+            "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4().hex}__",
+        },
+    )
+
+
+def setup_read_only() -> None:
+    """For testing the website: no table creation or changes, and the database itself refuses writes."""
+    global engine, SessionLocal
+
+    engine = _create_engine()
+    if engine.dialect.name == "sqlite":
+        event.listen(engine.sync_engine, "connect", lambda connection, _: connection.execute("PRAGMA query_only=ON"))
+    else:
+        engine = engine.execution_options(postgresql_readonly=True)  # every transaction is READ ONLY
+    SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
 async def setup() -> None:
     """
     Create the async engine, run table creation, and initialise
@@ -50,9 +95,7 @@ async def setup() -> None:
     """
     global engine, SessionLocal
 
-    db_url = os.getenv("DATABASE_URL", "") or DATABASE_URL
-    if not db_url:
-        raise RuntimeError("DATABASE_URL is not set in .env")
+    db_url = _database_url()
 
     if engine:
         try:
@@ -62,30 +105,7 @@ async def setup() -> None:
         engine = None
 
     sqlite = is_sqlite_url(db_url)
-
-    if sqlite:
-        engine = create_async_engine(
-            db_url,
-            echo=False,
-            connect_args={"timeout": 30},
-        )
-    else:
-        url = db_url
-        if "prepared_statement_cache_size" not in url:
-            separator = "&" if "?" in url else "?"
-            url += f"{separator}prepared_statement_cache_size=0"
-
-        engine = create_async_engine(
-            url,
-            echo=False,          # Set True to log all SQL (useful for debugging)
-            pool_size=10,
-            max_overflow=20,
-            pool_pre_ping=True,  # Verify connections before use
-            connect_args={
-                "statement_cache_size": 0,
-                "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4().hex}__",
-            },
-        )
+    engine = _create_engine()
 
     async with engine.begin() as conn:
         if sqlite:

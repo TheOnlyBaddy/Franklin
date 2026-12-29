@@ -143,6 +143,8 @@ ALTER SCHEMA public OWNER TO architect;
 python main.py
 ```
 
+To test the website on a Windows PC, double-click `run_local.bat`. Sign-in is off there, so only this PC can open it.
+
 ---
 
 ## ◆ Environment Variables
@@ -374,6 +376,7 @@ XP Formula: `100 × level^1.5` per level threshold
 ```
 architect-bot/
 ├── main.py                  # Launcher: the host runs `python main.py`, which starts bot/main.py
+├── run_local.bat / .py      # Local testing only, with sign-in off
 ├── requirements.txt         # Dependencies
 ├── .env                     # Secrets (never commit)
 ├── .env.example             # Template

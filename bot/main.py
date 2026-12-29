@@ -1360,7 +1360,10 @@ async def main() -> None:
             app.router.add_get("/", health_check)
             app.router.add_get("/health", health_check)
             app.router.add_get("/ping", ping_check)
+            bind_host = "0.0.0.0"
             try:
+                from web.backend.auth import bind_host as website_host
+                bind_host = website_host()  # only this PC when run_local.py has switched sign-in off
                 from web.backend.app import register
                 register(app, bot, lambda: _DISCORD_PROXY, get_logs)
             except Exception as site_err:
@@ -1370,7 +1373,7 @@ async def main() -> None:
             web_runner = web.AppRunner(app)
             await web_runner.setup()
             for attempt in range(1, PORT_TRIES + 1):
-                site = web.TCPSite(web_runner, "0.0.0.0", int(port_env))
+                site = web.TCPSite(web_runner, bind_host, int(port_env))
                 try:
                     await site.start()
                     break

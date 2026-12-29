@@ -1,5 +1,6 @@
 """Adds Franklin's website to the bot's web server. View only: nothing here changes Discord or the database."""
 import logging
+import re
 from pathlib import Path
 
 from aiohttp import web
@@ -11,6 +12,7 @@ log = logging.getLogger("architect")
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 PAGES = Path(__file__).resolve().parent / "pages"  # only sent after a sign-in check
+THIS_COMPUTER = re.compile(r"(?:localhost|127\.0\.0\.1)(?::\d+)?", re.I)
 MONITOR_PATHS = {"/", "/health", "/ping"}  # uptime monitors use these, so they are left alone
 
 # Set here because the Windows registry can give Python the wrong type for .js.
@@ -62,6 +64,15 @@ async def website_headers(request: web.Request, handler):
     return response
 
 
+@web.middleware
+async def only_this_computer(request: web.Request, handler):
+    """With sign-in off, a tunnel on this PC must not open the dashboard to others."""
+    hosts = request.headers.getall("Host", [])
+    if len(hosts) != 1 or not THIS_COMPUTER.fullmatch(hosts[0]):
+        return error("local-only", 403)
+    return await handler(request)
+
+
 def _send(file: Path):
     async def handler(request: web.Request) -> web.FileResponse:
         return web.FileResponse(file, headers={"Content-Type": CONTENT_TYPES[file.suffix]})
@@ -79,6 +90,8 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
 
     # aiohttp's access log writes the whole address, and Discord puts the sign-in code in it.
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
+    if auth.local_testing:
+        app.middlewares.append(only_this_computer)  # first, so it covers every address
     app.middlewares.append(website_headers)
 
     def staff_only(handler):
