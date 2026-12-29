@@ -331,6 +331,7 @@ def screen() -> Screen:
 _WAITING = object()
 _steps: dict[str, object] = {}   # started checks, in the order their results are shown
 _notes: dict[str, str] = {}
+_late: set[str] = set()         # still busy at release(), so nothing waits for them any more
 _steps_lock = threading.RLock()
 
 
@@ -349,6 +350,7 @@ def failed(text: str, reason, logger: str = "architect", level: int = ERROR, exc
 def start(*names: str) -> None:
     """Begin checks that may end in any order. Their results are shown in this one."""
     with _steps_lock:
+        _late.difference_update(names)
         _steps.update(dict.fromkeys(names, _WAITING))
         _turn()
 
@@ -374,20 +376,22 @@ def finish(name: str, detail: str = "", level: int = INFO) -> None:
 def release() -> None:
     """Show every finished check now, also when one before it is still busy."""
     with _steps_lock:
-        _show_finished(skip_waiting=True)
+        _late.update(name for name, result in _steps.items() if result is _WAITING)
+        _show_finished()
 
 
 def forget() -> None:
     with _steps_lock:
         _steps.clear()
+        _late.clear()
         _turn()
 
 
-def _show_finished(skip_waiting: bool = False) -> None:
+def _show_finished() -> None:
     for name, result in list(_steps.items()):
         if result is not _WAITING:
             done(_steps.pop(name))
-        elif not skip_waiting:
+        elif name not in _late:
             break
     _turn()
 
@@ -428,7 +432,7 @@ def header(title: str) -> None:
 # ── Status box (run_local.py) ─────────────────────────────────
 
 _box: dict = {}
-_STATES = {"ready": ("●", "32"), "starting": ("○", "33"), "down": ("✖", "31")}
+_STATES = {"ready": ("●", "32"), "starting": ("○", "33"), "standby": ("○", "33"), "down": ("✖", "31")}
 
 
 def open_box(bot: str, *notes: str) -> None:

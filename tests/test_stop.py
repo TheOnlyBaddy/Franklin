@@ -78,12 +78,12 @@ class Host:
         self.with_port, self.ticks = port, 0
         self.url = f"http://127.0.0.1:{self.port}"
 
-    def run(self, scenario, fail=None):
+    def run(self, scenario, fail=None, make_bot=Bot):
         async def threads(function, *args):
             return None if function.__name__ == "_probe_udp" else function(*args)  # no real network
 
         def bot():
-            self.bot = Bot()
+            self.bot = make_bot()
             self.bot.fail = fail
             return self.bot
 

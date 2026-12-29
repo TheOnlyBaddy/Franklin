@@ -146,8 +146,8 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
         log.warning(f"  🌐  Website        : Staff sign-in is off. Missing or not valid: {', '.join(bad)}")
 
 
-def announce(port, database_problem: str = "") -> None:
-    """Say in the log what the website has ready. Called once, when its server runs and the database was tried."""
+def announce(port, database_problem: str = "") -> bool:
+    """Say in the log what the website has ready, and return if its pages are. Called once, when its server runs and the database was tried."""
     from web.backend import auth
 
     console.heading("⚙️", "ESTATE BACKEND", console.API)
@@ -179,3 +179,4 @@ def announce(port, database_problem: str = "") -> None:
     if not missing:
         console.heading("🚀", f"FRONTEND READY · {base_url() or f'http://localhost:{port}'}", console.WEB)
     console.status("Front", "down" if missing else "ready")
+    return not missing

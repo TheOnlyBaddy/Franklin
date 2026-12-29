@@ -173,12 +173,12 @@ def test_full_bot():
     """run_local.py only prepares this process. Then the real main() listens on this PC only."""
     before = dict(os.environ)
     with (patch.dict(os.environ, {"INSTANCE_NAME": "homedroid", "FAILOVER_ENABLED": "false"}), patch.object(auth, "LOCAL_TESTING", False),
-          patch.object(run_local.runpy, "run_path") as run, patch.object(run_local.threading, "Thread"), patch("builtins.input", lambda _: "2"),
+          patch.object(run_local.runpy, "run_path") as run, patch("builtins.input", lambda _: "2"),
           patch("builtins.print") as said):
         run_local.main()
         assert auth.LOCAL_TESTING is True
         assert [os.environ[k] for k in ("INSTANCE_NAME", "FAILOVER_ENABLED", "PORT", "DASHBOARD_BASE_URL")] == ["local", "true", "8000", "http://localhost:8000"]
-        assert Path(run.call_args[0][0]) == ROOT / "bot" / "main.py" and run.call_args[1] == {"run_name": "__main__"}
+        assert Path(run.call_args[0][0]) == ROOT / "bot" / "main.py" and run.call_args[1] == {"init_globals": {"WEBSITE_LAST": run_local.open_page}, "run_name": "__main__"}
         text = " ".join(str(call.args[0]) for call in said.call_args_list)
         assert "SIGN-IN IS OFF (local testing)" in text and "WARNING" in text and "LIVE database" in text
     assert dict(os.environ) == before

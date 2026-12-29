@@ -7,6 +7,7 @@ import errno
 import re
 import logging
 import signal
+import socket
 import sys
 import importlib
 import warnings
@@ -539,6 +540,7 @@ class ArchitectBot(discord.Bot):
         self._boot_sequence_done: bool = False
         self.web_running: bool = False     # the website is being served by this process
         self.stop_requested: bool = False  # /stop was used: Franklin stops, the website stays
+        self.after_boot = None             # called once, when Franklin is ready
         self._connection_lost: bool = False  # said so in the log, "back online" is still to come
 
     async def on_ready(self) -> None:
@@ -731,7 +733,15 @@ class ArchitectBot(discord.Bot):
             # 4. Final synchronization confirmation
             console.heading("🚀", f"BOT READY · {len(getattr(self, '_loaded_cogs', []))}/{len(COGS)} cogs")
 
-        asyncio.create_task(_finish_boot_sequence())
+        async def _finish_boot():
+            try:
+                await _finish_boot_sequence()
+            except Exception as e:
+                log.error(f"  ❌  Startup        : The last part failed — {e}", exc_info=e)
+            if self.after_boot:
+                self.after_boot()
+
+        asyncio.create_task(_finish_boot())
 
     async def on_disconnect(self) -> None:
         # Fires for every lost try, and also when Franklin is being closed.
@@ -1006,6 +1016,11 @@ class ArchitectBot(discord.Bot):
 
 PORT_TRIES, PORT_WAIT_SECONDS = 6, 3  # an old copy may need a moment to let go of the port
 
+# Full bot mode of run_local.py puts a function here: start the website after the bot, then call this to open the page.
+# `python main.py` never does, so on the host the web server starts first.
+WEBSITE_LAST = globals().get("WEBSITE_LAST")
+BOT_READY_LIMIT = 180
+
 _BOT = Path(__file__).resolve().parent
 _BOT_CODE = (*(_BOT / folder for folder in ("cogs", "radio", "utils")), Path(discord.__file__).resolve().parent)
 
@@ -1080,10 +1095,278 @@ def load_cogs(bot) -> tuple[list[str], list[str]]:
     return loaded, failed
 
 
+async def _take_port(port, take):
+    """Run take(), and give an old copy a moment to let go of the port."""
+    for attempt in range(1, PORT_TRIES + 1):
+        try:
+            return await take()
+        except OSError as port_err:
+            if port_err.errno != errno.EADDRINUSE:
+                raise
+            if attempt == PORT_TRIES:
+                # Going on would run a second Franklin next to the copy that holds the port.
+                log.critical(
+                    f"  ❌  Web Server     : Port {port} is already in use, so this copy will not start. "
+                    f"Franklin is probably still running here, or was stopped with /stop and only serves the website. "
+                    f"End that process first, then start again."
+                )
+                sys.exit(1)
+            log.warning(f"  ⚠️  Web Server     : Port {port} is in use, trying again in {PORT_WAIT_SECONDS}s")
+            console.retry("Web server", f"port {port} is busy, try {attempt + 1} of {PORT_TRIES}")
+            await asyncio.sleep(PORT_WAIT_SECONDS)
+
+
+async def start_website(bot, held_port=None):
+    """Start the web server and return its runner, or None. held_port is a socket that already has the port."""
+    import os
+    port_env = os.getenv("PORT")
+    web_runner = None
+    if port_env:
+        try:
+            from aiohttp import web
+
+            _boot_time = datetime.now(timezone.utc)
+
+            async def health_check(request):
+                # Verify true Discord gateway connectivity (both ready event and active websocket)
+                ws = getattr(bot, "ws", None)
+                ws_open = ws is not None and getattr(ws, "open", False)
+                stopped = getattr(bot, "stop_requested", False)
+                ready = bool(bot and getattr(bot, "is_ready", lambda: False)() and ws_open and not stopped)
+
+                uptime_sec = int((datetime.now(timezone.utc) - _boot_time).total_seconds())
+
+                # Grace period: during first 60s of container boot, return 200 while starting.
+                # After 60s, if gateway is not connected, return 503 so UptimeRobot alerts the user.
+                in_startup_grace = uptime_sec < 60 and not ready
+                # After /stop he is offline on purpose, and a 503 could make a host restart the process.
+                http_status = 200 if (ready or in_startup_grace or stopped) else 503
+
+                if ready:
+                    stage = "Online & Fully Synchronized"
+                    status_text = "online"
+                elif stopped:
+                    stage = "Stopped with /stop"
+                    status_text = "stopped"
+                elif in_startup_grace:
+                    stage = TelemetryState.stage
+                    status_text = "starting"
+                else:
+                    stage = TelemetryState.stage
+                    status_text = "disconnected"
+
+                return web.json_response({
+                    "status": status_text,
+                    "bot_ready": ready,
+                    "stage": stage,
+                    # Public page: error type only, the message can hold hosts, URLs or proxy details.
+                    "last_error": TelemetryState.last_error.split(":")[0] if TelemetryState.last_error else None,
+                    "service": os.getenv("INSTANCE_NAME", "homedroid"),
+                    "uptime_seconds": uptime_sec,
+                }, status=http_status)
+
+            async def get_logs(request):
+                try:
+                    if os.path.exists("architect.log"):
+                        with open("architect.log", "r", encoding="utf-8", errors="replace") as f:
+                            lines = f.readlines()
+                            return web.Response(text="".join(lines[-150:]), content_type="text/plain", charset="utf-8")
+                    return web.Response(text="No architect.log found yet.", status=404)
+                except Exception as e:
+                    return web.Response(text=f"Error reading logs: {e}", status=500)
+
+            app = web.Application()
+            async def ping_check(request):
+                return web.json_response({"status": "alive", "service": os.getenv("INSTANCE_NAME", "homedroid")})
+
+            app.router.add_get("/", health_check)
+            app.router.add_get("/health", health_check)
+            app.router.add_get("/ping", ping_check)
+            bind_host = "0.0.0.0"
+            try:
+                from web.backend.auth import bind_host as website_host
+                bind_host = website_host()  # only this PC when run_local.py has switched sign-in off
+                from web.backend.app import register
+                register(app, bot, lambda: _DISCORD_PROXY, get_logs)
+                bot.website_ok = True
+            except Exception as site_err:
+                # /logs is only ever added by register(), so it stays closed here.
+                log.error(f"  ❌  Website        : Could not start ({type(site_err).__name__}), so its pages and /logs are off")
+
+            web_runner = web.AppRunner(app)
+            await web_runner.setup()
+
+            async def listen():
+                site = web.SockSite(web_runner, held_port) if held_port else web.TCPSite(web_runner, bind_host, int(port_env))
+                try:
+                    await site.start()
+                except OSError:
+                    await site.stop()
+                    raise
+            await _take_port(port_env, listen)
+            bot.web_running = True
+            if not held_port:
+                console.finish("Web server", f"port {port_env}")
+
+            # ── Self keep-alive ───────────────────────────────────────────────
+            # A Render free instance spins down after ~15 minutes without inbound
+            # HTTP, and the dashboard still reports the service as "Live" while it
+            # sleeps — so Franklin just silently disappears from Discord. An
+            # external monitor is still the primary defence, but requesting our own
+            # public URL also counts as inbound traffic, so this keeps us awake even
+            # if that monitor is paused or pointed at the wrong service.
+            keepalive_url = (
+                os.getenv("KEEPALIVE_URL", "").strip()
+                or os.getenv("RENDER_EXTERNAL_URL", "").strip()
+            )
+            if keepalive_url:
+                keepalive_target = keepalive_url.rstrip("/") + "/ping"
+                keepalive_interval = int(os.getenv("KEEPALIVE_INTERVAL_SEC", "600"))
+
+                async def _self_keepalive():
+                    await asyncio.sleep(30)
+                    while True:
+                        try:
+                            async with aiohttp.ClientSession() as ka_sess:
+                                async with ka_sess.get(
+                                    keepalive_target,
+                                    timeout=aiohttp.ClientTimeout(total=30),
+                                ) as ka_resp:
+                                    log.debug(f"Keep-alive ping → {keepalive_target} ({ka_resp.status})")
+                        except Exception as ka_err:
+                            log.debug(f"Keep-alive ping notice: {ka_err}")
+                        await asyncio.sleep(keepalive_interval)
+
+                asyncio.create_task(_self_keepalive())
+                log.info(
+                    f"  💓  Keep-Alive     : Self-ping every {keepalive_interval // 60}m "
+                    f"→ {keepalive_target} (anti spin-down)"
+                )
+        except Exception as web_err:
+            console.finish("Web server", f"Failed to start: {web_err}", logging.ERROR)
+            for part in ("Back", "Front"):
+                console.status(part, "down")
+    else:
+        console.finish("Web server", "off, PORT is not set")
+    return web_runner
+
+
+class LateWebsite:
+    """Full bot mode of run_local.py: the website starts once the bot is ready, on standby or has failed."""
+
+    def __init__(self, bot, held_port) -> None:
+        self.bot, self.held_port = bot, held_port
+        self.voice_test = self.starting = self.runner = self._limit = None
+        self.bot_was_ready = False
+        bot.after_boot = self.ready
+
+    @staticmethod
+    async def hold_port() -> socket.socket:
+        """Take the port before the bot starts, so that a second copy on this PC still stops right away."""
+        from web.backend.auth import bind_host
+
+        async def bind():
+            held = socket.socket()
+            try:
+                held.bind((bind_host(), int(_os.environ["PORT"])))
+            except OSError:
+                held.close()
+                raise
+            return held
+        return await _take_port(_os.environ["PORT"], bind)
+
+    def ready(self) -> None:
+        self.bot_was_ready = True
+        self.begin()
+
+    def begin(self) -> None:
+        if self._limit:
+            self._limit.cancel()
+        if self.starting is None:
+            self.starting = asyncio.create_task(self._start())
+
+    def limit(self) -> None:
+        """Whatever keeps the bot busy, the website does not wait longer than this."""
+        self._limit = asyncio.get_running_loop().call_later(
+            BOT_READY_LIMIT, lambda: self.failed(f"not ready after {BOT_READY_LIMIT} seconds, still trying"))
+
+    def standby(self) -> None:
+        console.heading("⏳", "Bot on standby")
+        console.status("Bot", "standby")
+        self.begin()
+
+    def failed(self, reason) -> None:
+        if self.starting is None:  # later trouble is not a failed start
+            if isinstance(reason, BaseException):
+                reason = f"{type(reason).__name__}: {reason}"
+            console.failed("Bot could not start", reason.partition("\n")[0][:300])
+            console.status("Bot", "down")
+            self.begin()
+
+    async def _start(self) -> None:
+        from web.backend.app import announce
+
+        if self.voice_test:
+            await asyncio.wait([self.voice_test])  # its result belongs to the bot's part of the log
+        console.release()
+        held, self.held_port = self.held_port, None
+        self.runner = await start_website(self.bot, held)
+        if self.bot.web_running and getattr(self.bot, "website_ok", False):
+            if announce(_os.environ["PORT"], await db.problem()):
+                WEBSITE_LAST()
+
+    async def close(self) -> None:
+        if self._limit:
+            self._limit.cancel()
+        if self.starting:
+            await _cancel_and_wait([self.starting])
+        if self.runner:
+            await self.runner.cleanup()
+        self.starting = self.runner = None
+        self.bot.web_running = False
+
+    async def serve_without_bot(self, err: BaseException) -> None:
+        """The bot has ended for good before it was ever ready. Serve the website until Ctrl+C."""
+        await self.close()
+        if isinstance(err, SystemExit):  # already explained in the log; repeated here because more lines came after it
+            self.failed(err.__context__ or "DISCORD_TOKEN or GUILD_ID is not set in .env")
+        else:
+            log.error("  ❌  Bot Crashed    : The bot stopped because of an unexpected error", exc_info=err)
+            self.failed(err)
+        try:
+            if db.engine is None:
+                db.setup_read_only()
+        except Exception as db_err:
+            log.warning(f"  ⚠️  Database       : Not available for the website ({type(db_err).__name__})")
+        try:
+            await self.starting
+            await _wait_for_shutdown()
+        finally:
+            await self.close()
+            await db.close()
+            for part in ("Back", "Front"):
+                console.status(part, "down")
+
+
 async def main() -> None:
     setup_logging()
     console.header("FRANKLIN is waking up…")
+    if WEBSITE_LAST is None:
+        return await run_bot()
+    held_port = await LateWebsite.hold_port()
+    late = LateWebsite(ArchitectBot(), held_port)
+    try:
+        await run_bot(late)
+    except (Exception, SystemExit) as err:
+        if late.bot_was_ready:
+            raise
+        await late.serve_without_bot(err)
+    finally:
+        await late.close()
+        held_port.close()
 
+
+async def run_bot(late: LateWebsite | None = None) -> None:
     # Configure custom asyncio exception handler to suppress harmless voice-poller / closing-transport noise
     loop = asyncio.get_running_loop()
     def _asyncio_exception_handler(loop: asyncio.AbstractEventLoop, context: dict) -> None:
@@ -1114,7 +1397,7 @@ async def main() -> None:
         log.critical("❌  GUILD_ID is not set in .env")
         sys.exit(1)
 
-    console.start("Voice network", "Database", "Web server")
+    console.start("Voice network", "Database", *([] if late else ["Web server"]))
 
     # ── Voice stack report ────────────────────────────────────────────────────
     # Audio can fail completely while the bot still reports "now playing": no
@@ -1202,154 +1485,18 @@ async def main() -> None:
         )
 
     # Blocking sockets, so keep it off the event loop.
-    asyncio.create_task(asyncio.to_thread(_probe_udp))
+    voice_test = asyncio.create_task(asyncio.to_thread(_probe_udp))
+    if late:
+        late.voice_test = voice_test
 
-    bot = ArchitectBot()
+    bot = late.bot if late else ArchitectBot()
 
     # Start web server for cloud hosting environments (Render / Koyeb) IMMEDIATELY
     # so port binding succeeds in <1s and Render health checks pass without delay.
     TelemetryState.stage = _startup_stage = "Initializing"
 
     import os
-    port_env = os.getenv("PORT")
-    web_runner = None
-    if port_env:
-        try:
-            from aiohttp import web
-
-            _boot_time = datetime.now(timezone.utc)
-
-            async def health_check(request):
-                # Verify true Discord gateway connectivity (both ready event and active websocket)
-                ws = getattr(bot, "ws", None)
-                ws_open = ws is not None and getattr(ws, "open", False)
-                stopped = getattr(bot, "stop_requested", False)
-                ready = bool(bot and getattr(bot, "is_ready", lambda: False)() and ws_open and not stopped)
-
-                uptime_sec = int((datetime.now(timezone.utc) - _boot_time).total_seconds())
-
-                # Grace period: during first 60s of container boot, return 200 while starting.
-                # After 60s, if gateway is not connected, return 503 so UptimeRobot alerts the user.
-                in_startup_grace = uptime_sec < 60 and not ready
-                # After /stop he is offline on purpose, and a 503 could make a host restart the process.
-                http_status = 200 if (ready or in_startup_grace or stopped) else 503
-
-                if ready:
-                    stage = "Online & Fully Synchronized"
-                    status_text = "online"
-                elif stopped:
-                    stage = "Stopped with /stop"
-                    status_text = "stopped"
-                elif in_startup_grace:
-                    stage = TelemetryState.stage
-                    status_text = "starting"
-                else:
-                    stage = TelemetryState.stage
-                    status_text = "disconnected"
-
-                return web.json_response({
-                    "status": status_text,
-                    "bot_ready": ready,
-                    "stage": stage,
-                    # Public page: error type only, the message can hold hosts, URLs or proxy details.
-                    "last_error": TelemetryState.last_error.split(":")[0] if TelemetryState.last_error else None,
-                    "service": os.getenv("INSTANCE_NAME", "homedroid"),
-                    "uptime_seconds": uptime_sec,
-                }, status=http_status)
-
-            async def get_logs(request):
-                try:
-                    if os.path.exists("architect.log"):
-                        with open("architect.log", "r", encoding="utf-8", errors="replace") as f:
-                            lines = f.readlines()
-                            return web.Response(text="".join(lines[-150:]), content_type="text/plain", charset="utf-8")
-                    return web.Response(text="No architect.log found yet.", status=404)
-                except Exception as e:
-                    return web.Response(text=f"Error reading logs: {e}", status=500)
-
-            app = web.Application()
-            async def ping_check(request):
-                return web.json_response({"status": "alive", "service": os.getenv("INSTANCE_NAME", "homedroid")})
-
-            app.router.add_get("/", health_check)
-            app.router.add_get("/health", health_check)
-            app.router.add_get("/ping", ping_check)
-            bind_host = "0.0.0.0"
-            try:
-                from web.backend.auth import bind_host as website_host
-                bind_host = website_host()  # only this PC when run_local.py has switched sign-in off
-                from web.backend.app import register
-                register(app, bot, lambda: _DISCORD_PROXY, get_logs)
-                bot.website_ok = True
-            except Exception as site_err:
-                # /logs is only ever added by register(), so it stays closed here.
-                log.error(f"  ❌  Website        : Could not start ({type(site_err).__name__}), so its pages and /logs are off")
-
-            web_runner = web.AppRunner(app)
-            await web_runner.setup()
-            for attempt in range(1, PORT_TRIES + 1):
-                site = web.TCPSite(web_runner, bind_host, int(port_env))
-                try:
-                    await site.start()
-                    break
-                except OSError as port_err:
-                    if port_err.errno != errno.EADDRINUSE:
-                        raise
-                    await site.stop()
-                    if attempt == PORT_TRIES:
-                        # Going on would run a second Franklin next to the copy that holds the port.
-                        log.critical(
-                            f"  ❌  Web Server     : Port {port_env} is already in use, so this copy will not start. "
-                            f"Franklin is probably still running here, or was stopped with /stop and only serves the website. "
-                            f"End that process first, then start again."
-                        )
-                        sys.exit(1)
-                    log.warning(f"  ⚠️  Web Server     : Port {port_env} is in use, trying again in {PORT_WAIT_SECONDS}s")
-                    console.retry("Web server", f"port {port_env} is busy, try {attempt + 1} of {PORT_TRIES}")
-                    await asyncio.sleep(PORT_WAIT_SECONDS)
-            bot.web_running = True
-            console.finish("Web server", f"port {port_env}")
-
-            # ── Self keep-alive ───────────────────────────────────────────────
-            # A Render free instance spins down after ~15 minutes without inbound
-            # HTTP, and the dashboard still reports the service as "Live" while it
-            # sleeps — so Franklin just silently disappears from Discord. An
-            # external monitor is still the primary defence, but requesting our own
-            # public URL also counts as inbound traffic, so this keeps us awake even
-            # if that monitor is paused or pointed at the wrong service.
-            keepalive_url = (
-                os.getenv("KEEPALIVE_URL", "").strip()
-                or os.getenv("RENDER_EXTERNAL_URL", "").strip()
-            )
-            if keepalive_url:
-                keepalive_target = keepalive_url.rstrip("/") + "/ping"
-                keepalive_interval = int(os.getenv("KEEPALIVE_INTERVAL_SEC", "600"))
-
-                async def _self_keepalive():
-                    await asyncio.sleep(30)
-                    while True:
-                        try:
-                            async with aiohttp.ClientSession() as ka_sess:
-                                async with ka_sess.get(
-                                    keepalive_target,
-                                    timeout=aiohttp.ClientTimeout(total=30),
-                                ) as ka_resp:
-                                    log.debug(f"Keep-alive ping → {keepalive_target} ({ka_resp.status})")
-                        except Exception as ka_err:
-                            log.debug(f"Keep-alive ping notice: {ka_err}")
-                        await asyncio.sleep(keepalive_interval)
-
-                asyncio.create_task(_self_keepalive())
-                log.info(
-                    f"  💓  Keep-Alive     : Self-ping every {keepalive_interval // 60}m "
-                    f"→ {keepalive_target} (anti spin-down)"
-                )
-        except Exception as web_err:
-            console.finish("Web server", f"Failed to start: {web_err}", logging.ERROR)
-            for part in ("Back", "Front"):
-                console.status(part, "down")
-    else:
-        console.finish("Web server", "off, PORT is not set")
+    web_runner = None if late else await start_website(bot)
 
     TelemetryState.stage = _startup_stage = "Connecting to Supabase PostgreSQL"
     max_db_attempts = 5
@@ -1371,7 +1518,7 @@ async def main() -> None:
     console.release()  # a slow voice test must not hold back the other results
     if bot.web_running and getattr(bot, "website_ok", False):
         from web.backend.app import announce
-        announce(port_env)
+        announce(os.getenv("PORT"))
 
     # ── External AI & Cloud API Verification ──────────────────────────────────
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -1515,7 +1662,12 @@ async def main() -> None:
     # Check multi-host failover leadership before connecting to Discord
     TelemetryState.stage = _startup_stage = "Checking Cluster Leader Lock"
     import database.failover as failover
-    is_leader, was_takeover = await failover.wait_for_leadership()
+    if late:
+        late.limit()
+        is_leader, was_takeover = await failover.wait_for_leadership(late.standby)
+        console.status("Bot", "starting")
+    else:
+        is_leader, was_takeover = await failover.wait_for_leadership()
     if not is_leader:
         return
 
@@ -1711,6 +1863,8 @@ async def main() -> None:
                 sys.exit(1)
             except discord.HTTPException as http_err:
                 TelemetryState.last_error = f"HTTPException {getattr(http_err, 'status', '?')}: {http_err}"
+                if late:
+                    late.failed(http_err)
                 try:
                     if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
                         await bot.http.close()
@@ -1779,6 +1933,8 @@ async def main() -> None:
                 if bot.stop_requested:  # the connection broke because of /stop
                     break
                 TelemetryState.last_error = f"{type(conn_err).__name__}: {conn_err}"
+                if late:
+                    late.failed(conn_err)
                 try:
                     if hasattr(bot, "http") and bot.http and hasattr(bot.http, "close"):
                         await bot.http.close()
@@ -1834,13 +1990,15 @@ async def main() -> None:
             pass
         if not bot.is_closed():
             await bot.close()
+        if late:
+            web_runner = late.runner
         if web_runner:
             try:
                 await web_runner.cleanup()
             except Exception:
                 pass
-        for part in ("Back", "Front"):
-            console.status(part, "down")
+            for part in ("Back", "Front"):
+                console.status(part, "down")
         console.heading("🌙", "FRANKLIN has signed off")
 
 

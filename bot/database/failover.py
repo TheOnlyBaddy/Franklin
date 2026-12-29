@@ -135,10 +135,10 @@ async def record_host_telemetry(status: str) -> None:
         log.debug(f"Host telemetry update notice for {instance_name}: {e}")
 
 
-async def wait_for_leadership() -> tuple[bool, bool]:
+async def wait_for_leadership(on_standby=None) -> tuple[bool, bool]:
     """
     Checks the database to determine if this instance should become active.
-    If the other node is alive and healthy (< 15s heartbeat), stays in standby.
+    If the other node is alive and healthy (< 15s heartbeat), stays in standby and calls on_standby.
 
     Returns:
         (True, was_takeover) — True when leadership is acquired.
@@ -191,6 +191,8 @@ async def wait_for_leadership() -> tuple[bool, bool]:
                             f"  ⏳  Host           : '{lock.leader_name}' is already running the bot, "
                             f"'{instance_name}' is on standby"
                         )
+                        if on_standby:
+                            on_standby()
                     await record_host_telemetry("STANDBY")
                     await asyncio.sleep(5)
                     continue

@@ -7,10 +7,6 @@ import logging
 import os
 import runpy
 import sys
-import threading
-import time
-import urllib.error
-import urllib.request
 import webbrowser
 from functools import partial
 from pathlib import Path
@@ -21,7 +17,6 @@ sys.path.insert(0, str(ROOT / "bot"))
 
 import discord  # noqa: E402
 from aiohttp import web  # noqa: E402
-from sqlalchemy import text  # noqa: E402
 
 from utils import console  # noqa: E402
 
@@ -48,7 +43,7 @@ class WebsiteClient(discord.Client):
             config.resolve_guild_ids(guild)  # the bot does this too; it only fills in IDs in memory
         if not self._page_opened:  # on_ready runs again after a reconnect
             self._page_opened = True
-            webbrowser.open(f"{ADDRESS}/staff")
+            open_page()
 
     async def on_disconnect(self) -> None:
         if self._page_opened and not (self._connection_lost or self.is_closed()):  # it fires for every lost try
@@ -92,7 +87,7 @@ async def website_only() -> None:
     try:
         db.setup_read_only()
         await web.TCPSite(runner, bind_host(), PORT).start()
-        announce(PORT, await _database_problem(db.engine))
+        announce(PORT, await db.problem())
         console.start("Discord")
         await client.start(config.TOKEN)
     finally:
@@ -104,27 +99,8 @@ async def website_only() -> None:
         await db.close()
 
 
-async def _database_problem(engine) -> str:
-    """"" when the database answers. Without it the website still runs, as before."""
-    async def ask() -> None:
-        async with engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
-    try:
-        await asyncio.wait_for(ask(), 10)
-    except Exception as err:
-        return f"no answer ({type(err).__name__})"
-    return ""
-
-
-def _open_when_up() -> None:
-    for _ in range(120):
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/ping", timeout=2).close()
-        except (urllib.error.URLError, OSError):
-            time.sleep(1)
-        else:
-            webbrowser.open(f"{ADDRESS}/staff")
-            return
+def open_page() -> None:
+    webbrowser.open(f"{ADDRESS}/staff")
 
 
 def full_bot() -> None:
@@ -136,8 +112,8 @@ def full_bot() -> None:
         "If the tablet goes offline, this copy takes over and acts in the real server.\n"
     )
     console.open_box("starting", *NOTES)
-    threading.Thread(target=_open_when_up, daemon=True).start()
-    runpy.run_path(str(ROOT / "bot" / "main.py"), run_name="__main__")
+    # WEBSITE_LAST: first the bot, then the backend, then the frontend, then this page.
+    runpy.run_path(str(ROOT / "bot" / "main.py"), init_globals={"WEBSITE_LAST": open_page}, run_name="__main__")
 
 
 def main() -> None:

@@ -113,7 +113,9 @@ def test_plain_output() -> None:
         console.start("Discord", "Slow")
         console.finish("Discord", "no reply", logging.ERROR)
         console.release()
-    assert out.lines() == ["[✔] Voice network", "[✔] Database", "[✔] Web server · port 8000", "❌  Discord", " " * 17 + "↳ no reply"]
+        console.start("After")
+        console.finish("After")  # "Slow" is still busy, and holds nothing back any more
+    assert out.lines() == ["[✔] Voice network", "[✔] Database", "[✔] Web server · port 8000", "❌  Discord", " " * 17 + "↳ no reply", "[✔] After"]
     for text in (out.console.getvalue(), out.file.getvalue()):
         assert "\033" not in text and "\r" not in text
         assert all(TIME.match(line) for line in text.splitlines() if "↳" not in line), text

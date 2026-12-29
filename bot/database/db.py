@@ -3,6 +3,7 @@
 #  Async SQLite / PostgreSQL connection via SQLAlchemy
 # ============================================================
 
+import asyncio
 import logging
 import os
 import uuid
@@ -85,6 +86,20 @@ def setup_read_only() -> None:
     else:
         engine = engine.execution_options(postgresql_readonly=True)  # every transaction is READ ONLY
     SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+async def problem() -> str:
+    """"" when the database answers, otherwise a short reason."""
+    async def ask() -> None:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    if engine is None:
+        return "not connected"
+    try:
+        await asyncio.wait_for(ask(), 10)
+    except Exception as err:
+        return f"no answer ({type(err).__name__})"
+    return ""
 
 
 async def setup() -> None:
