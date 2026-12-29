@@ -77,7 +77,7 @@ class CasesCog(commands.Cog):
                 log.error(f"Failed to post note log: {e}")
 
         await ctx.respond(f"✅ Persistent note added to **{member.display_name}**.", ephemeral=True)
-        log.info(f"{ctx.author} added note for {member}: {note}")
+        log.info(f"{ctx.author} added a note for {member}")
 
     @note_group.command(name="clear", description="Clear all staff notes for a member. Staff only.")
     @is_staff()
@@ -295,7 +295,7 @@ class CasesCog(commands.Cog):
                 except discord.HTTPException as e:
                     log.error(f"Failed to post mass-mention log: {e}")
 
-            log.warning(f"Auto-mute triggered for {message.author} due to: {violation_reason}")
+            log.info(f"🔨 [MODERATION] Franklin timed out {message.author} — {violation_reason}")
 
 
 def setup(bot: discord.Bot):

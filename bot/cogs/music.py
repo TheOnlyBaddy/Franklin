@@ -303,7 +303,7 @@ class FranklinRecordsPlayer:
                     self.bot.loop.call_soon_threadsafe(_done.set)
 
                 self.voice_client.play(source, after=after_playback)
-                log.info(f"Franklin Records now playing: '{song.title}'")
+                log.info(f"  🎵  Music          : Franklin Records plays '{song.title}'")
                 log.info(f"Franklin Records: {describe_voice_transport(self.voice_client, brief=True)}")
                 await self._broadcast_now_playing(song)
                 prefetch_next(self.queue)

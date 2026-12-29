@@ -518,7 +518,7 @@ class ModerationCog(commands.Cog):
             f"✅ **{member.display_name}** warned. Strike **{strike}/5**. {action_taken}",
             ephemeral=True,
         )
-        log.info(f"✅ [ACTION] {ctx.author} warned {member} (strike {strike}/5) — {reason}")
+        log.info(f"🔨 [MODERATION] {ctx.author} warned {member} (strike {strike}/5) — {reason}")
 
     # ── /warnings ─────────────────────────────────────────────
 
@@ -622,7 +622,7 @@ class ModerationCog(commands.Cog):
         )
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ Cleared **{count}** warning(s) for **{member.display_name}**.", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} cleared {count} warning(s) for {member}")
+        log.info(f"🔨 [MODERATION] {ctx.author} cleared {count} warning(s) for {member}")
 
     # ── /timeout ──────────────────────────────────────────────
 
@@ -749,7 +749,7 @@ class ModerationCog(commands.Cog):
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{member.display_name}** timed out for **{duration}**.\n*{dm_note}*", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} timed out {member} for {duration} — {reason} [{dm_note}]")
+        log.info(f"🔨 [MODERATION] {ctx.author} timed out {member} for {duration} — {reason} [{dm_note}]")
 
     # ── /untimeout ────────────────────────────────────────────
 
@@ -805,7 +805,7 @@ class ModerationCog(commands.Cog):
         log_embed = mod_embed("unmute", member, ctx.author, reason)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ Timeout removed from **{member.display_name}**.", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} removed timeout from {member} — {reason}")
+        log.info(f"🔨 [MODERATION] {ctx.author} removed timeout from {member} — {reason}")
 
     # ── /kick ─────────────────────────────────────────────────
 
@@ -922,7 +922,7 @@ class ModerationCog(commands.Cog):
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{member.display_name}** has been kicked.\n*{dm_note}*", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} kicked {member} — {reason} [{dm_note}]")
+        log.info(f"🔨 [MODERATION] {ctx.author} kicked {member} — {reason} [{dm_note}]")
 
     # ── /ban ──────────────────────────────────────────────────
 
@@ -1042,7 +1042,7 @@ class ModerationCog(commands.Cog):
         log_embed.add_field(name="DM Delivery", value=dm_note, inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{member.display_name}** has been banned.\n*{dm_note}*", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} banned {member} — {reason} [{dm_note}]")
+        log.info(f"🔨 [MODERATION] {ctx.author} banned {member} — {reason} [{dm_note}]")
 
     # ── /unban ────────────────────────────────────────────────
 
@@ -1113,7 +1113,7 @@ class ModerationCog(commands.Cog):
         log_embed = mod_embed("unban", user, ctx.author, reason)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{user}** has been unbanned.", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} unbanned {user} — {reason}")
+        log.info(f"🔨 [MODERATION] {ctx.author} unbanned {user} — {reason}")
 
     # ── /purge ────────────────────────────────────────────────
 
@@ -1170,7 +1170,7 @@ class ModerationCog(commands.Cog):
         )
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ Deleted **{len(deleted)}** messages in {target.mention}.", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} purged {len(deleted)} messages in #{getattr(target, 'name', 'chat')}")
+        log.info(f"🔨 [MODERATION] {ctx.author} purged {len(deleted)} messages in #{getattr(target, 'name', 'chat')}")
 
     # ── /report ───────────────────────────────────────────────
 
@@ -1203,7 +1203,7 @@ class ModerationCog(commands.Cog):
 
         await channel.send(embed=embed)
         await ctx.respond("✅ Your report has been submitted to staff. Thank you.", ephemeral=True)
-        log.info(f"{ctx.author} reported {member} — {reason}")
+        log.info(f"{ctx.author} reported {member}")
 
     # ── Auto-Log: Message Delete ───────────────────────────────
 
@@ -1361,7 +1361,7 @@ class ModerationCog(commands.Cog):
             mod_user = audit_user or "Estate Staff"
             is_bot_action = getattr(audit_user, "id", None) == self.bot.user.id
             if not is_bot_action:
-                log.info(f"🚨 [ESTATE AUDIT] {mod_user} kicked {member} (Direct Action) — {audit_reason}")
+                log.info(f"🔨 [MODERATION] {mod_user} kicked {member} (Direct Action) — {audit_reason}")
 
                 # Attempt to DM the member
                 dm_sent, dm_status_str = await send_punishment_dm(
@@ -1399,7 +1399,7 @@ class ModerationCog(commands.Cog):
             mod_user = audit_user or "Estate Staff"
             is_bot_action = getattr(audit_user, "id", None) == self.bot.user.id
             if not is_bot_action:
-                log.info(f"🚨 [ESTATE AUDIT] {mod_user} banned {member} (Direct Action) — {audit_reason}")
+                log.info(f"🔨 [MODERATION] {mod_user} banned {member} (Direct Action) — {audit_reason}")
                 await clear_temp_bans(guild.id, member.id)
 
                 # Attempt to DM the member
@@ -1518,7 +1518,7 @@ class ModerationCog(commands.Cog):
 
         moderator = ban_entry.user or "Estate Staff"
         reason = ban_entry.reason or "No reason specified"
-        log.info(f"🚨 [ESTATE AUDIT] {moderator} banned {user} (Direct Action) — {reason}")
+        log.info(f"🔨 [MODERATION] {moderator} banned {user} (Direct Action) — {reason}")
         await clear_temp_bans(guild.id, user.id)
 
         # Attempt to DM the banned user
@@ -1587,7 +1587,7 @@ class ModerationCog(commands.Cog):
 
         moderator = unban_entry.user or "Estate Staff"
         reason = unban_entry.reason or "No reason specified"
-        log.info(f"⚖️ [ESTATE AUDIT] {moderator} unbanned {user} (Direct Action) — {reason}")
+        log.info(f"🔨 [MODERATION] {moderator} unbanned {user} (Direct Action) — {reason}")
         log_embed = mod_embed("unban", user, moderator, f"[Direct Discord Action] {reason}")
         await post_to_incident_log(guild, log_embed)
 
@@ -1718,7 +1718,7 @@ class ModerationCog(commands.Cog):
         log_embed.add_field(name="Unban At", value=f"<t:{int(unban_at.timestamp())}:R>", inline=True)
         await post_to_incident_log(ctx.guild, log_embed)
         await ctx.respond(f"✅ **{member.display_name}** temp-banned for **{duration}**.\n*{dm_note}*", ephemeral=True)
-        log.info(f"✅ [ACTION] {ctx.author} temp-banned {member} for {duration} — {reason} [{dm_note}]")
+        log.info(f"🔨 [MODERATION] {ctx.author} temp-banned {member} for {duration} — {reason} [{dm_note}]")
 
     async def _schedule_unban(self, guild: discord.Guild, user_id: int, delta: timedelta, reason: str) -> None:
         await asyncio.sleep(delta.total_seconds())
@@ -1733,7 +1733,7 @@ class ModerationCog(commands.Cog):
                 0x2ECC71,
             )
             await post_to_incident_log(guild, log_embed)
-            log.info(f"Auto-unbanned {user} after temp-ban expiry")
+            log.info(f"🔨 [MODERATION] Franklin unbanned {user}, the temp-ban is over")
         except Exception as e:
             log.error(f"Failed to auto-unban {user_id}: {e}")
 
@@ -1830,7 +1830,7 @@ class AntiSpamCog(commands.Cog):
             log_embed.add_field(name="Strike", value=f"{strike} of 5", inline=True)
             log_embed.add_field(name="Auto Action", value=action_taken, inline=True)
             await post_to_incident_log(message.guild, log_embed)
-            log.info(f"Anti-spam triggered for {message.author} (strike {strike})")
+            log.info(f"🔨 [MODERATION] Franklin acted on spam from {message.author} (strike {strike})")
 
         # ── Slowmode Suggestion ────────────────────────────────
         ch_timestamps = _msg_tracker.setdefault(channel_id, [])

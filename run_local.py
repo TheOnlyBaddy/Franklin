@@ -21,9 +21,13 @@ sys.path.insert(0, str(ROOT / "bot"))
 
 import discord  # noqa: E402
 from aiohttp import web  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from utils import console  # noqa: E402
 
 PORT = 8000
 ADDRESS = f"http://localhost:{PORT}"
+NOTES = (f"{ADDRESS}/staff", "SIGN-IN IS OFF (local testing)", "Ctrl+C to stop")
 
 
 class WebsiteClient(discord.Client):
@@ -33,17 +37,27 @@ class WebsiteClient(discord.Client):
         intents = discord.Intents.default()
         intents.members = True
         super().__init__(intents=intents, proxy=os.getenv("DISCORD_PROXY", "").strip() or None)
-        self._page_opened = False
+        self._page_opened = self._connection_lost = False
 
     async def on_ready(self) -> None:
         import config
 
+        self._connection_lost = False
+        console.finish("Discord", f"connected as {self.user}")
         if guild := self.get_guild(config.GUILD_ID):
             config.resolve_guild_ids(guild)  # the bot does this too; it only fills in IDs in memory
         if not self._page_opened:  # on_ready runs again after a reconnect
             self._page_opened = True
-            print(f"Connected. Opening {ADDRESS}/staff (press Ctrl+C here to stop)")
             webbrowser.open(f"{ADDRESS}/staff")
+
+    async def on_disconnect(self) -> None:
+        if self._page_opened and not (self._connection_lost or self.is_closed()):  # it fires for every lost try
+            self._connection_lost = True
+            logging.getLogger("architect").warning("⚠️ Discord : Connection lost, reconnecting…")
+
+    async def on_resumed(self) -> None:
+        self._connection_lost = False
+        logging.getLogger("architect").info("✅ Discord : Back online")
 
     def get_cog(self, name: str):
         """No cogs are loaded. The website only asks for the giveaway one, to count entries, and that method only reads."""
@@ -55,7 +69,7 @@ class WebsiteClient(discord.Client):
 async def website_only() -> None:
     import config
     from database import db
-    from web.backend.app import register
+    from web.backend.app import announce, register
     from web.backend.auth import bind_host
     import cogs.giveaway, cogs.music, cogs.xp_events  # noqa: E401,F401  the website reads these; slow to import, so not during a request
 
@@ -69,6 +83,7 @@ async def website_only() -> None:
         return web.Response(text="The full log is only here in full bot mode.", status=404)
 
     client = WebsiteClient()
+    console.header("THE RICHMEN'S ESTATE")
     app = web.Application()
     app.router.add_get("/", home)
     register(app, client, lambda: None, no_logs)
@@ -77,12 +92,28 @@ async def website_only() -> None:
     try:
         db.setup_read_only()
         await web.TCPSite(runner, bind_host(), PORT).start()
-        print("Website only: reading from Discord and the database, changing nothing. Connecting to Discord...")
+        announce(PORT, await _database_problem(db.engine))
+        console.start("Discord")
         await client.start(config.TOKEN)
     finally:
+        console.forget()
+        for part in ("Back", "Front"):
+            console.status(part, "down")
         await client.close()
         await runner.cleanup()
         await db.close()
+
+
+async def _database_problem(engine) -> str:
+    """"" when the database answers. Without it the website still runs, as before."""
+    async def ask() -> None:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    try:
+        await asyncio.wait_for(ask(), 10)
+    except Exception as err:
+        return f"no answer ({type(err).__name__})"
+    return ""
 
 
 def _open_when_up() -> None:
@@ -98,12 +129,13 @@ def _open_when_up() -> None:
 
 def full_bot() -> None:
     # Without failover this PC would run a second Franklin next to the live one.
-    os.environ.update(INSTANCE_NAME="local", FAILOVER_ENABLED="true", PORT=str(PORT))
+    os.environ.update(FAILOVER_ENABLED="true", PORT=str(PORT))
     print(
         "\n*** WARNING: this is the REAL bot with the LIVE database. ***\n"
         "While Franklin runs on the tablet, this copy waits on standby and the dashboard says it is unavailable.\n"
         "If the tablet goes offline, this copy takes over and acts in the real server.\n"
     )
+    console.open_box("starting", *NOTES)
     threading.Thread(target=_open_when_up, daemon=True).start()
     runpy.run_path(str(ROOT / "bot" / "main.py"), run_name="__main__")
 
@@ -114,7 +146,7 @@ def main() -> None:
     full = input("Choose 1 or 2 [1]: ").strip() == "2"
 
     # For this process only, so that the website never sends this browser to the public address.
-    os.environ["DASHBOARD_BASE_URL"] = ADDRESS
+    os.environ.update(DASHBOARD_BASE_URL=ADDRESS, INSTANCE_NAME="local")
     from web.backend import auth
     auth.LOCAL_TESTING = True
     print("\nSIGN-IN IS OFF (local testing)")
@@ -122,7 +154,11 @@ def main() -> None:
     if full:
         full_bot()
     else:
-        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+        console.open_box("not running (website only)", *NOTES)
+        screen = console.screen()
+        screen.setFormatter(console.EstateFormatter(color=screen.live, has_file=False))
+        logging.basicConfig(level=logging.INFO, handlers=[screen])
+        logging.getLogger("discord").setLevel(logging.WARNING)
         asyncio.run(website_only())
 
 

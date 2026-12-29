@@ -474,7 +474,7 @@ class RadioStationBot(discord.Bot):
                         self.loop.call_soon_threadsafe(_done.set)
 
                     self.voice_client.play(source, after=after_playback)
-                    log.info(f"  📻  Radio Network  : [{self.station_name}] Now playing: '{song.title}'")
+                    log.info(f"  🎵  Music          : {self.station_name} plays '{song.title}'")
                     log.info(f"  📻  Radio Network  : [{self.station_name}] {describe_voice_transport(self.voice_client, brief=True)}")
                     await self._broadcast_now_playing(song)
                     prefetch_next(self.queue)

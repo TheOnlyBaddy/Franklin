@@ -265,7 +265,7 @@ async def post_victory_ledger(
     try:
         header = f"🔄 **New Winner Rerolled:** {winner_mentions}" if reroll else f"🏆 **New Winner Recorded:** {winner_mentions}"
         await past_winners_ch.send(content=header, embed=embed)
-        log.info(f"  🎉  Giveaways       : Successfully posted victory ledger for '{prize}' to #{past_winners_ch.name}")
+        log.info(f"  🎁  Giveaways       : Successfully posted victory ledger for '{prize}' to #{past_winners_ch.name}")
         return True
     except Exception as e:
         log.error(f"  ❌  Giveaways       : Failed to post victory ledger to #{past_winners_ch.name} — {e}")
@@ -792,7 +792,7 @@ class GiveawaySetupView(discord.ui.View):
             except discord.HTTPException as e:
                 log.warning(f"  ⚠️  Giveaways       : Could not add the 🎉 reaction to giveaway #{msg.id} — {e}")
             await interaction.followup.send(f"✅ **Giveaway Successfully Launched in {target.mention}!**", ephemeral=True)
-            log.info(f"  🎉  Giveaways       : @{interaction.user.name} launched giveaway '{self.config_data.prize}' ({self.config_data.duration_str}) in #{target.name}")
+            log.info(f"  🎁  Giveaways       : @{interaction.user.name} launched giveaway '{self.config_data.prize}' ({self.config_data.duration_str}) in #{target.name}")
         except discord.Forbidden:
             log.error(f"  ❌  Command Failed  : /giveaway by @{interaction.user.name} — Bot lacks permission to post in #{target.name}")
             await interaction.followup.send("❌ Missing permissions to post in target channel.", ephemeral=True)
@@ -1049,7 +1049,7 @@ class GiveawayCog(commands.Cog):
         if msg.guild:
             await post_victory_ledger(msg.guild, prize, winners, host, giveaway_msg=msg, sponsor=sponsor_str)
 
-        log.info(f"  🎉  Giveaways       : Giveaway concluded — '{prize}' won by {[w.name for w in winners]}")
+        log.info(f"  🎁  Giveaways       : Giveaway concluded — '{prize}' won by {[w.name for w in winners]}")
 
     async def _show_ended(self, msg: discord.Message, embed: discord.Embed, view: discord.ui.View) -> None:
         """The winners are already saved, so a failed edit must not stop them from being announced."""
@@ -1122,7 +1122,7 @@ class GiveawayCog(commands.Cog):
             ledger_note = ""
 
         await interaction.followup.send(f"✅ Successfully rolled **{prize}**! Victor(s): {winner_mentions} announced {ledger_note}.", ephemeral=True)
-        log.info(f"  🎉  Giveaways       : @{interaction.user.name} rolled giveaway '{prize}' via UI — won by {[w.name for w in selected_winners]}")
+        log.info(f"  🎁  Giveaways       : @{interaction.user.name} rolled giveaway '{prize}' via UI — won by {[w.name for w in selected_winners]}")
 
     async def _trigger_reroll_from_ui(
         self,
@@ -1171,7 +1171,7 @@ class GiveawayCog(commands.Cog):
             await post_victory_ledger(interaction.guild, prize, selected_winners, interaction.user, giveaway_msg=msg, reroll=True)
 
         await interaction.followup.send(f"✅ Successfully rerolled **{prize}**! New victor(s): {winner_mentions}.", ephemeral=True)
-        log.info(f"  🎉  Giveaways       : @{interaction.user.name} rerolled giveaway '{prize}' via UI — won by {[w.name for w in selected_winners]}")
+        log.info(f"  🎁  Giveaways       : @{interaction.user.name} rerolled giveaway '{prize}' via UI — won by {[w.name for w in selected_winners]}")
 
 
 def setup(bot: discord.Bot):

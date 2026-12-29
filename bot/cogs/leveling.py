@@ -488,7 +488,7 @@ class LevelingCog(commands.Cog):
             embed.set_footer(text="The Richmen's · Est. 2024")
             await log_channel.send(embed=embed)
 
-        log.info(f"  ⚠️  Leveling XP     : Auto-warned @{member.name} for spam (strike {strike})")
+        log.info(f"🔨 [MODERATION] Franklin warned @{member.name} for spam (strike {strike})")
 
     # ── Level-Up Handler ──────────────────────────────────────
  
@@ -499,6 +499,7 @@ class LevelingCog(commands.Cog):
         new_level: int,
         old_level: int = 0,
     ) -> None:
+        log.info(f"  🎉  Level up       : @{member.name} reached level {new_level}")
         role_id, role_name = role_for_level(new_level)
 
         roles_to_remove = [

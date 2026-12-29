@@ -5,15 +5,16 @@ from pathlib import Path
 
 from aiohttp import web
 
-from web.backend.auth import NOT_STAFF, SIGNED_OUT, UNAVAILABLE, Auth, error, rank_of, read_settings, redirect
-from web.backend.data import SiteData
+from utils import console
+from web.backend.auth import NOT_STAFF, SIGNED_OUT, UNAVAILABLE, Auth, base_url, error, rank_of, read_settings, redirect
+from web.backend.data import SiteData, season
+from web.backend.visits import MONITOR_PATHS, Visits
 
-log = logging.getLogger("architect")
+log = logging.getLogger(console.API)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 PAGES = Path(__file__).resolve().parent / "pages"  # only sent after a sign-in check
 THIS_COMPUTER = re.compile(r"(?:localhost|127\.0\.0\.1)(?::\d+)?", re.I)
-MONITOR_PATHS = {"/", "/health", "/ping"}  # uptime monitors use these, so they are left alone
 
 # Set here because the Windows registry can give Python the wrong type for .js.
 CONTENT_TYPES = {
@@ -90,8 +91,9 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
 
     # aiohttp's access log writes the whole address, and Discord puts the sign-in code in it.
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
+    app.middlewares.append(Visits().middleware)  # first, so it sees what the others refuse
     if auth.local_testing:
-        app.middlewares.append(only_this_computer)  # first, so it covers every address
+        app.middlewares.append(only_this_computer)  # before the rest, so it covers every address
     app.middlewares.append(website_headers)
 
     def staff_only(handler):
@@ -105,6 +107,7 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
         if problem is None:
             return await _send(PAGES / "staff.html")(request)
         response = redirect("/signin" if problem == SIGNED_OUT else f"/signin?error={problem}")
+        response["error"] = problem  # for the log
         if problem == NOT_STAFF:
             auth.end_session(response)
         return response
@@ -141,5 +144,38 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
     _, bad = read_settings()
     if bad:
         log.warning(f"  🌐  Website        : Staff sign-in is off. Missing or not valid: {', '.join(bad)}")
+
+
+def announce(port, database_problem: str = "") -> None:
+    """Say in the log what the website has ready. Called once, when its server runs and the database was tried."""
+    from web.backend import auth
+
+    console.heading("⚙️", "ESTATE BACKEND", console.API)
+    if database_problem:
+        console.failed("Database link", database_problem, console.API)
     else:
-        log.info("  🌐  Website        : Pages and staff sign-in are ready")
+        console.done("Database link", console.API)
+    console.done("API routes", console.API)
+    _, bad = read_settings()
+    if auth.LOCAL_TESTING:
+        console.done("Staff sign-in · OFF (local testing)", console.API)
+    elif bad:
+        console.failed("Staff sign-in", "off, settings are missing", console.API, logging.WARNING)
+    else:
+        console.done("Staff sign-in", console.API)
+    if not database_problem:
+        console.heading("🚀", f"BACKEND READY · port {port}", console.API)
+    console.status("Back", "down" if database_problem else "ready")
+
+    console.heading("🖼️", "ESTATE FRONTEND", console.WEB)
+    missing = [file.name for file in (FRONTEND / "about.html", FRONTEND / "signin.html", FRONTEND / "commands.json", PAGES / "staff.html")
+               if not file.is_file()]
+    if missing:
+        console.failed("Pages", f"missing: {', '.join(missing)}", console.WEB)
+    else:
+        console.done("Pages", console.WEB)
+    console.done(f"Styles and scripts · {len(_files('css')) + len(_files('js'))} files", console.WEB)
+    console.done(f"Season · {season()}", console.WEB)
+    if not missing:
+        console.heading("🚀", f"FRONTEND READY · {base_url() or f'http://localhost:{port}'}", console.WEB)
+    console.status("Front", "down" if missing else "ready")

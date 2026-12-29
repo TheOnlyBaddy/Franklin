@@ -121,7 +121,7 @@ class AutoModCog(commands.Cog):
             await session.commit()
         if not lifted:
             return
-        log.info(f"  🔓 TempBan Expired: Unbanned {record.user_id} in {guild.name}")
+        log.info(f"🔨 [MODERATION] Franklin unbanned {record.user_id}, the temp-ban is over")
 
         # Dispatch notice to incident log
         ch = guild.get_channel(CH_INCIDENT_LOGS)

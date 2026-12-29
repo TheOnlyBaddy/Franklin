@@ -170,7 +170,7 @@ class WordFilterCog(commands.Cog):
 
         count = len(self._banned_words[ctx.guild.id])
         await ctx.respond(f"✅ `{word_clean}` added to the filter. Total: **{count}** words.", ephemeral=True)
-        log.info(f"{ctx.author} added '{word_clean}' to word filter")
+        log.info(f"{ctx.author} added a word to the word filter")
 
     @wordfilter_group.command(name="remove", description="Remove a word from the filter. Moderator+ only.")
     @is_moderator()

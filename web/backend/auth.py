@@ -18,8 +18,9 @@ from aiohttp import web
 
 import config
 from utils.checks import STAFF_ROLES, check_is_staff
+from utils.console import API
 
-log = logging.getLogger("architect")
+log = logging.getLogger(API)
 
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 TOKEN_URL = "https://discord.com/api/oauth2/token"
@@ -136,7 +137,9 @@ def redirect(path: str) -> web.Response:
 
 
 def error(name: str, status: int) -> web.Response:
-    return web.json_response({"error": name}, status=status)
+    response = web.json_response({"error": name}, status=status)
+    response["error"] = name  # for the log
+    return response
 
 
 def _cookie_options(secure: bool) -> dict:
@@ -230,8 +233,10 @@ class Auth:
             return refused
         settings, _ = read_settings()
         if settings is None:
+            log.info("⛔ Sign-in : Refused (settings are missing)")
             return redirect("/signin?error=failed")
         if self.guild() is None:
+            log.info("⛔ Sign-in : Refused (standby)")
             return redirect("/signin?error=standby")
         state = secrets.token_urlsafe(32)
         query = urlencode({
@@ -250,7 +255,7 @@ class Auth:
         try:
             response = self._too_many() or await self._finish(request)
         except SignInFailed as reason:
-            log.warning(f"  🌐  Sign-in        : Failed ({reason})")
+            log.warning(f"❌ Sign-in : Failed ({reason})")
             response = redirect("/signin?error=failed")
         self._drop_cookie(response, STATE_COOKIE)  # a state is good for one try
         return response
@@ -273,6 +278,7 @@ class Auth:
         if not code:
             raise SignInFailed("no code")
         if self.guild() is None:
+            log.info("⛔ Sign-in : Refused (standby)")
             return redirect("/signin?error=standby")
 
         if self._exchanges >= MAX_EXCHANGES:
@@ -287,10 +293,11 @@ class Auth:
         finally:
             self._exchanges -= 1
 
-        problem, _ = await self.check_user(user_id)
+        problem, member = await self.check_user(user_id)
         if problem:
-            log.info(f"  🌐  Sign-in        : Refused ({problem})")
+            log.info(f"⛔ Sign-in : Refused ({problem})")
             return redirect(f"/signin?error={problem}")
+        log.info(f"🔑 Sign-in : {member.display_name} signed in")
         response = redirect("/staff")
         response.set_cookie(SESSION_COOKIE, sign(settings.session_secret, "session", str(user_id), SESSION_SECONDS),
                             max_age=SESSION_SECONDS, **_cookie_options(settings.secure))
@@ -331,6 +338,7 @@ class Auth:
             return error("wrong-origin", 403)
         response = web.Response(status=204)
         self.end_session(response)
+        log.info("👋 Sign-out : A staff member signed out")
         return response
 
     def end_session(self, response: web.Response) -> None:

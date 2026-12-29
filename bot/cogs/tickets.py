@@ -141,7 +141,7 @@ async def create_support_ticket(interaction: discord.Interaction) -> None:
         f"✅ Your ticket has been opened: {thread.mention}",
         ephemeral=True,
     )
-    log.info(f"✅ [ACTION] Ticket #{thread.name} opened by @{member}")
+    log.info(f"🎫 [TICKET] #{thread.name} opened by @{member}")
 
 
 class OpenTicketButton(discord.ui.View):
@@ -180,7 +180,7 @@ class TicketControlView(discord.ui.View):
             )
         )
         await interaction.followup.send("✅ You have claimed this ticket.", ephemeral=True)
-        log.info(f"✅ [ACTION] {member} claimed ticket #{interaction.channel.name}")
+        log.info(f"🎫 [TICKET] #{interaction.channel.name} claimed by {member}")
 
     @discord.ui.button(label="Close Ticket", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="close_ticket")
     async def close_ticket(self, button: discord.ui.Button, interaction: discord.Interaction) -> None:
@@ -232,7 +232,7 @@ class TicketControlView(discord.ui.View):
             )
         )
         await close_ticket_record(thread.id, member.id)
-        log.info(f"✅ [ACTION] Ticket #{thread.name} closed and archived by {member}")
+        log.info(f"🎫 [TICKET] #{thread.name} closed and archived by {member}")
         await thread.archive(locked=True)
 
 

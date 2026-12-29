@@ -581,7 +581,7 @@ class TTSCog(commands.Cog):
         author_name = message.author.display_name
         # Lookup this specific user's chosen language/voice (fallback to session default)
         user_voice = self.user_voices.get(message.author.id, session.voice)
-        log.info(f"{author_name} in #{vc_channel.name}: {clean_text}")
+        log.info(f"Reading a message by {author_name} in #{vc_channel.name}")
 
         now = time.time()
         if session.should_announce_name(message.author.id, now):

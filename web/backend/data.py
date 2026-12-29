@@ -25,9 +25,10 @@ from database.models import (
     ServerPoll, ServerSuggestion, SetupPost, SquadRequestData, StaffNote, TempBanRecord, TicketRecord, UserStreak,
     VerifiedMember, Warning,
 )
+from utils import console
 from web.backend.auth import error
 
-log = logging.getLogger("architect")
+log = logging.getLogger(console.API)
 
 PUBLIC_SECONDS, STAFF_SECONDS, REACTION_SECONDS = 30, 15, 60
 KEEP_OLD_SECONDS = 300   # how long the last good answer may stand in for a failed refresh
@@ -161,7 +162,8 @@ def shown_reason(reason: str | None) -> str:
 
 # ── Log file ──────────────────────────────────────────────────
 
-_LOG_LINE = re.compile(r"\[?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]?\s+\[?(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\]?\s+(\S.*)")
+_LOG_LINE = re.compile(r"\[?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d|\d\d [A-Z][a-z]{2} \d\d:\d\d:\d\d)\]?\s+\[?(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\]?\s+(\S.*)")
+_VISIT = re.compile(r"(?:✅|🐢) .*\d ms$")  # the website's own traffic, staff looking at this panel included
 _ADDRESS = re.compile(r"(?<!\S)\S*://\S*|\b(?:www\.|discord\.gg/)\S*", re.I)
 # Tokens are runs joined by dots, dashes and underscores, so those count as part of the run.
 _SECRET = re.compile(r"[A-Za-z0-9_.\-]{30,}")
@@ -180,11 +182,11 @@ def read_log() -> list[dict]:
         lines = lines[1:]  # cut in half
     found = []
     for line in reversed(lines):
-        if match := _LOG_LINE.match(line):
-            text = re.sub(r"\s{2,}", ": ", match[2][:2000].strip(), count=1)  # the file lines its labels up with spaces
+        if (match := _LOG_LINE.match(line)) and not _VISIT.search(line):
+            text = console.EstateFormatter.EMOJI_PREFIX.sub("", match[2][:2000].replace("[✔]", "").lstrip(" ·"))
+            text = re.sub(r"\s{2,}", ": ", text.strip(), count=1)  # the file lines its labels up with spaces
             text = _SECRET.sub("[hidden]", _ADDRESS.sub("[link]", text))
-            at = datetime.strptime(match[1], "%Y-%m-%d %H:%M:%S").astimezone(timezone.utc)  # was this host's local time
-            found.append({"at": iso(at), "text": clip(text, 160)})
+            found.append({"at": iso(console.read_time(match[1])), "text": clip(text, 160)})
             if len(found) == LOG_LINES:
                 break
     return found

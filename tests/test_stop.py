@@ -108,7 +108,7 @@ class Host:
         environment = {**SETTINGS, "PORT": str(self.port) if self.with_port else "", "INSTANCE_NAME": "local", "FAILOVER_ENABLED": "true",
                        "GEMINI_API_KEY": "", "KEEPALIVE_URL": "", "RENDER_EXTERNAL_URL": ""}
         with (patch.dict(os.environ, environment), patch.object(config, "TOKEN", "fake"), patch.object(config, "GUILD_ID", GUILD),
-              patch.object(program, "ArchitectBot", bot), patch.object(program, "setup_logging"), patch.object(program, "render_banner"),
+              patch.object(program, "ArchitectBot", bot), patch.object(program, "setup_logging"),
               patch.object(program, "COGS", []), patch.object(radio.manager, "create_radio_bots", lambda: [self.radio]),
               patch.object(music, "create_franklin_records_bot", lambda: None), patch.object(asyncio, "to_thread", threads),
               patch.object(program, "PORT_WAIT_SECONDS", 0), patch.object(db, "close", closing)):

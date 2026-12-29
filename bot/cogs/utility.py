@@ -533,7 +533,7 @@ class UtilityCog(commands.Cog):
             log.warning(f"  ⚠️  Suggest DB    : Could not save suggestion to DB — {e}")
 
         await ctx.respond("✅ Your suggestion has been submitted. Thank you!", ephemeral=True)
-        log.info(f"{ctx.author} submitted a suggestion: {suggestion[:50]}")
+        log.info(f"{ctx.author} submitted a suggestion")
 
     # ── /poll ─────────────────────────────────────────────────
 
@@ -600,7 +600,7 @@ class UtilityCog(commands.Cog):
         except Exception as e:
             log.warning(f"  ⚠️  Poll DB       : Could not save poll to DB — {e}")
 
-        log.info(f"{ctx.author} created a poll: {question[:50]}")
+        log.info(f"{ctx.author} created a poll")
 
     # ── /reminder ─────────────────────────────────────────────
 
@@ -666,7 +666,7 @@ class UtilityCog(commands.Cog):
         self.bot.loop.create_task(
             self._send_reminder(ctx.author, delta, message, remind_at, rem_id)
         )
-        log.info(f"Reminder set for {ctx.author} in {duration}: {message[:50]}")
+        log.info(f"Reminder set for {ctx.author} in {duration}")
 
     async def _send_reminder(
         self,
@@ -688,7 +688,7 @@ class UtilityCog(commands.Cog):
 
         try:
             await user.send(embed=embed)
-            log.info(f"Sent reminder to {user}: {message[:50]}")
+            log.info(f"Sent reminder to {user}")
         except discord.Forbidden:
             log.info(f"Could not DM reminder to {user} — DMs disabled")
 
@@ -774,7 +774,7 @@ class UtilityCog(commands.Cog):
         try:
             await member.send(embed=embed)
             await ctx.respond(f"✅ DM sent to **{member.display_name}**.", ephemeral=True)
-            log.info(f"{ctx.author} sent official DM to {member}: {message[:50]}")
+            log.info(f"{ctx.author} sent official DM to {member}")
         except discord.Forbidden:
             await ctx.respond(f"❌ Could not DM **{member.display_name}** — they may have DMs disabled.", ephemeral=True)
 

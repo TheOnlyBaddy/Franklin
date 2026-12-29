@@ -613,6 +613,16 @@ async def test_log():
         with patch.object(data, "LOG_FILE", file + "x"):
             assert data.read_log() == []
 
+        # Today's format has no year. The website's own visits are left out, or staff would only read about themselves.
+        lines = ["31 Dec 23:59:59  INFO      🎵  Music                 a song", "01 Jan 00:00:01  INFO      [✔] Database",
+                 "01 Jan 00:00:02  INFO      📊  Overview              ✅ 12 ms", "01 Jan 00:00:03  WARNING   ⚠️  Discord               lost  [architect]"]
+        Path(file).write_text("\n".join(lines), encoding="utf-8")
+        with patch.object(data, "LOG_FILE", file):
+            found = data.read_log()
+        assert [line["text"] for line in found] == ["Discord: lost [architect]", "Database", "Music: a song"], found
+        times = [datetime.fromisoformat(line["at"][:-1]) for line in found]
+        assert times[0] - times[2] == timedelta(seconds=4) and data.utc_now() - timedelta(days=367) < times[0] < data.utc_now() + timedelta(days=1)
+
 
 async def test_text():
     for raw, clean in {

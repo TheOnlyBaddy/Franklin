@@ -8,10 +8,9 @@ import re
 import logging
 import signal
 import sys
-import traceback
 import importlib
 import warnings
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Suppress PyNaCl voice warning — we don't use voice in this bot
@@ -24,6 +23,8 @@ import aiohttp
 import config
 import database.db as db
 import database.failover as db_failover
+from utils import console
+from utils.console import EstateFormatter
 
 from discord.ext import commands
 
@@ -184,111 +185,9 @@ class StatusOnlyChannelError(commands.CheckFailure):
 
 
 
-def _use_color() -> bool:
-    # HomeDroid's log viewer prints ANSI codes as literal text, so only colour a real local terminal.
-    return (
-        db_failover.get_instance_info()[0] == "local"
-        and "NO_COLOR" not in _os.environ
-        and sys.stderr.isatty()
-        and sys.stdout.isatty()
-    )
-
-
-def render_banner(title_lines: list[str], field_lines: list[tuple[str, str]] | None = None, width: int = 48) -> None:
-    gold, bold, reset = ("\033[38;2;201;168;76m", "\033[1m", "\033[0m") if _use_color() else ("", "", "")
-    rule = f"{gold}{'─' * width}{reset}"
-    lines = ["", rule, *(f"  {bold}{line}{reset}" for line in title_lines), rule]
-    if field_lines:
-        lines += [f"  {label:<14}{val}" for label, val in field_lines] + [rule]
-    print("\n".join(lines) + "\n", flush=True)
-
-
-class EstateFormatter(logging.Formatter):
-    """Aligned `time  level  label  detail` lines.
-
-    The console gets a short error summary; architect.log (for_file) gets the date,
-    the logger name on warnings and errors, and the full traceback.
-    """
-
-    _EMOJI_PREFIX = re.compile("^[\\s\u200d\ufe0f\u2300-\u23ff\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]+")
-    _LABEL = re.compile(r"^([A-Z][\w&/ -]{1,22}?)\s*:\s+(?=\S)")
-    _TAG = re.compile(r"^\[([A-Z][A-Z ]+)\]\s+(?=\S)")
-    _SOURCES = {"architect": "Bot", "tts": "TTS", "youtube": "YouTube", "automod": "AutoMod"}
-    _COLORS = {"DEBUG": "36", "INFO": "32", "WARNING": "33", "ERROR": "31", "CRITICAL": "1;31"}
-    _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))  # the repo root, so web/ counts as ours
-
-    def __init__(self, color: bool = False, for_file: bool = False) -> None:
-        super().__init__(datefmt="%Y-%m-%d %H:%M:%S" if for_file else "%H:%M:%S")
-        self._color = color
-        self._for_file = for_file
-
-    def format(self, record: logging.LogRecord) -> str:
-        raw = record.getMessage()
-        msg = self._EMOJI_PREFIX.sub("", raw)
-        # "Label : detail" counts only on the bot's own decorated lines, else "Error: x" would match.
-        if msg != raw and (found := self._LABEL.match(msg)):
-            label, msg = found[1], msg[found.end():]
-        elif found := self._TAG.match(msg):
-            label, msg = found[1].title(), msg[found.end():]
-        else:
-            label = self._source(record.name)
-        msg = f"{label:<21} {msg}"
-        first, _, rest = msg.partition("\n")
-        time, level = self.formatTime(record, self.datefmt), f"{record.levelname:<8}"
-        # record.exc_text is never written: it is shared, so the short console version would reach the file.
-        exc = record.exc_info if record.exc_info and record.exc_info[1] else None
-
-        if self._for_file:
-            if record.levelno >= logging.WARNING:
-                first += f"  [{record.name}]"
-            extra = [rest] if rest else []
-            if exc:
-                extra.append(self.formatException(exc))
-            if record.stack_info:
-                extra.append(self.formatStack(record.stack_info))
-            return "\n".join([f"{time}  {level}  {first}", *extra])
-
-        if self._color:
-            time = f"\033[36m{time}\033[0m"
-            level = f"\033[{self._COLORS.get(record.levelname, '0')}m{level}\033[0m"
-        extra = []
-        if exc:
-            extra += self._summarize(exc[1], first)
-        if record.levelno < logging.WARNING:
-            first = msg
-        elif rest or exc:
-            extra.append("Full details in architect.log")
-        return "\n".join([f"{time}  {level}  {first}", *(f"{'':20}↳ {line}" for line in extra)])
-
-    def _source(self, logger_name: str) -> str:
-        parts = logger_name.split(".")
-        name = parts[1] if parts[0] == "architect" and len(parts) > 1 else parts[0]
-        return self._SOURCES.get(name, name.replace("_", " ").title())
-
-    def _summarize(self, err: BaseException, message: str) -> list[str]:
-        reason = str(err).partition("\n")[0][:200]
-        lines = [type(err).__name__ + (f": {reason}" if reason and reason not in message else "")]
-        frames = traceback.extract_tb(err.__traceback__)
-        ours = [f for f in frames if f.filename.startswith(self._ROOT) and "site-packages" not in f.filename]
-        if frames:
-            at = (ours or frames)[-1]
-            path = _os.path.relpath(at.filename, self._ROOT) if ours else _os.path.basename(at.filename)
-            lines.append(f"at {path.replace(_os.sep, '/')}, line {at.lineno}, in {at.name}")
-        return lines
-
-
 def setup_logging() -> None:
-    if sys.platform == "win32":
-        try:
-            if hasattr(sys.stdout, "reconfigure"):
-                sys.stdout.reconfigure(encoding="utf-8")
-            if hasattr(sys.stderr, "reconfigure"):
-                sys.stderr.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
-
-    handler = logging.StreamHandler()
-    handler.setFormatter(EstateFormatter(color=_use_color()))
+    handler = console.screen()
+    handler.setFormatter(EstateFormatter(color=handler.live))
 
     # Comprehensive error handling filter to sanitize transient network & voice disconnects
     class VoiceAndNetworkFilter(logging.Filter):
@@ -494,7 +393,7 @@ def setup_logging() -> None:
     clean_filter = VoiceAndNetworkFilter()
     handler.addFilter(clean_filter)
 
-    file_handler = logging.FileHandler("architect.log", encoding="utf-8")
+    file_handler = logging.FileHandler("architect.log", encoding="utf-8", errors="replace")
     file_handler.setFormatter(EstateFormatter(for_file=True))
     file_handler.addFilter(clean_filter)
 
@@ -640,17 +539,9 @@ class ArchitectBot(discord.Bot):
         self._boot_sequence_done: bool = False
         self.web_running: bool = False     # the website is being served by this process
         self.stop_requested: bool = False  # /stop was used: Franklin stops, the website stays
+        self._connection_lost: bool = False  # said so in the log, "back online" is still to come
 
     async def on_ready(self) -> None:
-        ist_tz = timezone(timedelta(hours=5, minutes=30))
-        now = datetime.now(ist_tz).strftime("%Y-%m-%d %I:%M %p IST")
-        import database.failover as failover
-        host_emoji, display_name = failover.get_instance_display()
-
-        top_border = "╔" + ("═" * 60) + "╗"
-        div_border = "╠" + ("═" * 60) + "╣"
-        bot_border = "╚" + ("═" * 60) + "╝"
-
         guild = self.get_guild(config.GUILD_ID)
         if not guild and self.guilds:
             guild = self.guilds[0]
@@ -682,21 +573,12 @@ class ArchitectBot(discord.Bot):
             except Exception as e:
                 log.warning(f"  ⚠️  Discovery      : Could not sync YouTube creators — {e}")
 
-        failed_cogs = getattr(self, "_failed_cogs", [])
-        if not failed_cogs:
-            cogs_banner_text = f"All {len(self.cogs)} loaded"
+        if self._boot_sequence_done:
+            console.forget()  # after a fresh connection the check on "Discord" is still open
+            self._say_back_online()
         else:
-            cogs_banner_text = f"{len(self.cogs)} loaded, {len(failed_cogs)} FAILED"
-
-        ai_banner_text = getattr(self, "gemini_status_text", "Standby (Estate Templates)")
-
-        render_banner(["ESTATE MASTER CONTROLLER — ONLINE"], [
-            ("Bot", str(self.user)),
-            ("Host", f"{host_emoji} {display_name}"),
-            ("Modules", cogs_banner_text),
-            ("AI", ai_banner_text),
-            ("Online at", now),
-        ])
+            console.finish("Discord", f"connected as {self.user}")
+        console.status("Bot", "ready")
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.watching,
@@ -708,7 +590,6 @@ class ArchitectBot(discord.Bot):
         # reconnect, and repeating the forced command sync + boot announcement there is a
         # REST burst that contributes to Cloudflare rate limiting this host IP.
         if self._boot_sequence_done:
-            log.info("  🔁  Discord        : Reconnected")
             stats_cog = self.get_cog("StatsCog")
             if stats_cog and hasattr(stats_cog, "update_status_dashboard"):
                 try:
@@ -848,9 +729,32 @@ class ArchitectBot(discord.Bot):
                         log.debug(f"Initial status dashboard sync notice: {e}")
 
             # 4. Final synchronization confirmation
-            log.info("  ✨  Status         : Everything is ready")
+            console.heading("🚀", f"BOT READY · {len(getattr(self, '_loaded_cogs', []))}/{len(COGS)} cogs")
 
         asyncio.create_task(_finish_boot_sequence())
+
+    async def on_disconnect(self) -> None:
+        # Fires for every lost try, and also when Franklin is being closed.
+        if self._boot_sequence_done and not (self._connection_lost or self.is_closed() or self.stop_requested):
+            self._connection_lost = True
+            console.status("Bot", "starting")
+            log.warning("  ⚠️  Discord        : Connection lost, reconnecting…")
+
+    async def on_resumed(self) -> None:
+        self._say_back_online()
+        console.status("Bot", "ready")
+
+    def _say_back_online(self) -> None:
+        self._connection_lost = False
+        log.info("  ✅  Discord        : Back online")
+
+    async def on_member_join(self, member: discord.Member) -> None:
+        if member.guild.id == config.GUILD_ID:
+            log.info(f"  📥  Member joined  : @{member.name}")
+
+    async def on_member_remove(self, member: discord.Member) -> None:
+        if member.guild.id == config.GUILD_ID:
+            log.info(f"  📤  Member left    : @{member.name}")
 
     async def on_guild_join(self, guild: discord.Guild) -> None:
         if guild.id != config.GUILD_ID:
@@ -867,23 +771,8 @@ class ArchitectBot(discord.Bot):
         else:
             channel_name = getattr(ctx.channel, "name", "DM")
 
-        def extract_options(options):
-            opts = []
-            if not options:
-                return opts
-            for o in options:
-                if isinstance(o, dict):
-                    if "options" in o:
-                        sub = extract_options(o["options"])
-                        if sub:
-                            opts.extend(sub)
-                    elif "name" in o and "value" in o:
-                        opts.append(f"{o['name']}={o['value']}")
-            return opts
-
-        args = extract_options(getattr(ctx, "selected_options", None))
-        args_str = f" | {', '.join(args)}" if args else ""
-        log.info(f"  ⚡  Command Dispatch: /{cmd_name} by @{ctx.author.name} in #{channel_name}{args_str}")
+        # Never the options: they can hold what someone wrote.
+        log.info(f"  💬  Command        : /{cmd_name} by @{ctx.author.name} in #{channel_name}")
 
     async def on_application_command_completion(self, ctx: discord.ApplicationContext) -> None:
         if getattr(ctx, "action_denied", False):
@@ -895,14 +784,14 @@ class ArchitectBot(discord.Bot):
         if ctx.guild and ctx.guild.id != config.GUILD_ID:
             return
         channel_name = getattr(ctx.channel, "name", "DM")
-        log.info(f"  ⚡  Prefix Command   : {ctx.message.content} by @{ctx.author} in #{channel_name}")
+        log.info(f"  💬  Prefix Command   : {ctx.command} by @{ctx.author} in #{channel_name}")
 
     async def on_command_completion(self, ctx: commands.Context) -> None:
         channel_name = getattr(ctx.channel, "name", "DM")
         log.info(f"  ✅  Prefix Executed  : {ctx.command} by @{ctx.author} in #{channel_name}")
 
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError) -> None:
-        cmd_name = getattr(ctx.command, "qualified_name", ctx.message.content.split()[0] if ctx.message.content else "unknown")
+        cmd_name = getattr(ctx.command, "qualified_name", "unknown")
         channel_name = getattr(ctx.channel, "name", "DM")
         log.error(f"  ❌  Command Failed  : {cmd_name} by @{ctx.author} in #{channel_name} — {error}")
 
@@ -1164,8 +1053,36 @@ async def _wait_for_shutdown() -> None:
         signal.signal(signal.SIGTERM, before)
 
 
+def load_cogs(bot) -> tuple[list[str], list[str]]:
+    """Load every cog and return (loaded, failed). One that fails does not stop the others."""
+    loaded, failed = [], []
+    console.heading("📦", "Loading cogs")
+    for number, cog_path in enumerate(COGS):
+        emoji, name = COG_LABELS.get(cog_path, ("🧩", cog_path))
+        title = f"{emoji.strip()} {name}"
+        console.progress(f"{console.bar(number, len(COGS))}  {title}")
+        try:
+            if not any(cog_path.split(".")[-1].replace("_", "").lower() in name.lower() for name in bot.cogs):
+                importlib.import_module(cog_path).setup(bot)
+        except Exception as e:
+            if not (isinstance(e, discord.ClientException) and "already loaded" in str(e)):
+                console.failed(title, e, exc_info=True)
+                failed.append(cog_path)
+                continue
+        loaded.append(cog_path)
+        console.done(title)
+    console.progress("")
+    total = console.bar(len(loaded), len(COGS))
+    if failed:
+        console.failed(f"{total} cogs loaded", f"{len(failed)} failed: {', '.join(failed)}")
+    else:
+        console.heading("📦", f"{total} cogs loaded")
+    return loaded, failed
+
+
 async def main() -> None:
     setup_logging()
+    console.header("FRANKLIN is waking up…")
 
     # Configure custom asyncio exception handler to suppress harmless voice-poller / closing-transport noise
     loop = asyncio.get_running_loop()
@@ -1197,10 +1114,7 @@ async def main() -> None:
         log.critical("❌  GUILD_ID is not set in .env")
         sys.exit(1)
 
-    render_banner([
-        "THE RICHMEN'S ESTATE",
-        "THE ARCHITECT — EXECUTIVE CONSOLE"
-    ])
+    console.start("Voice network", "Database", "Web server")
 
     # ── Voice stack report ────────────────────────────────────────────────────
     # Audio can fail completely while the bot still reports "now playing": no
@@ -1237,9 +1151,7 @@ async def main() -> None:
         if _adv_dave == 0:
             _dave_fatal = "DAVE_PROTOCOL_VERSION is 0 — something in this process disabled DAVE"
 
-        if _opus_ok and not _dave_fatal and _adv_dave != "?":
-            log.info("  🔊  Voice          : Ready")
-        else:
+        if not _opus_ok or _dave_fatal or _adv_dave == "?":
             log.warning(
                 f"  🔊  Voice Stack    : opus={'loaded' if _opus_ok else 'MISSING — PCM audio will fail!'} "
                 f"({_opus_path}) · davey={_davey_ver} · DAVE advertised=v{_adv_dave}"
@@ -1273,18 +1185,20 @@ async def main() -> None:
                 sock.sendto(req, (host, port))
                 data, _ = sock.recvfrom(1024)
                 if len(data) >= 20 and _struct.unpack(">H", data[:2])[0] == 0x0101:
-                    log.info("  📡  Voice Network  : OK")
+                    console.finish("Voice network")
                     return
-                log.warning(f"  ⚠️  UDP Egress     : {host} replied with an unexpected packet ({len(data)}B).")
+                console.finish("Voice network", f"{host} replied with an unexpected packet ({len(data)}B)", logging.WARNING)
                 return
             except Exception as udp_err:
                 log.warning(f"  ⚠️  UDP Egress     : no STUN reply from {host}:{port} — {type(udp_err).__name__}: {udp_err}")
             finally:
                 if sock is not None:
                     sock.close()
-        log.error(
-            "  ❌  UDP Egress     : NO UDP round-trip from this host. Discord voice cannot work here — "
-            "the voice handshake will time out and every track will be silent, whatever the bot code does."
+        console.finish(
+            "Voice network",
+            "NO UDP round-trip from this host. Discord voice cannot work here: "
+            "the voice handshake will time out and every track will be silent, whatever the bot code does.",
+            logging.ERROR,
         )
 
     # Blocking sockets, so keep it off the event loop.
@@ -1366,6 +1280,7 @@ async def main() -> None:
                 bind_host = website_host()  # only this PC when run_local.py has switched sign-in off
                 from web.backend.app import register
                 register(app, bot, lambda: _DISCORD_PROXY, get_logs)
+                bot.website_ok = True
             except Exception as site_err:
                 # /logs is only ever added by register(), so it stays closed here.
                 log.error(f"  ❌  Website        : Could not start ({type(site_err).__name__}), so its pages and /logs are off")
@@ -1390,9 +1305,10 @@ async def main() -> None:
                         )
                         sys.exit(1)
                     log.warning(f"  ⚠️  Web Server     : Port {port_env} is in use, trying again in {PORT_WAIT_SECONDS}s")
+                    console.retry("Web server", f"port {port_env} is busy, try {attempt + 1} of {PORT_TRIES}")
                     await asyncio.sleep(PORT_WAIT_SECONDS)
             bot.web_running = True
-            log.info(f"  🌐  Web Server     : Running on port {port_env}")
+            console.finish("Web server", f"port {port_env}")
 
             # ── Self keep-alive ───────────────────────────────────────────────
             # A Render free instance spins down after ~15 minutes without inbound
@@ -1429,24 +1345,33 @@ async def main() -> None:
                     f"→ {keepalive_target} (anti spin-down)"
                 )
         except Exception as web_err:
-            log.error(f"  ⚠️   Web Server     : Failed to start: {web_err}")
+            console.finish("Web server", f"Failed to start: {web_err}", logging.ERROR)
+            for part in ("Back", "Front"):
+                console.status(part, "down")
+    else:
+        console.finish("Web server", "off, PORT is not set")
 
     TelemetryState.stage = _startup_stage = "Connecting to Supabase PostgreSQL"
     max_db_attempts = 5
     for attempt in range(1, max_db_attempts + 1):
         try:
-            retry_note = f" (Attempt {attempt}/{max_db_attempts})" if attempt > 1 else ""
-            log.info(f"  🗄️  Database       : Connecting...{retry_note}")
+            if attempt > 1:
+                console.retry("Database", f"attempt {attempt} of {max_db_attempts}")
             await db.setup()
-            log.info("  ✅  Database       : Connected")
+            console.finish("Database")
             break
         except Exception as e:
             if attempt < max_db_attempts:
                 log.warning(f"  ⚠️  Database       : Connection attempt {attempt} failed ({e}) — retrying in 3s...")
                 await asyncio.sleep(3)
             else:
-                log.critical(f"  ❌  Database       : Connection failed after {max_db_attempts} attempts — {e}")
+                console.finish("Database", f"Connection failed after {max_db_attempts} attempts: {e}", logging.CRITICAL)
                 sys.exit(1)
+
+    console.release()  # a slow voice test must not hold back the other results
+    if bot.web_running and getattr(bot, "website_ok", False):
+        from web.backend.app import announce
+        announce(port_env)
 
     # ── External AI & Cloud API Verification ──────────────────────────────────
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -1585,34 +1510,7 @@ async def main() -> None:
         raise ChannelRestrictionError()
 
     TelemetryState.stage = _startup_stage = "Loading Estate Modules"
-    failed = []
-    loaded = []
-
-    for cog_path in COGS:
-        if any(cog_path.split(".")[-1].replace("_", "").lower() in name.lower() for name in bot.cogs):
-            loaded.append(cog_path)
-            continue
-        try:
-            module = importlib.import_module(cog_path)
-            module.setup(bot)
-            loaded.append(cog_path)
-        except discord.ClientException as e:
-            if "already loaded" in str(e):
-                loaded.append(cog_path)
-            else:
-                log.error(f"  ❌  Module Failed  : {cog_path} — {e}")
-                failed.append(cog_path)
-        except Exception as e:
-            log.error(f"  ❌  Module Failed  : {cog_path} — {e}", exc_info=True)
-            failed.append(cog_path)
-
-    bot._failed_cogs = failed
-    bot._loaded_cogs = loaded
-
-    if failed:
-        log.error(f"  ❌  Modules        : {len(failed)} of {len(COGS)} module(s) failed to load: {', '.join(failed)}")
-    else:
-        log.info(f"  🧩  Modules        : All {len(loaded)} loaded")
+    bot._loaded_cogs, bot._failed_cogs = load_cogs(bot)
 
     # Check multi-host failover leadership before connecting to Discord
     TelemetryState.stage = _startup_stage = "Checking Cluster Leader Lock"
@@ -1803,7 +1701,9 @@ async def main() -> None:
                 TelemetryState.stage = f"Connecting to Discord Gateway (attempt #{consecutive_failures + 1})"
                 _startup_stage = TelemetryState.stage
                 attempt_note = f" (attempt {consecutive_failures + 1})" if consecutive_failures else ""
-                log.info(f"  🚀  Discord        : Connecting...{attempt_note}")
+                console.start("Discord")
+                if attempt_note:
+                    console.retry("Discord", attempt_note.strip(" ()"))
                 await bot.start(config.TOKEN)
                 break
             except discord.LoginFailure:
@@ -1905,6 +1805,8 @@ async def main() -> None:
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("  🛑  Estate Shutdown : Graceful shutdown signal received (SIGINT/SIGTERM)")
     finally:
+        console.forget()
+        console.status("Bot", "down")
         log.info("  🛑  Estate Shutdown : Beginning graceful cleanup sequence...")
 
         if bot.stop_requested and bot.web_running:
@@ -1937,7 +1839,9 @@ async def main() -> None:
                 await web_runner.cleanup()
             except Exception:
                 pass
-        render_banner(["THE ARCHITECT HAS SIGNED OFF"])
+        for part in ("Back", "Front"):
+            console.status(part, "down")
+        console.heading("🌙", "FRANKLIN has signed off")
 
 
 if __name__ == "__main__":
