@@ -492,6 +492,121 @@ async def welcome_card(estate):
     print("  log messages about the verification:", [t[:60] for t in texts(estate)])
 
 
+# ── Found by reading the code (Phase 3) ──
+
+@scenario
+async def advice_solved(estate):
+    """The bot opens the help thread, so Discord names the bot as its owner."""
+    from cogs.setups import SetupAdviceSolvedView
+    thread = discord.Thread(guild=estate.guild, state=estate.bot._connection, data=E.thread("help", str(E.CHANNELS[0]["id"]), 11) | {"owner_id": str(BOT)})
+
+    class Pressed:
+        channel, user, said = thread, estate.guild.get_member(MEMBER), []
+
+        class response:
+            async def send_message(text=None, **k):
+                Pressed.said.append(text or "solved")
+    view = SetupAdviceSolvedView()
+    try:
+        await SetupAdviceSolvedView.mark_solved(view, view.children[0], Pressed)
+    except Exception as err:
+        Pressed.said.append(repr(err)[:120])
+    print("  the member who asked presses Mark as Solved:", Pressed.said)
+
+
+@scenario
+async def wishlist_long(estate):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    await save(*[M.GearWishlist(guild_id=GUILD, user_id=MEMBER, item_name="Mechanical keyboard " * 7, product_url="https://shop.example/" + "p" * 120, added_at=now) for _ in range(20)])
+    errors, seen = await estate.command("wishlist", MEMBER)
+    print("  20 items with 140-letter names:", seen, [repr(e)[:150] for e in errors])
+    from cogs.setups import render_wishlist_embed
+    items = await rows(select(M.GearWishlist).limit(1))
+    shown = int(re.search(r"<t:(\d+):R>", render_wishlist_embed(estate.guild.get_member(MEMBER), items).description)[1])
+    print("  an item added now is shown as added", round((datetime.now().timestamp() - shown) / 3600, 1), "hours ago (this PC is at UTC", datetime.now().astimezone().strftime("%z") + ")")
+
+
+@scenario
+async def gear_publish_twice(estate):
+    from cogs.setups import GearPreviewView
+    cog = estate.bot.get_cog("SetupsCog")
+    view = GearPreviewView(cog, {"product_name": "Mouse", "category": "Mouse", "store": "Shop", "url": "https://shop.example/m"})
+    card = estate.discord.message(E.COMMANDS_CHANNEL, {"content": "x", "components": view.to_components()})
+    estate.bot._connection.store_view(view, int(card["id"]))
+    publish, _, cancel = [c["custom_id"] for r in card["components"] for c in r["components"]]
+    await estate.press(card, cancel, MEMBER)
+    for _ in range(2):
+        await estate.press(card, publish, MEMBER)
+    print("  Cancel, then Publish twice: products saved", await count(M.GearProduct))
+
+
+@scenario
+async def long_song(estate):
+    voice = next(v for v in estate.guild.voice_channels)
+    estate.guild._voice_states[OWNER] = discord.VoiceState(data={"session_id": "x", "self_mute": False, "self_deaf": False, "self_stream": False, "self_video": False, "suppress": False, "mute": False, "deaf": False, "requested_to_speak_timestamp": None}, channel=voice)
+    for name in ("music", "play"):
+        errors, seen = await estate.command(name, OWNER, {"song": "la " * 1900}, channel_id=voice.id)
+        print(f"  /{name} with 5700 letters:", seen, [repr(e)[:160] for e in errors])
+
+
+@scenario
+async def trivia_stuck(estate):
+    """The question service answers, but without a question (its answer when asked too often)."""
+    import cogs.trivia as t
+
+    class Reply:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def json(self): return {"response_code": 5, "results": []}
+        def get(self, *a, **k): return self
+    real, t.aiohttp.ClientSession = t.aiohttp.ClientSession, Reply
+    try:
+        for n in (1, 2):
+            errors, seen = await estate.command("trivia play", MEMBER)
+            print(f"  try {n}:", seen, [repr(e)[:80] for e in errors], texts(estate)[-1:])
+    finally:
+        t.aiohttp.ClientSession = real
+    print("  channel still locked:", bool(estate.bot.get_cog("TriviaCog")._active_channels))
+
+
+@scenario
+async def news_lost(estate):
+    cog = estate.bot.get_cog("NewsCog")
+    print("  the 30-minute Minecraft timer is running after on_ready:", cog.news_poll_loop.is_running())
+    raw = next(int(c["id"]) for c in E.CHANNELS if c["type"] == 0)
+    public = [int(c["id"]) for c in E.CHANNELS if c["type"] == 0][1]
+    config.Channels.FREE_LOOT_RAW, config.Channels.FREE_LOOT_PUBLIC = raw, public
+    data = estate.discord.message(raw, {"content": "Free game this week"}, OTHER)
+    message = discord.Message(state=estate.bot._connection, channel=estate.guild.get_channel(raw), data=data)
+    estate.discord.fail = lambda method, path: (500, 0) if method == "POST" and str(public) in path else None
+    print("  Discord fails once, posted:", await cog._process_mirror_message(message))
+    estate.discord.fail = None
+    cog._processing_messages.clear()
+    print("  Discord works again, after a restart, posted:", await cog._process_mirror_message(message))
+
+
+@scenario
+async def video_lost(estate):
+    import cogs.youtube as y
+    cog = estate.bot.get_cog("YouTubeCog")
+    place = next(int(c["id"]) for c in E.CHANNELS if c["type"] == 0)
+
+    async def videos(*a):
+        return [{"yt_videoid": "abcdefghijk", "title": "New", "link": "https://www.youtube.com/watch?v=abcdefghijk", "media_group": {}}]
+
+    async def kind(*a):
+        return "video"
+    cog._fetch_latest_videos, y.detect_video_type = videos, kind
+    estate.discord.fail = lambda method, path: (500, 0) if method == "POST" else None
+    print("  Discord fails once, posted:", await cog._check_and_post(None, "UCx", "Manket", place))
+    estate.discord.fail = None
+    print("  next check, posted:", await cog._check_and_post(None, "UCx", "Manket", place))
+    fresh = type(cog)(estate.bot)
+    fresh._fetch_latest_videos = videos
+    await fresh._seed_feeds()
+    print("  a video published while Franklin was off is marked as posted at start:", await count(M.PublishedNews, M.PublishedNews.article_id == "abcdefghijk") > 0)
+
+
 async def main(names):
     logging.disable(logging.CRITICAL)
     for name in names or SCENARIOS:

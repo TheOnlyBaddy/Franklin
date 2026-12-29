@@ -1,6 +1,14 @@
 # Audit
 
-Work in progress. Phases 1 to 3 only look for problems; nothing is fixed yet.
+Phases 1 to 3 are done. They only look for problems, so nothing is fixed yet.
+
+Phase 3 lists 71 findings: 3 critical, 16 high, 31 medium and 21 low. 63 are confirmed and 8 are suspected.
+
+The three critical ones:
+
+1. **No ban works.** `/ban`, `/tempban` and every automatic ban fail, but the member and the staff are told that the ban happened.
+2. **A raid is only partly stopped.** Raiders who join after the first few are ignored.
+3. **Another server can switch off your raid protection.** 12 people joining any other server Franklin is in is enough.
 
 **How it is tested.** The real bot code, all its cogs and the real py-cord library run against a fake Discord that enforces Discord's own limits, with a temporary SQLite database. The network is blocked except for this PC. `.env`, Discord and the live database were never opened. The harness is in `tests/audit/`.
 
@@ -9,15 +17,15 @@ Work in progress. Phases 1 to 3 only look for problems; nothing is fixed yet.
 
 Every part of the project that can be run, with its test status. Line numbers are those of commit `8cc5a9f`.
 
-`scratch/` is ignored by Git and is not part of the project, so it is not listed. The `!` prefix commands in `bot/cogs/music.py` repeat the slash commands.
+`scratch/` is ignored by Git and is not part of the project, so it is not listed.
 
 | Kind | failed | not testable | tested |
 |---|---|---|---|
-| commands | 50 | 0 | 67 |
-| views | 8 | 5 | 36 |
+| commands | 53 | 0 | 64 |
+| views | 10 | 5 | 34 |
 | modals | 3 | 0 | 2 |
 | listeners | 15 | 3 | 49 |
-| loops | 4 | 2 | 9 |
+| loops | 5 | 2 | 8 |
 | tasks | 4 | 11 | 12 |
 | routes | 0 | 0 | 21 |
 | pages | 1 | 1 | 8 |
@@ -66,7 +74,7 @@ Every part of the project that can be run, with its test status. Line numbers ar
 | `/lockdown` | `bot/cogs/server_tools.py:69` | failed | Text that is too long gives a raw error; one refused channel stops it halfway |
 | `/memberinfo` | `bot/cogs/admin.py:1136` | tested |  |
 | `/modstats` | `bot/cogs/automod.py:394` | tested |  |
-| `/music` | `bot/cogs/music.py:940` | tested | Refusals and panels only; real voice and song search need the internet |
+| `/music` | `bot/cogs/music.py:940` | failed | Text that is too long gives a raw error; real voice and song search need the internet |
 | `/myroles` | `bot/cogs/roles.py:882` | tested |  |
 | `/new` | `bot/cogs/tickets.py:294` | failed | Twice at once opens two tickets |
 | `/news` | `bot/cogs/news.py:829` | tested |  |
@@ -119,7 +127,7 @@ Every part of the project that can be run, with its test status. Line numbers ar
 | `/ticket` | `bot/cogs/tickets.py:299` | failed | Twice at once opens two tickets |
 | `/timeout` | `bot/cogs/moderation.py:634` | failed | Negative or over 28 days: success or DM shown, nothing done; huge number fails |
 | `/topic` | `bot/cogs/interactions.py:166` | tested |  |
-| `/trivia play` | `bot/cogs/trivia.py:30` | tested |  |
+| `/trivia play` | `bot/cogs/trivia.py:30` | failed | Channel stays locked when the question service gives no question |
 | `/trivia score` | `bot/cogs/trivia.py:110` | tested |  |
 | `/tts` | `bot/cogs/tts.py:714` | tested | Refusals and panels only; real voice and song search need the internet |
 | `/unban` | `bot/cogs/moderation.py:1054` | tested |  |
@@ -130,7 +138,7 @@ Every part of the project that can be run, with its test status. Line numbers ar
 | `/verify-stats` | `bot/cogs/verification.py:238` | tested |  |
 | `/warn` | `bot/cogs/moderation.py:431` | failed | Text that is too long gives a raw error; no rank check; auto-ban at 10 strikes fails |
 | `/warnings` | `bot/cogs/moderation.py:530` | tested |  |
-| `/wishlist` | `bot/cogs/setups.py:1501` | tested |  |
+| `/wishlist` | `bot/cogs/setups.py:1501` | failed | A long list fails |
 | `/wordfilter add` | `bot/cogs/wordfilter.py:140` | failed | Text that is too long gives a raw error |
 | `/wordfilter exempt` | `bot/cogs/wordfilter.py:222` | tested |  |
 | `/wordfilter list` | `bot/cogs/wordfilter.py:204` | tested |  |
@@ -179,11 +187,11 @@ Every part of the project that can be run, with its test status. Line numbers ar
 | `SetupActionView` | `bot/cogs/setups.py:374` | Details & Specs | tested |  |
 | `SetupRatingButton` | `bot/cogs/setups.py:505` | made in code | tested |  |
 | `SetupRatingView` | `bot/cogs/setups.py:520` | made in code | tested |  |
-| `SetupAdviceSolvedView` | `bot/cogs/setups.py:529` | Mark as Solved | tested |  |
+| `SetupAdviceSolvedView` | `bot/cogs/setups.py:529` | Mark as Solved | failed | The member who asked is refused |
 | `GearCardActionView` | `bot/cogs/setups.py:588` | Recommend, Want This, Details, Discussion | tested |  |
 | `WishlistRemoveSelect` | `bot/cogs/setups.py:914` | made in code | tested |  |
 | `WishlistRemoveView` | `bot/cogs/setups.py:983` | made in code | tested |  |
-| `GearPreviewView` | `bot/cogs/setups.py:1083` | Publish to Store, Edit Form, Cancel | tested |  |
+| `GearPreviewView` | `bot/cogs/setups.py:1083` | Publish to Store, Edit Form, Cancel | failed | Cancel does not cancel; Publish twice posts twice |
 | `OperationsCenterView` | `bot/cogs/stats.py:253` | 🔄 Refresh, 🎛 Audio, 🛡 Failover, 📊 Details | failed | Dead after a restart until the #bot-status card is refreshed; any member can press Refresh |
 | `OpenTicketButton` | `bot/cogs/tickets.py:147` | Open a Ticket | tested |  |
 | `TicketControlView` | `bot/cogs/tickets.py:161` | Claim Ticket, Close Ticket | tested |  |
@@ -291,7 +299,7 @@ Every part of the project that can be run, with its test status. Line numbers ar
 | `weekly_leaderboard` | `bot/cogs/leveling.py:297` | `tasks.loop(hours=24)` | failed | Posts only if Franklin was started in the 12:00 UTC hour |
 | `census_topic_loop` | `bot/cogs/moderation.py:402` | `tasks.loop(minutes=15)` | tested |  |
 | `deafen_watchdog` | `bot/cogs/music.py:620` | `tasks.loop(seconds=15)` | not testable | Needs a voice connection |
-| `news_poll_loop` | `bot/cogs/news.py:814` | `tasks.loop(minutes=30)` | tested | Its web lookups were blocked in the test |
+| `news_poll_loop` | `bot/cogs/news.py:814` | `tasks.loop(minutes=30)` | failed | Never started |
 | `live_status_updater` | `bot/cogs/stats.py:713` | `tasks.loop(seconds=30)` | tested |  |
 | `expire_squads` | `bot/cogs/utility.py:473` | `tasks.loop(minutes=15)` | tested |  |
 | `voice_xp_loop` | `bot/cogs/xp_events.py:66` | `tasks.loop(minutes=VOICE_XP_INTERVAL)` | failed | Stops for good after one database error; gives no level or role |
@@ -383,7 +391,7 @@ Every part of the project that can be run, with its test status. Line numbers ar
 | `run_local.py` | tested | With a fake login only |
 | `run_local.bat` | tested | Run earlier with a blank token |
 | `bot/database/migrate_db.py` | tested | SQLite to PostgreSQL and back, 143 rows, nothing lost |
-| `bot/utils/command_indexer.py` | failed | Marks 17 staff commands, such as `/timeout`, as open to everyone |
+| `bot/utils/command_indexer.py` | failed | Marks 18 staff commands, such as `/timeout`, as open to everyone |
 | `bot/utils/reboot_cleaner.py` | failed | Never ends when Discord refuses to delete a message |
 
 ## Phase 2: test results
@@ -399,7 +407,7 @@ All 12 test files passed: `test_full_start` (9 tests), `test_stop` (9), `test_mu
 | Commands | `tests/audit/commands.py` | All 117 commands in 11 ways each: valid, only required options, no role, the Lawyer, the owner, very long text, odd values, blank, Discord refusing (403), Discord failing (500) and database down. About 1,290 runs on SQLite and again on PostgreSQL |
 | Buttons, menus and forms | `tests/audit/buttons.py` | 115 presses of 44 controls, as staff, as another member, and with Discord or the database down |
 | Listeners and timers | `tests/audit/events.py` | Every cog listener and timer in 4 ways, on SQLite and PostgreSQL |
-| Situations | `tests/audit/scenarios.py` | 23 situations, such as a raid, the strike ladder, a restart, tickets, birthdays and rerolls |
+| Situations | `tests/audit/scenarios.py` | 30 situations, such as a raid, the strike ladder, a restart, tickets, birthdays and rerolls |
 | Two hosts | `tests/audit/hosts.py` | Start, standby, takeover, return, `/stop` and wrong clocks, on PostgreSQL |
 | `main.py` | `tests/audit/main_py.py` | Its own events, every error reply, and the channel rules for all 117 commands in 11 channels |
 | Scripts | `tests/audit/scripts.py` | The channel cleaner, the command index and the database copier |
@@ -425,3 +433,122 @@ All 12 test files passed: `test_full_start` (9 tests), `test_stop` (9), `test_mu
 - **The live database:** never opened, so problems in its existing data are unknown.
 
 The failures are marked in the tables above and explained in Phase 3.
+
+## Phase 3: findings
+
+Nothing here is fixed yet. **Confirmed** means a test or tool showed it, or the line itself leaves no doubt. **Suspected** means it was only seen while reading.
+
+Run a test with `python -m <name>`, for example `python -m tests.audit.scenarios raid`.
+
+### Critical
+
+| No. | Where | What goes wrong | How to reproduce | Status |
+|---|---|---|---|---|
+| F01 | bot/cogs/moderation.py:353, 1008, 1672; server_tools.py:304, 374 | **No ban works.** `/ban`, `/tempban`, the ban at strike 10, the raid ban and the new-account ban all fail, because the installed py-cord (2.8.1, the version `requirements.txt` asks for) no longer accepts `delete_message_days`. The member has already been told they are banned, and raid reports say "Enforced BAN" | `tests.audit.scenarios raid strikes` | Confirmed |
+| F02 | bot/cogs/server_tools.py:335-374 | **A raid is only partly stopped.** After the first raiders trigger the lockdown, later ones are ignored: with KICK, 5 of 12 were removed | `tests.audit.scenarios raid_kick` | Confirmed |
+| F03 | bot/cogs/server_tools.py:37, 335-353 | **Another server can switch off raid protection.** 12 people joining any other server Franklin is in sets the same lockdown flag, and your server is then unprotected until `/unlockdown` or a restart | `tests.audit.scenarios other_server` | Confirmed |
+
+### High
+
+| No. | Where | What goes wrong | How to reproduce | Status |
+|---|---|---|---|---|
+| F04 | bot/utils/reboot_cleaner.py:65 | **`/reset` can run for ever.** If Discord refuses to delete a message, the cleaning loop never ends and keeps sending requests | `tests.audit.scripts` (channel cleaner) | Confirmed |
+| F05 | bot/cogs/admin.py:1737, 1766 | `/elevate` always fails when there is more than one Godfather: `time` is never imported | `tests.audit.commands` | Confirmed |
+| F06 | bot/cogs/utility.py:508 | `/suggest` always fails: `CHANNEL_SUGGESTIONS` doesn't exist | `tests.audit.commands` | Confirmed |
+| F07 | bot/cogs/welcome.py:133, 215, 264 | The welcome card's "My Status" and "Explore Estate" buttons always fail: `datetime` is never imported | `tests.audit.scenarios buttons_after_restart` | Confirmed |
+| F08 | bot/cogs/xp_events.py:66-108 | One database error stops voice XP for good, until Franklin restarts | `tests.audit.scenarios timers_survive` | Confirmed |
+| F09 | bot/cogs/birthday.py:31-82 | One failed post or database error stops birthday messages for good, and the other birthdays that day are lost | `tests.audit.scenarios birthdays` | Confirmed |
+| F10 | bot/cogs/utility.py:666-679; announcements.py:92-116 | Reminders and scheduled announcements are only kept in memory. After a restart they never arrive | `tests.audit.scenarios after_restart` | Confirmed |
+| F11 | bot/cogs/leveling.py:296-301 | The weekly leaderboard only posts if Franklin was started between 12:00 and 12:59 UTC | `tests.audit.scenarios weekly` | Confirmed |
+| F12 | bot/cogs/xp_events.py:118-127 | XP decay only runs if Franklin was started between 03:00 and 03:59 UTC | `tests.audit.scenarios weekly` | Confirmed |
+| F13 | bot/cogs/automod.py:29, 280 | The zalgo filter deletes normal messages: keycap, family, burning-heart and rainbow-flag emoji, and some Hindi and Persian text | `tests.audit.scenarios zalgo` | Confirmed |
+| F14 | bot/cogs/channel_guard.py:12-24 | Any message that starts with `-`, such as a list, is deleted outside the Pokémon channel | `tests.audit.scenarios zalgo` | Confirmed |
+| F15 | bot/cogs/server_tools.py:137 | `/unlockdown` lets members write in channels that were read-only before `/lockdown` | `tests.audit.scenarios unlockdown` | Confirmed |
+| F16 | bot/cogs/moderation.py:431-470; admin.py:1105; moderation.py:1617 | A Soldier can `/warn` and `/setnick` the Godfather. `/tempban` has no rank or self check at all | `tests.audit.scenarios rank_order` | Confirmed |
+| F17 | bot/cogs/news.py:889-893 | A mirrored news post is marked as done before it is sent. If Discord fails once, it is never posted | `tests.audit.scenarios news_lost` | Confirmed |
+| F18 | bot/cogs/youtube.py:1427-1447 | The same for a creator's new video: it is remembered as posted before it is sent, so one failure loses it | `tests.audit.scenarios video_lost` | Confirmed |
+| F19 | bot/database/failover.py:100-165 | Two hosts that start at the same moment both become active for about 5 seconds, in 30 of 30 tries, so commands can be answered twice | `tests.audit.hosts` | Confirmed |
+
+### Medium
+
+| No. | Where | What goes wrong | How to reproduce | Status |
+|---|---|---|---|---|
+| F20 | bot/cogs/moderation.py:335-353 | `warn_escalation_enabled = False` does nothing: warnings still time out, kick and ban | `tests.audit.scenarios escalation_switch` | Confirmed |
+| F21 | bot/cogs/automod.py:454-475 | `/shadowmute` refuses the Lawyer, because the code looks for a role called "Lawyer" and the role is called "The Lawyer" | `tests.audit.scenarios rank_order` | Confirmed |
+| F22 | bot/cogs/leveling.py:330-350, 395; moderation.py:1765-1833 | One burst of spam gives two warnings, so the strike ladder goes up twice as fast | `tests.audit.scenarios spam` | Confirmed |
+| F23 | bot/cogs/xp_events.py:77-108 | Voice XP never changes the level or gives a rank role: 5,000 XP is saved as level 0 until the member writes a message | `tests.audit.scenarios voice_level` | Confirmed |
+| F24 | bot/cogs/trivia.py:40-55 | If the question service answers without a question, `/trivia play` fails and that channel stays locked until a restart | `tests.audit.scenarios trivia_stuck` | Confirmed |
+| F25 | bot/cogs/setups.py:546 | The member who asked for setup advice can't mark it as solved, only staff can: the check looks at who opened the thread, and that is always Franklin | `tests.audit.scenarios advice_solved` | Confirmed |
+| F26 | bot/cogs/setups.py:890-911 | `/wishlist` fails when the list is long (20 items with long names and links) | `tests.audit.scenarios wishlist_long` | Confirmed |
+| F27 | bot/cogs/setups.py:1083-1186 | In the `/gear` preview, Cancel doesn't cancel, and pressing Publish twice posts the product twice | `tests.audit.scenarios gear_publish_twice` | Confirmed |
+| F28 | bot/cogs/music.py:390-396 | `/music` with a very long song text fails instead of saying that it is too long. `/play` in `radio/manager.py` has the same line, but wasn't reached in the test | `tests.audit.scenarios long_song` | Confirmed |
+| F29 | bot/cogs/setups.py:900; cases.py:177, 189, 200; tickets.py:117, 220; utils/embeds.py:231 | Dates are shown wrong by the host's time zone: 5.5 hours on a host set to Indian time. Correct on a host set to UTC | `tests.audit.scenarios wishlist_long` | Confirmed |
+| F30 | bot/cogs/channel_guide.py:46-49 | `/guide-post` without options always fails: `YouTube` is never imported | `tests.audit.commands` | Confirmed |
+| F31 | bot/cogs/moderation.py:739, 1672; utility.py:608; announcements.py:92 | Odd times are accepted: `-5m` fires at once, `/timeout -1h` says it worked but does nothing, `/timeout 40d` tells the member and then fails, and huge numbers fail | `tests.audit.scenarios negative_times` | Confirmed |
+| F32 | about 25 commands, for example fun.py:76, utility.py:577, 746, 775, moderation.py:317, 890, admin.py:996, 1114 | Text longer than Discord allows fails with "Something Went Wrong" instead of a clear message. Full list below the tables | `tests.audit.commands` | Confirmed |
+| F33 | bot/cogs/youtube.py:1506, 1644, 1698 | `/spotlight add` accepts a name that is too long and saves it first. `/spotlight list` and `check` then fail for everyone until a restart | `tests.audit.commands` | Confirmed |
+| F34 | bot/cogs/leveling.py:937, 1056 | `/xp give` and `/xp globalmultiplier` fail with a huge number | `tests.audit.commands` (PostgreSQL) | Confirmed |
+| F35 | bot/cogs/starboard.py:32, 75-107 | The starboard only remembers its posts in memory, so a star after a restart posts the message again. The database table for it is never used | `tests.audit.scenarios starboard` | Confirmed |
+| F36 | bot/cogs/tickets.py:60-160 | Pressing the ticket button twice quickly opens two tickets | `tests.audit.scenarios tickets` | Confirmed |
+| F37 | bot/cogs/tickets.py:186-240 | If the transcript can't be posted, the ticket can't be closed | `tests.audit.scenarios ticket_log_fails` | Confirmed |
+| F38 | bot/cogs/tickets.py:169, 189 | The server owner can't claim or close tickets without a staff role | `tests.audit.scenarios tickets` | Confirmed |
+| F39 | bot/cogs/giveaway.py:1140 | A reroll can pick the person who just won (6 of 19 times) | `tests.audit.scenarios reroll` | Confirmed |
+| F40 | bot/cogs/giveaway.py:1000-1030; stats.py:640 | "Reroll Winner" and the buttons on old Operations Center cards stop answering after a restart | `tests.audit.scenarios buttons_after_restart` | Confirmed |
+| F41 | bot/cogs/birthday.py:39 | A 29 February birthday is only announced in leap years, and `/birthday next` always starts from January | `tests.audit.scenarios birthdays` | Confirmed |
+| F42 | bot/cogs/tts.py:802, 860 | Moving Franklin's reading voice to another channel leaves two reading tasks running | `tests.audit.scenarios two_tts_workers` | Confirmed |
+| F43 | bot/cogs/wordfilter.py on_ready | If the database is down at start, the word filter stays empty until a restart | `tests.audit.events` | Confirmed |
+| F44 | about 20 commands and 12 listeners | A refusal by Discord (403), a Discord failure (500) or a database error isn't handled where it happens. Commands show "Something Went Wrong"; listeners drop the event. Full list below the tables | `tests.audit.commands`, `tests.audit.events` | Confirmed |
+| F45 | bot/cogs/setups.py `_scrape_product_metadata`; radio/audio.py | Members can make the host open any web address through `/gear`, #setup-shopping-list or a song link, including addresses inside the host's own network, and `/gear` shows the page title back | Reading. Not tried | Suspected |
+| F46 | bot/cogs/setups.py:1650-1700 | If the discussion thread can't be made for a setup post, the member's message is deleted anyway and the photo is lost | Reading | Suspected |
+| F47 | bot/cogs/music.py:952, 1108 | The log contains the text members type into `/music` and the start of some messages, against your rule never to log message contents. The same listener deletes messages of any bot named like "hydra", "groovy" or "pancake" | Reading; the log line is `log.info(f"... {song}")` | Confirmed |
+| F48 | bot/database/failover.py:77-165 | If one host's clock is 20 seconds ahead, the backup takes over from a healthy main host (10 seconds is fine) | `tests.audit.hosts` | Confirmed |
+| F49 | bot/cogs/setups.py, giveaway.py:808, news.py:371, tts.py, admin.py:868 | Some replies show the raw error text to the person, for example "Failed to launch giveaway: ..." | `tests.audit.buttons` | Confirmed |
+| F50 | requirements.txt and the installed packages | `pip-audit` lists 65 known security problems in 5 packages: Pillow 12.3.0 (43), aiohttp 3.14.3 (17), certifi (2), python-dotenv 1.0.0 (2) and multidict (1). SQLAlchemy is 2.0.25 on this PC, but `requirements.txt` asks for at least 2.0.36. HomeDroid may have other versions | `pip-audit` | Confirmed |
+
+### Low
+
+| No. | Where | What goes wrong | How to reproduce | Status |
+|---|---|---|---|---|
+| F51 | bot/cogs/news.py:809-818 | The 30-minute Minecraft news timer is never started. News still arrives if the raw Minecraft channel is set up | `tests.audit.scenarios news_lost` | Confirmed |
+| F52 | bot/cogs/news.py:908 | If a news attachment can't be read, the error message itself fails (`att.name` doesn't exist) and the post is lost | Reading, and checked in py-cord | Confirmed |
+| F53 | bot/cogs/youtube.py:273, 429 | The main live-stream check never works, because `json` is never imported and the error is hidden. The simpler fallback is always used | `ruff` (F821) | Confirmed |
+| F54 | bot/cogs/youtube.py:800-835 | The newest video published while Franklin was off is marked as posted at start, so it is never announced | `tests.audit.scenarios video_lost` | Confirmed |
+| F55 | bot/cogs/admin.py:1522, 1532, 1634 | After choosing a host in `/start` or `/stop`, the Cancel button stays visible but no longer answers | `tests.audit.buttons` | Confirmed |
+| F56 | bot/cogs/moderation.py `/purge` | `/purge 0` deletes 1 message | `tests.audit.scenarios negative_times` | Confirmed |
+| F57 | bot/cogs/automod.py:531 | `/unshadowmute` has no role check in the code. Only Discord's command permissions protect it | `tests.audit.commands` | Confirmed |
+| F58 | bot/cogs/stats.py `/botinfo` | Any member can press Refresh on the Operations Center | `tests.audit.buttons` | Confirmed |
+| F59 | bot/utils/command_indexer.py | The saved command list marks 18 staff commands as open to everyone. Nothing reads that list | `tests.audit.scripts` | Confirmed |
+| F60 | bot/database/migrate_db.py | The database copier empties the destination without asking, and says "complete" when a source table is missing | `tests.audit.scripts` | Confirmed |
+| F61 | web/frontend/js/public.js:160 | An impossibly large squad size breaks the squad panel. Franklin always sends 4 | `tests/audit/browser.mjs` | Confirmed |
+| F62 | web/frontend/css/style.css | On phones, very wide 32-letter names make the XP table header tall, and a few links are under 24 px high | `tests/audit/browser.mjs` | Confirmed |
+| F63 | bot/utils/cards.py:213; festivals.py:236; tts.py:403, 438, 443; main.py:1171 | Drawing the level-up card and some file access block Franklin for a moment | `ruff` (ASYNC230) and reading | Confirmed |
+| F64 | bot/main.py:744, 1240; moderation.py:1474 | Background tasks are started without keeping a reference, so Python may drop them early | `ruff` (RUF006) | Suspected |
+| F65 | bot/cogs/logging.py `_check_boost` | A booster picture that isn't a web address stops the boost message | `tests.audit.events` | Suspected |
+| F66 | bot/radio/manager.py; music.py `_get_target_station` | A voice channel whose name is only an emoji may be matched to the first radio station | Reading | Suspected |
+| F67 | bot/radio/manager.py `_player_worker` | An unexpected error ends a radio station until the next reconnect | Reading | Suspected |
+| F68 | bot/cogs/cases.py:164; admin.py:1175; stats.py:548; verification.py:117; embeds.py:149 | These fail if Discord doesn't send a member's join date | Reading | Suspected |
+| F69 | bot/cogs/moderation.py, on_member_ban and on_member_remove | A ban made by hand in Discord may be recorded twice | Reading | Suspected |
+| F70 | bot/cogs/tickets.py:201 | A ticket's transcript only holds its first 200 messages | Reading | Confirmed |
+| F71 | admin.py:393; 7 unused functions and classes | Dead code: `update_view` is defined twice, and `vulture` found seven unused parts, such as `ChannelDirectoryView` | `ruff` (F811), `vulture` | Confirmed |
+
+### Full lists
+
+**Text that is too long** (each fails with Discord's error 400): `/8ball`, `/afk`, `/dm`, `/embed` (also a picture that isn't a web address), `/festival_preview`, `/heist`, `/kick`, `/lock`, `/lockdown`, `/poll`, `/qna`, `/report`, `/setnick`, `/shadowmute`, `/spotlight add`, `/spotlight remove`, `/stage`, `/unlock`, `/untimeout`, `/warn`, `/wordfilter add`, `/wordfilter remove`. For `/note add` and `/celebrate_festival` the post is lost and only the log says so.
+
+**Refused by Discord (403), not handled:** `/ban`, `/tempban`, `/lockdown`, `/unlockdown`, `/poll`, `/report`, `/slowsuggest`, `/shadowmute`, `/suggest`, `/elevate`, `/spotlight list`, `/spotlight check`.
+
+**Listeners that drop the event** when Discord fails or refuses: welcome.py:304, leveling.py:462 and 489, moderation.py:343, 353 and 1277, logging.py:123, 378 and 428, verification.py:227, cases.py:226, starboard.py:57, setups.py:1694. With the database down: leveling, anti-spam, automod, server tools and the word filter.
+
+### Scanner results
+
+| Tool | Result |
+|---|---|
+| `python -m compileall` | No errors |
+| `ruff` | 679 notes. Real problems: 12 undefined names (all listed above). The rest is mostly broad `except Exception` (344), silent `pass` (101), `utcnow` (64) and unused imports (68) |
+| `pyflakes` | The same undefined names |
+| `bandit` | 0 high, 6 medium, 122 low. The 6 are checked: fixed SQL text, fixed web addresses, and the host needing to listen on all addresses |
+| `pip-audit` | 65 known problems in 5 packages (see the findings) |
+| `vulture` | 7 unused functions and classes that are certain |
+| `eslint` | 1 unused variable (`duration` in staff.js:6) |
+
+No unawaited coroutine was found. No member text is ever put into SQL directly; only fixed table names are.
