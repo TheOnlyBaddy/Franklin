@@ -28,7 +28,7 @@ import re
 
 # Check for optional cookies.txt in project root for authenticated scraping
 # Check for optional cookies in environment or cookies.txt in project root
-COOKIES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cookies.txt")
+COOKIES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cookies.txt")
 raw_cookies = os.getenv("YOUTUBE_COOKIES") or os.getenv("COOKIES_TXT")
 if raw_cookies:
     try:

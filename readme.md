@@ -373,52 +373,28 @@ XP Formula: `100 × level^1.5` per level threshold
 
 ```
 architect-bot/
-├── main.py                  # Entry point (handles global check & is_done error dispatcher)
-├── config.py                # Central configuration (Single Source of Truth config tokens)
+├── main.py                  # Launcher: the host runs `python main.py`, which starts bot/main.py
+├── requirements.txt         # Dependencies
 ├── .env                     # Secrets (never commit)
 ├── .env.example             # Template
-├── requirements.txt         # Dependencies
-├── README.md                # User manual
+├── readme.md                # User manual
 ├── aboutme.md               # System architectural blueprints
 ├── testing.md               # step-by-step feature testing guide
-├── venv/                    # Virtual Environment
+├── tests/                   # Run one with: python -m tests.test_records
 │
-├── cogs/                    # Feature modules (26 cogs)
-│   ├── welcome.py
-│   ├── verification.py
-│   ├── leveling.py
-│   ├── roles.py
-│   ├── moderation.py
-│   ├── cases.py
-│   ├── logging.py
-│   ├── admin.py
-│   ├── tickets.py
-│   ├── utility.py
-│   ├── announcements.py
-│   ├── birthday.py
-│   ├── fun.py
-│   ├── interactions.py
-│   ├── trivia.py
-│   ├── giveaway.py
-│   ├── xp_events.py
-│   ├── streaks.py
-│   ├── starboard.py
-│   ├── wordfilter.py
-│   ├── stats.py
-│   ├── server_tools.py
-│   ├── afk.py
-│   ├── youtube.py
-│   └── news.py              # Multiverse game news polling loops & updates mirroring
+├── bot/
+│   ├── main.py              # The bot (global check, error dispatcher, web server)
+│   ├── config.py            # Central configuration (Single Source of Truth config tokens)
+│   ├── cogs/                # Feature modules, listed in COGS in bot/main.py
+│   ├── database/            # Connection pool, tables, failover, migrator
+│   ├── radio/               # Music bots and audio
+│   ├── utils/               # Embeds, permission checks, level cards
+│   └── assets/              # Festival banners and fonts
 │
-├── database/
-│   ├── db.py                # Async connection pool
-│   ├── models.py            # SQLAlchemy table definitions
-│   └── __init__.py
-│
-└── utils/
-    ├── embeds.py            # Branded embed builders
-    ├── checks.py            # Custom Check restriction classes (is_staff, is_godfather...)
-    └── __init__.py
+└── web/
+    ├── backend/             # Website routes, Discord sign-in and data, served by the bot
+    │   └── pages/staff.html # Only sent after a sign-in check
+    └── frontend/            # Public pages. Vercel's Root Directory; its settings are in vercel.json
 ```
 
 ---

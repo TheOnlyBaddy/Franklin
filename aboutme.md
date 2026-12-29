@@ -46,7 +46,7 @@ The Architect Bot is modularly structured into **26 Cogs (Feature Modules)**, a 
 
 ---
 
-### 2. Multi-Host Automated Failover Cluster (`database/failover.py`)
+### 2. Multi-Host Automated Failover Cluster (`bot/database/failover.py`)
 To guarantee 99.9% uptime without running into cloud free-tier runtime limits or Discord duplicate bot crashes:
 - **Failover Hierarchy:**
   - `render-1` (Priority 1 — Primary Leader / Secondary Account)
@@ -57,7 +57,7 @@ To guarantee 99.9% uptime without running into cloud free-tier runtime limits or
 
 ---
 
-### 3. GTA V 24/7 Radio Station Music Engine (`radio/manager.py` & `radio/audio.py`)
+### 3. GTA V 24/7 Radio Station Music Engine (`bot/radio/manager.py` & `bot/radio/audio.py`)
 A dedicated multi-bot audio engine operating concurrently alongside Franklin:
 - **3 Dedicated Radio Station Bots:**
   - 📻 **Radio Los Santos** (`106.1 FM` · Big Boy · Modern Hip-Hop & Rap) ➡️ Locked to VC `1503441915096469715`
@@ -109,9 +109,9 @@ We implemented a robust, **non-blocking exception-based permission architecture*
    - Instead of clunky name checks, checking uses exact server **Role IDs** loaded from `.env` dynamically.
    - Automatically grants bypasses to anyone possessing the server's **Administrator** permission, allowing the server owner and lead developers unrestricted access to testing and deployment.
 3. **Safe Ephemeral Response Dispatcher:**
-   - The global error handler `on_application_command_error` in `main.py` intercepts these custom exceptions.
+   - The global error handler `on_application_command_error` in `bot/main.py` intercepts these custom exceptions.
    - It routes responses using Pycord's `is_done()` check state. If a command is deferred or already responded to, it uses `followup.send()`, otherwise `respond()`, ensuring **zero double-response conflicts** and completely resolving "Interaction expired or not found / The application did not respond" crashes!
 4. **Fail-Safe Global Channel Checks:**
    - Checks (`global_channel_check`) are fully guarded against `AttributeError` for partially loaded member caches or thread/DM channel objects, ensuring flawless command execution.
 5. **Code Hygiene & Redundancy Prevention:**
-   - Removed duplicate registrations for `/channelxp` and `/channelxplist` inside the global `setup()` block of `cogs/xp_events.py` to prevent Pycord slash command conflict warnings.
+   - Removed duplicate registrations for `/channelxp` and `/channelxplist` inside the global `setup()` block of `bot/cogs/xp_events.py` to prevent Pycord slash command conflict warnings.

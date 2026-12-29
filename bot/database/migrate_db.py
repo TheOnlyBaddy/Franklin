@@ -5,7 +5,7 @@
 #    SQLite -> PostgreSQL            (for a full VPS later)
 #
 #  Usage:
-#    python -m database.migrate_db \
+#    PYTHONPATH=bot python -m database.migrate_db \
 #      --from "postgresql+asyncpg://..." \
 #      --to   "sqlite+aiosqlite:///architect_bot.db"
 # ============================================================

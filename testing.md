@@ -87,7 +87,7 @@ Before beginning, ensure the bot compiles with zero errors and shows this startu
 **Commands Tested:** `/rank`, `/leaderboard`, `/stats`, `/xp give`, `/xp setlevel`, `/xp reset`, `/test-weekly-leaderboard`
 
 > [!TIP]
-> Set `XP_COOLDOWN = 0` in `cogs/leveling.py` temporarily for fast manual testing of message XP generation.
+> Set `XP_COOLDOWN = 0` in `bot/cogs/leveling.py` temporarily for fast manual testing of message XP generation.
 
 1. **XP Generation:**
    * Send several messages in chat.

@@ -25,7 +25,7 @@ from database.models import (
     ServerPoll, ServerSuggestion, SetupPost, SquadRequestData, StaffNote, TempBanRecord, TicketRecord, UserStreak,
     VerifiedMember, Warning,
 )
-from web_server.auth import error
+from web.backend.auth import error
 
 log = logging.getLogger("architect")
 

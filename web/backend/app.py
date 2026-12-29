@@ -4,12 +4,13 @@ from pathlib import Path
 
 from aiohttp import web
 
-from web_server.auth import NOT_STAFF, SIGNED_OUT, UNAVAILABLE, Auth, error, rank_of, read_settings, redirect
-from web_server.data import SiteData
+from web.backend.auth import NOT_STAFF, SIGNED_OUT, UNAVAILABLE, Auth, error, rank_of, read_settings, redirect
+from web.backend.data import SiteData
 
 log = logging.getLogger("architect")
 
-WEB = Path(__file__).resolve().parent.parent / "web"
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+PAGES = Path(__file__).resolve().parent / "pages"  # only sent after a sign-in check
 MONITOR_PATHS = {"/", "/health", "/ping"}  # uptime monitors use these, so they are left alone
 
 # Set here because the Windows registry can give Python the wrong type for .js.
@@ -68,7 +69,7 @@ def _send(file: Path):
 
 
 def _files(folder: str) -> dict[str, Path]:
-    return {file.name: file for file in (WEB / folder).iterdir() if file.is_file() and file.suffix in CONTENT_TYPES}
+    return {file.name: file for file in (FRONTEND / folder).iterdir() if file.is_file() and file.suffix in CONTENT_TYPES}
 
 
 def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
@@ -89,7 +90,7 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
     async def staff_page(request: web.Request) -> web.StreamResponse:
         problem, _ = await auth.check(request)
         if problem is None:
-            return await _send(WEB / "staff.html")(request)
+            return await _send(PAGES / "staff.html")(request)
         response = redirect("/signin" if problem == SIGNED_OUT else f"/signin?error={problem}")
         if problem == NOT_STAFF:
             auth.end_session(response)
@@ -103,9 +104,9 @@ def register(app: web.Application, bot, get_proxy, logs_handler) -> None:
         return error("logs-unavailable", 500) if response.status >= 500 else response
 
     # Every public file gets its own route, so no part of an address is ever used as a file path.
-    get("/about", _send(WEB / "about.html"))
-    get("/signin", _send(WEB / "signin.html"))
-    get("/commands.json", _send(WEB / "commands.json"))
+    get("/about", _send(FRONTEND / "about.html"))
+    get("/signin", _send(FRONTEND / "signin.html"))
+    get("/commands.json", _send(FRONTEND / "commands.json"))
     for folder in ("css", "js", "assets"):
         for name, file in _files(folder).items():
             get(f"/{folder}/{name}", _send(file))

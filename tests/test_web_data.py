@@ -29,7 +29,7 @@ from database.models import (
     VerifiedMember, Warning,
 )
 from radio import manager
-from web_server import data
+from web.backend import data
 
 SAMPLES = Path(__file__).parent / "sample_data"
 SECTIONS = ("overview", "moderation", "members", "community", "franklin")

@@ -28,7 +28,8 @@ GOOGLE_CALENDAR_INDIAN_HOLIDAYS_URL = (
     "https://calendar.google.com/calendar/ical/en.indian%23holiday%40group.v.calendar.google.com/public/basic.ics"
 )
 
-FESTIVAL_MEMORY_FILE = os.path.join("assets", "festivals", "memory.json")
+FESTIVAL_DIR = os.path.join("bot", "assets", "festivals")  # from the repo root, like the paths saved in memory.json
+FESTIVAL_MEMORY_FILE = os.path.join(FESTIVAL_DIR, "memory.json")
 
 
 def get_festival_canonical_key(festival_name: str) -> str:
@@ -149,8 +150,8 @@ def save_festival_memory(
 
 
 def _find_local_festival_asset(festival_name: str) -> str | None:
-    """Finds an existing local asset in assets/festivals matching keywords, if available."""
-    assets_dir = os.path.join("assets", "festivals")
+    """Finds an existing local asset in bot/assets/festivals matching keywords, if available."""
+    assets_dir = FESTIVAL_DIR
     if not os.path.exists(assets_dir):
         return None
 
@@ -169,14 +170,14 @@ def _find_local_festival_asset(festival_name: str) -> str | None:
 async def generate_festival_banner_with_gemini(festival_name: str, force_regenerate: bool = False) -> str | None:
     """
     Dynamically generates a luxury, authentic festive banner image using Google's Gemini Image Generation API.
-    Saves and caches the generated image to assets/festivals/{slug}.jpg.
+    Saves and caches the generated image to bot/assets/festivals/{slug}.jpg.
     If the API limit is exceeded (e.g. Free Tier limit 0), it retrieves the prior banner from Estate Memory.
     """
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
     canonical_key = get_festival_canonical_key(festival_name)
-    os.makedirs(os.path.join("assets", "festivals"), exist_ok=True)
-    cache_path = os.path.join("assets", "festivals", f"{canonical_key}.jpg")
+    os.makedirs(FESTIVAL_DIR, exist_ok=True)
+    cache_path = os.path.join(FESTIVAL_DIR, f"{canonical_key}.jpg")
 
     # If cached file exists and we're not forcing re-generation, use it
     if not force_regenerate and os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:

@@ -27,7 +27,7 @@ import radio.manager
 from cogs import admin, music
 from database import db, failover
 from database.models import BotLeaderLock, HostTelemetry
-from web_server import data
+from web.backend import data
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -216,7 +216,7 @@ def stop_then(send_signal):
         cog_loop.start()
         scope = {"asyncio": asyncio, "ticks": ticks}
         source = "async def worker():\n while True:\n  ticks.append(1)\n  await asyncio.sleep(0.05)"
-        exec(compile(source, str(ROOT / "cogs" / "music.py"), "exec"), scope)
+        exec(compile(source, str(ROOT / "bot" / "cogs" / "music.py"), "exec"), scope)
         worker = asyncio.create_task(scope["worker"]())
 
         assert (await host.get("/api/public")).json["franklin"]["online"] is True  # this answer is now kept

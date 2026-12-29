@@ -2,12 +2,14 @@
 import ast
 import asyncio
 import io
+import json
 import logging
 import os
 import tempfile
 import textwrap
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -21,7 +23,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 import config  # noqa: E402
 from database import db  # noqa: E402
-from web_server import app as website, auth  # noqa: E402
+from web.backend import app as website, auth  # noqa: E402
 
 GUILD, BOSS_ROLE, MEMBER_ROLE = 900, 11, 12
 MIRA, PLAIN, STRANGER, OWNER, ADMIN = 1001, 1002, 1003, 1004, 1005
@@ -32,7 +34,7 @@ SECRETS = {
 }
 SETTINGS = {"DASHBOARD_BASE_URL": BASE, "DASHBOARD_CLIENT_ID": "42", **SECRETS}
 TOKEN, CODE = "fake-access-token-value", "fake-code-value"
-ROOT = website.WEB.parent
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def role(role_id, name, position):
@@ -131,7 +133,7 @@ class FakeDiscord:
 
 
 class Site:
-    """The real server block from main.py, a fake bot and a fake Discord."""
+    """The real server block from bot/main.py, a fake bot and a fake Discord."""
 
     def __init__(self, env=SETTINGS, **bot_state):
         self.env, self.bot, self.discord = env, FakeBot(), FakeDiscord()
@@ -182,8 +184,8 @@ class Site:
 
 
 async def main_py_app(bot, broken=False):
-    """Run the lines of main.py that build the web server, without starting the bot."""
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    """Run the lines of bot/main.py that build the web server, without starting the bot."""
+    source = (ROOT / "bot" / "main.py").read_text(encoding="utf-8")
     block = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.If) and ast.unparse(n.test) == "port_env")
     lines = []
     for statement in block.body[0].body:
@@ -195,7 +197,7 @@ async def main_py_app(bot, broken=False):
         "log": logging.getLogger("architect"), "TelemetryState": SimpleNamespace(stage="Testing", last_error="Boom: private detail"),
     }
     exec("async def build():\n" + textwrap.indent("\n".join(lines), "    ") + "\n    return app", scope)
-    with patch.object(website, "WEB", ROOT / "no-such-folder") if broken else patch.object(website, "WEB", website.WEB):
+    with patch.object(website, "FRONTEND", ROOT / "no-such-folder" if broken else website.FRONTEND):
         return await scope["build"]()
 
 
@@ -537,13 +539,23 @@ async def test_paths():
         paths = [f"/{folder}/{up}{name}" for folder in ("assets", "css", "js", "data")
                  for up in ("../../", "..%2f..%2f", "%2e%2e/%2e%2e/", "..\\..\\", "..%5c..%5c", "....//....//")
                  for name in (".env.example", ".env", "main.py")]
-        paths += ["/web/staff.html", "/staff.html", "/main.py", "/.env", "/assets/", "/assets", "/css/", "/js/", "/data/", "/data",
+        paths += ["/web/backend/pages/staff.html", "/backend/pages/staff.html", "/pages/staff.html", "/vercel.json", "/staff.html", "/main.py", "/.env", "/assets/", "/assets", "/css/", "/js/", "/data/", "/data",
                   "/data/public.json/../moderation.json", "/data/PUBLIC.JSON", "//staff", "/C:/Windows/win.ini"]
         for path in paths:
             answer = await raw_get(site, path)
             assert answer.split(b" ", 2)[1] in (b"400", b"401", b"404"), (path, answer[:80])
             assert b"DISCORD_TOKEN" not in answer and b"import" not in answer and b"turbo_tara" not in answer, path
         assert b" 200 " in (await raw_get(site, "/about"))[:20]
+
+
+async def test_vercel():
+    """Vercel sends the public files itself, so it needs the same headers and must pass /staff on to the bot."""
+    settings = json.loads((website.FRONTEND / "vercel.json").read_text(encoding="utf-8"))
+    assert {h["key"]: h["value"] for h in settings["headers"][0]["headers"]} == website.SECURITY_HEADERS
+    passed_on = {rule["source"]: urlsplit(rule["destination"]) for rule in settings["rewrites"]}
+    assert set(passed_on) == {"/api/:path*", "/staff", "/staff/:path*", "/logs", "/ping", "/health"}
+    assert all(source == to.path for source, to in passed_on.items()) and len({to.netloc for to in passed_on.values()}) == 1
+    assert not list(website.FRONTEND.rglob("staff.html"))
 
 
 async def test_headers():

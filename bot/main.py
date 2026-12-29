@@ -215,7 +215,7 @@ class EstateFormatter(logging.Formatter):
     _TAG = re.compile(r"^\[([A-Z][A-Z ]+)\]\s+(?=\S)")
     _SOURCES = {"architect": "Bot", "tts": "TTS", "youtube": "YouTube", "automod": "AutoMod"}
     _COLORS = {"DEBUG": "36", "INFO": "32", "WARNING": "33", "ERROR": "31", "CRITICAL": "1;31"}
-    _ROOT = _os.path.dirname(_os.path.abspath(__file__))
+    _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))  # the repo root, so web/ counts as ours
 
     def __init__(self, color: bool = False, for_file: bool = False) -> None:
         super().__init__(datefmt="%Y-%m-%d %H:%M:%S" if for_file else "%H:%M:%S")
@@ -1117,8 +1117,8 @@ class ArchitectBot(discord.Bot):
 
 PORT_TRIES, PORT_WAIT_SECONDS = 6, 3  # an old copy may need a moment to let go of the port
 
-_PROJECT = Path(__file__).resolve().parent
-_BOT_CODE = (*(_PROJECT / folder for folder in ("cogs", "radio", "utils")), Path(discord.__file__).resolve().parent)
+_BOT = Path(__file__).resolve().parent
+_BOT_CODE = (*(_BOT / folder for folder in ("cogs", "radio", "utils")), Path(discord.__file__).resolve().parent)
 
 
 def _is_bot_task(task: asyncio.Task) -> bool:
@@ -1361,7 +1361,7 @@ async def main() -> None:
             app.router.add_get("/health", health_check)
             app.router.add_get("/ping", ping_check)
             try:
-                from web_server.app import register
+                from web.backend.app import register
                 register(app, bot, lambda: _DISCORD_PROXY, get_logs)
             except Exception as site_err:
                 # /logs is only ever added by register(), so it stays closed here.
