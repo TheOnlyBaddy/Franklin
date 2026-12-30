@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 
-const [, , tools, port, cookie, pictures] = process.argv;
+const [, , tools, port, cookie, pictures, only = ''] = process.argv; // only: a pattern such as "^/about phone"
 const { chromium } = createRequire(`${tools}/package.json`)('playwright-core');
 const base = `http://localhost:${port}`;
 const samples = Object.fromEntries(readdirSync('tests/sample_data').map((f) => [f.replace('.json', ''), JSON.parse(readFileSync(`tests/sample_data/${f}`, 'utf8'))]));
@@ -55,9 +55,11 @@ let visits = 0;
 const [name, value] = cookie.split(' ');
 
 async function visit(size, mode, path, steps) {
+  if (!new RegExp(only).test(`${path} ${size} ${mode}`)) return;
   const context = await browser.newContext({ viewport: { width: sizes[size][0], height: sizes[size][1] }, hasTouch: size !== 'desktop', isMobile: size !== 'desktop' });
   await context.addCookies([{ name, value, url: base }]);
   const page = await context.newPage();
+  page.setDefaultTimeout(15000);
   const where = `${path} ${size} ${mode}`;
   const failing = /error|json|connection/.test(mode);
   page.on('dialog', (d) => { note('UNSAFE TEXT RAN AS CODE', where); d.dismiss(); });
@@ -136,10 +138,58 @@ async function staff(page, where, size, mode) {
   }
 }
 
+// The card of every rank: by keyboard, mouse or tap, inside the screen, and closed again.
+const EXPECTED = { samples: /Unlocks|No new powers/, empty: /can't be loaded/, real: /can't be loaded/ }; // the fake server has no rank roles
+async function ranks(page, where, size, mode) {
+  await page.evaluate(() => { location.hash = 'ranks'; });
+  await page.waitForTimeout(80);
+  const card = page.locator('#rank-card');
+  const page_size = () => page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight].join());
+  const before = await page_size();
+  const buttons = await page.locator('#ladder button').all();
+  if (buttons.length !== 10) note('not 10 ranks', where);
+  for (const [i, button] of buttons.entries()) {
+    const at = `${where} rank ${i + 1}`;
+    if (size === 'desktop') await button.hover();
+    else {
+      await page.touchscreen.tap(2, 2); // closes the card, which can cover the next rank
+      if (await card.isVisible()) note('a tap outside does not close the rank card', at);
+      await button.tap();
+    }
+    if (!(await card.isVisible())) { note('rank card does not open', at); continue; }
+    const text = await card.innerText();
+    if (!text.startsWith(await button.locator('strong').innerText())) note('rank card of another rank', at);
+    const wanted = EXPECTED[mode] ?? (/error|json|connection/.test(mode) ? EXPECTED.empty : null);
+    if (wanted && !wanted.test(text)) note(`rank card says "${text.replace(/\s+/g, ' ')}"`, at);
+    if (await card.locator('li').count() > 6) note('rank card has more than 6 lines', at);
+    const { x, y, width, height } = await card.boundingBox();
+    const [w, h] = await page.evaluate(() => [document.documentElement.clientWidth, innerHeight]);
+    if (x < 0 || y < 0 || x + width > w || y + height > h) note('rank card is outside the screen', `${at} ${[x, y, width, height].map(Math.round)}`);
+    if (await page_size() !== before) note('rank card changes the size of the page', at);
+    if (['samples', 'long', 'unsafe'].includes(mode) && [0, 4, 9].includes(i)) await page.screenshot({ path: `${pictures}/rank${i + 1}-${size}-${mode}.png` });
+  }
+  await look(page, `${where} #ranks`);
+  if (size !== 'desktop') {
+    await card.tap();
+    if (!(await card.isVisible())) note('a tap on the rank card closes it', where);
+    await page.touchscreen.tap(2, 2);
+  } else await page.mouse.move(2, 2);
+  if (await card.isVisible()) note('rank card stays open', where);
+  await buttons[8].focus();
+  await page.keyboard.press('Tab');
+  if (!(await card.isVisible()) || !(await card.innerText()).startsWith('The King')) note('no rank card with the keyboard', where);
+  if (await buttons[9].getAttribute('aria-describedby') !== 'rank-card') note('rank card is not announced', where);
+  await page.keyboard.press('Escape');
+  if (await card.isVisible()) note('Escape does not close the rank card', where);
+}
+
 const jobs = [];
 for (const size of Object.keys(sizes)) {
   for (const mode of Object.keys(modes)) {
-    jobs.push(() => visit(size, mode, '/about', async (page) => { if (['samples', 'long'].includes(mode)) await page.screenshot({ path: `${pictures}/about-${size}-${mode}.png`, fullPage: true }); }));
+    jobs.push(() => visit(size, mode, '/about', async (page, where) => {
+      if (['samples', 'long'].includes(mode)) await page.screenshot({ path: `${pictures}/about-${size}-${mode}.png`, fullPage: true });
+      if (!['huge', 'error 503', 'error 401', 'not json'].includes(mode)) await ranks(page, where, size, mode);
+    }));
     jobs.push(() => visit(size, mode, '/staff', staff).catch((e) => note(`the test itself broke: ${e.message.slice(0, 120)}`, `${size} ${mode}`)));
   }
   for (const error of ['', '?error=no-role', '?error=standby', '?error=failed', '?error=cancelled', '?error=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E']) jobs.push(() => visit(size, 'real', `/signin${error}`));

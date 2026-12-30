@@ -346,10 +346,19 @@ main:has(> .estate:not([hidden])) + .site-foot { display: none; }
 .tips li { flex: 1 1 260px; }
 .ladder { display: flex; align-items: flex-end; gap: 4px; }
 .ladder li { flex: 1; min-width: 0; text-align: center; }
+.ladder button { display: block; width: 100%; padding: 0; border: 0; background: none; font-weight: 400; }
 .ladder strong { display: block; font-size: 15px; line-height: 1.2; }
 .ladder .muted { font-size: 14px; }
 .step { display: block; height: calc(16px + var(--step) * 24px); margin-top: 6px; border: 0 solid var(--estate); border-top-width: 5px; background: var(--line); }
 .ladder li:last-child .step { background: var(--sun); }
+.rank-card { position: fixed; z-index: 8; width: min(270px, 100vw - 16px); padding: 14px 18px; border: 2px solid var(--line); border-top: 5px solid var(--estate); border-radius: 0 0 14px 14px; background: var(--lift); text-align: left; }
+.rank-card h3 { font-size: 17px; line-height: 1.3; }
+.rank-card h3 + p, .rank-card h4 { color: var(--muted); }
+.rank-card h4 { margin: 8px 0 0; font-size: 14px; font-weight: 400; }
+.rank-card p, .rank-card li { font-size: 15px; }
+.rank-card li { display: -webkit-box; flex: none; min-height: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: left; }
+.rank-card svg { margin-right: 5px; vertical-align: -2px; }
+@media (hover: hover) { .rank-card { pointer-events: none; } } /* a mouse can move on to a rank behind the card */
 
 /* Franklin */
 
@@ -668,7 +677,8 @@ tbody tr { border-top: 1px solid var(--line); }
   .tips { flex-direction: column; }
   .tips li { flex: none; }
   .ladder { flex-direction: column-reverse; align-items: stretch; gap: 0; }
-  .ladder li { flex: none; display: grid; grid-template-columns: 118px 1fr 66px; align-items: center; gap: 10px; min-height: 31px; text-align: left; }
+  .ladder li { flex: none; }
+  .ladder button { display: grid; grid-template-columns: 118px 1fr 66px; align-items: center; gap: 10px; min-height: 31px; text-align: left; }
   .ladder strong { font-size: 16px; }
   .ladder .muted { order: 1; font-size: 16px; text-align: right; font-variant-numeric: tabular-nums; }
   .step { width: calc(10% + var(--step) * 10%); height: 15px; margin: 0; border-width: 0 4px 0 0; }

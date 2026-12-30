@@ -166,6 +166,81 @@ const line = (title, text, right) => el('div', { class: 'line' },
 const news = ({ title, text, posted_at }) => line(title, text, el('span', { class: 'muted' }, newsDay(posted_at)));
 const setup = ({ type, rating, votes }) => line(type, plural(votes, 'vote'), el('span', { class: 'rating' }, rating.toFixed(1)));
 
+// Ranks
+
+const CARD_LINES = 6;
+const card = el('div', { id: 'rank-card', class: 'rank-card', role: 'tooltip', hidden: '' });
+let ranks; // undefined until the public data has loaded
+
+function rankLines(level) {
+  if (!ranks) return [el('p', {}, 'Loading…')];
+  const rank = ranks.find((one) => one.level === level);
+  if (!rank?.known) return [el('p', {}, "Powers can't be loaded right now.")];
+  const lines = [
+    ...rank.powers.map((power) => el('li', {}, power)),
+    ...rank.rooms.map(({ name, voice }) => room(voice ? `*${name}` : name)),
+    ...rank.notes.map((note) => el('li', {}, note)),
+  ];
+  if (!lines.length) return [el('p', {}, 'No new powers. Keep climbing.')];
+  const more = lines.length - CARD_LINES;
+  return [
+    el('h4', {}, 'Unlocks'),
+    el('ul', {}, lines.slice(0, CARD_LINES)),
+    more > 0 ? el('p', {}, `and ${number(more)} more`) : null,
+  ];
+}
+
+function showRank(button) {
+  hideRank();
+  const [name, level] = [button.querySelector('strong').textContent, button.querySelector('.muted').textContent];
+  card.replaceChildren(el('h3', {}, name), el('p', {}, level),
+    ...rankLines(Number(level.replace('Level ', ''))).filter(Boolean));
+  button.after(card);
+  button.setAttribute('aria-describedby', card.id);
+  card.hidden = false;
+  placeCard();
+}
+
+function hideRank() {
+  card.previousElementSibling?.removeAttribute('aria-describedby');
+  card.hidden = true;
+}
+
+/** Above the rank. If there is no room, beside it on the lower ranks' side, or below it. Always inside the screen. */
+function placeCard() {
+  if (card.hidden) return;
+  const edge = 8;
+  const rank = card.previousElementSibling.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = card;
+  let [left, top] = [rank.right - width, rank.top - height - edge];
+  if (top < edge) [left, top] = rank.left - width > 2 * edge ? [rank.left - width - edge, rank.top] : [left, rank.bottom + edge];
+  const inside = (at, most) => `${Math.max(edge, Math.min(at, most - edge))}px`;
+  card.style.setProperty('left', inside(left, document.documentElement.clientWidth - width));
+  card.style.setProperty('top', inside(top, innerHeight - height));
+}
+
+function startRanks() {
+  [...$('ladder').children].forEach((rank, i) => rank.style.setProperty('--step', i));
+  for (const button of $('ladder').querySelectorAll('button')) {
+    button.addEventListener('pointerenter', ({ pointerType }) => pointerType === 'mouse' && showRank(button));
+    button.addEventListener('pointerleave', ({ pointerType }) => pointerType === 'mouse' && hideRank());
+    button.addEventListener('focus', () => button.matches(':focus-visible') && showRank(button));
+    button.addEventListener('blur', hideRank);
+    button.addEventListener('click', () => showRank(button));
+  }
+  card.addEventListener('mousedown', (event) => event.preventDefault()); // a tap on the card keeps the focus, so it stays open
+  document.addEventListener('pointerdown', ({ target }) => { if (!target.closest('#ladder li')) hideRank(); });
+  document.addEventListener('keydown', ({ key }) => { if (key === 'Escape') hideRank(); });
+  addEventListener('hashchange', hideRank);
+  addEventListener('resize', placeCard);
+  addEventListener('scroll', placeCard, { capture: true, passive: true });
+}
+
+function setRanks(found) {
+  ranks = found ?? [];
+  if (!card.hidden) showRank(card.previousElementSibling);
+}
+
 // Franklin
 
 function showStatus({ franklin: { online, uptime_seconds } }) {
@@ -213,6 +288,7 @@ function loadPublic() {
   fill($('records-panel'), data, records, loadPublic);
   data.then((all) => { showEstate(all); showMore(all); }, () => {});
   data.then(showStatus, () => { $('status').textContent = 'Status unknown'; });
+  data.then((all) => setRanks(all.ranks), () => setRanks([]));
   applySeason(data);
 }
 
@@ -352,7 +428,7 @@ function startRadio() {
 
 // Start
 
-[...$('ladder').children].forEach((rank, i) => rank.style.setProperty('--step', i));
+startRanks();
 if (wasStaff()) {
   for (const link of document.querySelectorAll('.staff-button')) {
     const label = link.querySelector('span');

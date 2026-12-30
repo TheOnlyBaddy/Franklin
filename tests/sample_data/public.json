@@ -127,5 +127,131 @@
       "rating": 4.1,
       "votes": 11
     }
+  ],
+  "ranks": [
+    {
+      "level": 0,
+      "known": true,
+      "powers": [],
+      "rooms": [],
+      "notes": []
+    },
+    {
+      "level": 1,
+      "known": true,
+      "powers": [
+        "Add reactions"
+      ],
+      "rooms": [],
+      "notes": []
+    },
+    {
+      "level": 5,
+      "known": true,
+      "powers": [
+        "Attach files",
+        "Embed links"
+      ],
+      "rooms": [],
+      "notes": []
+    },
+    {
+      "level": 10,
+      "known": true,
+      "powers": [
+        "Use emojis from other servers"
+      ],
+      "rooms": [
+        {
+          "name": "cabin-chat",
+          "voice": false
+        }
+      ],
+      "notes": [
+        "A sample note"
+      ]
+    },
+    {
+      "level": 15,
+      "known": true,
+      "powers": [
+        "Create polls"
+      ],
+      "rooms": [],
+      "notes": []
+    },
+    {
+      "level": 20,
+      "known": true,
+      "powers": [],
+      "rooms": [],
+      "notes": []
+    },
+    {
+      "level": 25,
+      "known": true,
+      "powers": [
+        "Send voice messages"
+      ],
+      "rooms": [
+        {
+          "name": "Officers' Deck",
+          "voice": true
+        }
+      ],
+      "notes": []
+    },
+    {
+      "level": 30,
+      "known": true,
+      "powers": [
+        "Share your screen or camera"
+      ],
+      "rooms": [],
+      "notes": []
+    },
+    {
+      "level": 35,
+      "known": true,
+      "powers": [
+        "Use the soundboard"
+      ],
+      "rooms": [
+        {
+          "name": "yonko-table",
+          "voice": false
+        }
+      ],
+      "notes": []
+    },
+    {
+      "level": 40,
+      "known": true,
+      "powers": [
+        "Change your nickname",
+        "Use sounds from other servers",
+        "Be a priority speaker",
+        "Use activities"
+      ],
+      "rooms": [
+        {
+          "name": "throne-room",
+          "voice": false
+        },
+        {
+          "name": "royal-gallery",
+          "voice": false
+        },
+        {
+          "name": "The King's Table",
+          "voice": true
+        },
+        {
+          "name": "Crown Hall",
+          "voice": true
+        }
+      ],
+      "notes": []
+    }
   ]
 }

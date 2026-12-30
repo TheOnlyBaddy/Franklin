@@ -331,6 +331,89 @@ def giveaway_item(giveaway: GiveawayData, entries: dict) -> dict:
     }
 
 
+RANK_POWERS = {  # the only permissions the public page may name
+    "attach_files": "Attach files",
+    "embed_links": "Embed links",
+    "external_emojis": "Use emojis from other servers",
+    "external_stickers": "Use stickers from other servers",
+    "add_reactions": "Add reactions",
+    "change_nickname": "Change your nickname",
+    "create_public_threads": "Create public threads",
+    "send_polls": "Create polls",
+    "send_voice_messages": "Send voice messages",
+    "stream": "Share your screen or camera",
+    "use_soundboard": "Use the soundboard",
+    "use_external_sounds": "Use sounds from other servers",
+    "priority_speaker": "Be a priority speaker",
+    "start_embedded_activities": "Use activities",
+}
+RANK_POWER_BITS = {name: getattr(discord.Permissions, name).flag for name in RANK_POWERS}
+VIEW, CONNECT = discord.Permissions.view_channel.flag, discord.Permissions.connect.flag
+VOICE_ROOMS = (discord.ChannelType.voice, discord.ChannelType.stage_voice)
+
+
+def rank_gains(guild) -> list[dict]:
+    """For each rank, lowest first, what it can do that no lower rank and no ordinary member can."""
+    member = guild and guild.get_role(config.Roles.GENTLEMEN)
+    rooms = []  # each room with its allow and deny bits by role id, read once because a big server has thousands
+    if member:
+        for _, channels in guild.by_category():
+            for channel in channels:
+                pairs = ((who.id, overwrite.pair()) for who, overwrite in channel.overwrites.items())
+                rooms.append((channel, channel.type in VOICE_ROOMS, {who: (allow.value, deny.value) for who, (allow, deny) in pairs}))
+
+    def allowed(voice: bool, pairs: dict, *held) -> int:
+        """The permission bits an ordinary member with these roles has in a room, or 0 if they can't enter it.
+
+        Administrator is ignored on purpose: it opens every room, private ones too.
+        """
+        everyone, *others = (pairs.get(role.id, (0, 0)) for role in (guild.default_role, member, *held))
+        value = guild.default_role.permissions.value | member.permissions.value
+        for role in held:
+            value |= role.permissions.value
+        value = value & ~everyone[1] | everyone[0]
+        for _, deny in others:
+            value &= ~deny
+        for allow, _ in others:
+            value |= allow
+        return value if value & VIEW and (value & CONNECT or not voice) else 0
+
+    def reach(*held) -> tuple[int, set[int]]:
+        powers, entered = 0, set()
+        for channel, voice, pairs in rooms:
+            if value := allowed(voice, pairs, *held):
+                powers |= value
+                entered.add(channel.id)
+        return powers, entered
+
+    # A room that one of these roles opens is not a perk of the rank. Staff and bots get in everywhere, so they don't count.
+    no_perk = {role_id for role_id, _ in config.LEVEL_ROLES.values()} | config.ALL_STAFF | {config.Roles.DOT}
+    openers = [role for role in guild.roles if role.id not in no_perk
+               and not (role.members and all(person.bot for person in role.members))] if rooms else []
+    had_powers, had_rooms = reach()
+
+    def opened_otherwise(voice: bool, pairs: dict) -> bool:
+        ordinary = guild.default_role.permissions.value | member.permissions.value
+        return any(allowed(voice, pairs, role) for role in openers
+                   if role.id in pairs or role.permissions.value & ~ordinary & (VIEW | CONNECT))  # the rest change nothing
+
+    ranks = []
+    for level in sorted(config.LEVEL_ROLES):
+        role = member and guild.get_role(config.LEVEL_ROLES[level][0])
+        powers, entered = reach(role) if role else (0, set())
+        ranks.append({
+            "level": level,
+            "known": bool(role),  # False: nothing could be read, which is not the same as nothing new
+            "powers": [text for name, text in RANK_POWERS.items() if RANK_POWER_BITS[name] & powers & ~had_powers],
+            "rooms": [{"name": channel_name(channel), "voice": voice} for channel, voice, pairs in rooms
+                      if channel.id in entered - had_rooms and not opened_otherwise(voice, pairs)],
+            "notes": list(config.RANK_NOTES.get(level, ())),
+        })
+        had_powers |= powers
+        had_rooms |= entered
+    return ranks
+
+
 def season() -> str:
     chosen = os.getenv("DASHBOARD_SEASON", "").strip().lower()
     return chosen if chosen in SEASONS else SEASONS[0]
@@ -474,6 +557,7 @@ class SiteData:
             "estate": {"members": len(self._people(guild)) if guild else None, "invite_url": config.SERVER_INVITE or None},
             "franklin": {"online": True, "uptime_seconds": self._uptime(), "records": None},
             "giveaways": [], "events": [], "polls": [], "squads": [], "news": [], "setups": [],
+            "ranks": rank_gains(guild),
         }
         if guild is None:
             async with await get_session() as session:

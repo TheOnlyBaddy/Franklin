@@ -77,6 +77,9 @@ class FakeGuild:
     def members(self):
         return list(self.people.values())
 
+    def by_category(self):
+        return []
+
     def get_role(self, role_id):
         return GENTLEMEN if role_id == MEMBER_ROLE else None
 

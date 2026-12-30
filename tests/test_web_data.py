@@ -6,11 +6,12 @@ import asyncio
 import json
 import logging
 import os
+import re
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from tests.test_web_auth import (  # sets DATABASE_URL to a temporary SQLite file first
     BASE, BOSS_ROLE, ENFORCER, GUILD, LOGS, MEMBER_ROLE, MIRA, PLAIN, Site, all_say, auth, make_session, not_found, says,
@@ -662,6 +663,110 @@ async def test_season_and_boost():
             with patch.multiple(xp_events, xp_multiplier=boost, multiplier_end=until):
                 estate.forget()
                 assert (await estate.json("/api/overview"))["live"] == [{"name": name, "detail": "All channels", "ends_at": data.iso(until)}]
+
+
+# ── What each rank unlocks ────────────────────────────────────
+
+CASTAWAY, DECKHAND, CABIN_BOY, ROOKIE, PATRON, BOTS = 21, 22, 23, 24, 31, 32
+RANKS = {0: (CASTAWAY, "Castaway"), 1: (DECKHAND, "Deckhand"), 5: (CABIN_BOY, "Cabin Boy"), 10: (ROOKIE, "Rookie")}
+ROBOT = 888
+
+
+def house(roles=(), rooms=()):
+    """A server made of real py-cord objects. roles: {id: permissions}. rooms: (name, kind, {role or member id: (allow, deny)})."""
+    bits = lambda names: str(discord.Permissions(**dict.fromkeys(names.split(), True)).value)
+    given = {GUILD: "view_channel send_messages connect", MEMBER_ROLE: "add_reactions", BOSS_ROLE: "", PATRON: "", BOTS: "",
+             **dict.fromkeys((CASTAWAY, DECKHAND, CABIN_BOY, ROOKIE), ""), **dict(roles)}
+    people = {MIRA, ROBOT}
+    state = MagicMock(self_id=FRANKLIN, member_cache_flags=discord.MemberCacheFlags.all(), shard_count=None)
+    state.store_user = lambda user: discord.User(state=state, data=user)
+    return discord.Guild(state=state, data={
+        "id": str(GUILD), "name": "Estate",
+        "roles": [{"id": str(id), "name": str(id), "permissions": bits(names), "position": n, "color": 0, "colors": {"primary_color": 0},
+                   "hoist": False, "managed": False, "mentionable": False} for n, (id, names) in enumerate(given.items()) if names is not None],
+        "members": [{"user": {"id": str(id), "username": "someone", "discriminator": "0", "avatar": None, "bot": id == ROBOT},
+                     "roles": [str(BOTS)] if id == ROBOT else [], "joined_at": "2026-01-01T00:00:00+00:00", "flags": 0} for id in people],
+        "channels": [{"id": str(500 + n), "name": name, "type": {"text": 0, "voice": 2, "category": 4}[kind], "position": n, "permission_overwrites": [
+            {"id": str(id), "type": int(id in people), "allow": bits(allow), "deny": bits(deny)} for id, (allow, deny) in who.items()]}
+            for n, (name, kind, who) in enumerate(rooms)],
+    })
+
+
+SHUT = {GUILD: ("", "view_channel")}
+SEES = ("view_channel", "")
+
+
+def gains(guild, notes=None, ranks=RANKS):
+    with patch.object(config, "LEVEL_ROLES", ranks), patch.object(config, "RANK_NOTES", notes or {}):
+        found = data.rank_gains(guild)
+    json.dumps(found)
+    return {rank["level"]: rank for rank in found}
+
+
+async def test_rank_gains_are_not_repeated():
+    got = gains(house(
+        {MEMBER_ROLE: "add_reactions embed_links", CASTAWAY: "embed_links", DECKHAND: "attach_files embed_links", CABIN_BOY: "attach_files send_polls",
+         ROOKIE: "attach_files add_reactions"},
+        [("🛋️・lounge", "text", {}),
+         ("🥃・cabin", "text", {**SHUT, CABIN_BOY: SEES, ROOKIE: SEES}),
+         ("🎬・cinema", "voice", {GUILD: ("", "connect"), ROOKIE: ("connect stream", "")}),
+         ("Cabins", "category", {**SHUT, CABIN_BOY: SEES})]), {5: ["Your own colour"]})
+    assert list(got) == [0, 1, 5, 10] and all(rank["known"] for rank in got.values())
+    assert got[0]["powers"] == [] and got[0]["rooms"] == []  # every member can already do that
+    assert got[1]["powers"] == ["Attach files"] and got[1]["rooms"] == []
+    assert got[5]["powers"] == ["Create polls"] and got[5]["rooms"] == [{"name": "cabin", "voice": False}] and got[5]["notes"] == ["Your own colour"]
+    assert got[10]["powers"] == ["Share your screen or camera"] and got[10]["rooms"] == [{"name": "cinema", "voice": True}] and got[10]["notes"] == []
+
+
+async def test_rank_gains_hide_private_rooms():
+    hidden = [
+        ("staff", "text", {**SHUT, BOSS_ROLE: SEES}),
+        ("staff-files", "text", {**SHUT, BOSS_ROLE: SEES, ROOKIE: ("attach_files", "")}),
+        ("ticket-1", "text", {**SHUT, BOSS_ROLE: SEES, MIRA: SEES}),
+        ("patrons", "text", {**SHUT, PATRON: SEES}),
+        ("patrons-and-rookies", "text", {**SHUT, PATRON: SEES, ROOKIE: SEES}),
+        ("members", "text", {**SHUT, MEMBER_ROLE: SEES}),
+        ("locked-voice", "voice", {GUILD: ("", "connect"), ROOKIE: SEES}),
+    ]
+    shown = ("rookies", "text", {**SHUT, BOSS_ROLE: SEES, BOTS: SEES, ROOKIE: SEES})
+    got = gains(house({ROOKIE: "administrator manage_messages kick_members mention_everyone move_members"}, [*hidden, shown]))
+    assert got[10] == {"level": 10, "known": True, "powers": [], "rooms": [{"name": "rookies", "voice": False}], "notes": []}
+    assert not any(got[level]["rooms"] or got[level]["powers"] for level in (0, 1, 5))
+    assert not [name for name in data.RANK_POWERS if re.search("manage|kick|ban|moderate|mute|deafen|move|administrator|mention|view_", name)]
+    assert set(data.RANK_POWERS) <= set(discord.Permissions.VALID_FLAGS)
+
+
+async def test_rank_gains_from_the_role_itself():
+    bar = [("bar", "voice", {})]
+    base = {GUILD: "view_channel", ROOKIE: "connect"}
+    assert gains(house(base, bar))[10]["rooms"] == [{"name": "bar", "voice": True}]
+    assert gains(house({**base, PATRON: "connect"}, bar))[10]["rooms"] == []  # patrons get in too
+
+
+async def test_rank_gains_without_roles():
+    unknown = {"known": False, "powers": [], "rooms": []}
+    got = gains(house({CABIN_BOY: None, ROOKIE: "attach_files"}, [("lounge", "text", {})]))
+    assert got[5] == {"level": 5, "notes": [], **unknown} and got[1]["known"] and got[10]["powers"] == ["Attach files"]
+    for guild in (None, house({MEMBER_ROLE: None})):  # without the member role there is no telling what everyone has already
+        got = gains(guild, {1: ["A note"]})
+        assert list(got) == [0, 1, 5, 10] and all(unknown.items() <= rank.items() for rank in got.values()) and got[1]["notes"] == ["A note"]
+    assert not gains(house(), ranks={0: (0, "Castaway")})[0]["known"]  # the role is not set up
+
+
+async def test_ranks_in_the_public_answer():
+    async with Estate() as estate:
+        ranks = (await estate.json("/api/public"))["ranks"]
+        assert [rank["level"] for rank in ranks] == sorted(config.LEVEL_ROLES) and not any(rank["known"] for rank in ranks)
+        real = house({ROOKIE: "attach_files"}, [("lounge", "text", {})])
+        guild = estate.bot.guild
+        guild.default_role, guild.roles, guild.get_role, guild.by_category = real.default_role, real.roles, real.get_role, real.by_category
+        guild.channels = real.channels
+        with patch.object(config, "LEVEL_ROLES", RANKS):
+            estate.forget()
+            assert (await estate.json("/api/public"))["ranks"][3]["powers"] == ["Attach files"]
+            estate.bot.ready = False
+            estate.forget()
+            assert not any(rank["known"] or rank["powers"] for rank in (await estate.json("/api/public"))["ranks"])
 
 
 async def test_nothing_is_written():

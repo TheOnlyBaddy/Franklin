@@ -319,6 +319,10 @@ LEVEL_ROLES: dict[int, tuple[int, str]] = {
 
 ALL_RANK_ROLES: list[int] = [v[0] for v in LEVEL_ROLES.values()]
 
+# Perks that are not Discord permissions, for the rank cards on the website. Everyone can read them.
+# Example: {10: ["A line about the perk"]}
+RANK_NOTES: dict[int, list[str]] = {}
+
 # ── Staff Role Sets ───────────────────────────────────────────
 ALL_STAFF = {
     Roles.GODFATHER, Roles.UNDERBOSS, Roles.CONSIGLIERE,
